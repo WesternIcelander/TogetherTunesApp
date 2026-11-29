@@ -22,6 +22,11 @@ All from the repository root:
 - **Shared module tests:** `./gradlew :shared:jvmTest` (fast), `./gradlew :shared:allTests` (every target, including the iOS simulator).
 - **Android:** `./gradlew :androidApp:assembleDebug`, install with `./gradlew :androidApp:installDebug` on a running emulator.
 - **Desktop:** `./gradlew :desktopApp:run`; installers with `./gradlew :desktopApp:packageDistributionForCurrentOS`.
+  Needs libmpv (client API 2.x): on macOS `brew install mpv` (found in `/opt/homebrew/lib` or `/usr/local/lib`);
+  on Linux the distribution's `libmpv.so.2`; the installers bundle it (A11). Another build can be picked with
+  `-Dtogethertunes.libmpv=<file or folder>` or `TOGETHERTUNES_LIBMPV` (order: `LibMpvLocator`). libmpv proof:
+  `./gradlew :desktopApp:run --args="--mpv-proof <file> [--seconds N] [--hwdec no|auto-copy]"`. `:desktopApp:test`
+  runs the libmpv tests (skipped where libmpv isn't installed).
 - **Apple:** `cd apple && xcodegen generate` (XcodeGen: `brew install xcodegen`), then
   `xcodebuild -project apple/TogetherTunes.xcodeproj -scheme TogetherTunes-iOS -destination 'platform=iOS Simulator,name=iPhone 17' build` /
   `-scheme TogetherTunes-macOS -destination 'platform=macOS' build` (`test` runs the XCTest targets). A build phase
