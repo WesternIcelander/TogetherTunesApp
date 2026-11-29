@@ -40,4 +40,7 @@ kotlin {
 dependencies {
     implementation(project(":ui-compose"))
     implementation(libs.androidx.activity.compose)
+    // Custom Tabs for the app login (system browser, never a web view).
+    implementation(libs.androidx.browser)
+    implementation(libs.kotlinx.coroutines.android)
 }

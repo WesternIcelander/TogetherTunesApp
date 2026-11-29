@@ -1,9 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Debug builds only: checks an agent runs on the emulator with adb (see TokenStoreCheckActivity). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application>
+    <!-- Plain HTTP to the local test server (adb reverse to 127.0.0.1). Whether release builds allow it for
+         http:// servers (ServerChecker's fallback) is decided with the sign-in screen. -->
+    <application android:usesCleartextTraffic="true">
         <activity
             android:name=".TokenStoreCheckActivity"
+            android:exported="true" />
+        <activity
+            android:name=".AppLoginCheckActivity"
             android:exported="true" />
     </application>
 </manifest>

@@ -2,6 +2,7 @@ package io.siggi.togethertunes.shared.auth
 
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
+import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
@@ -16,6 +17,7 @@ import io.siggi.togethertunes.shared.api.model.Me
 import io.siggi.togethertunes.shared.servers.ServerChecker
 import io.siggi.togethertunes.shared.testserver.TestServer
 import kotlinx.coroutines.runBlocking
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -100,6 +102,33 @@ class AppLoginLiveTest {
                 val deniedRedirect = browser.decide(cookie, denied.authorizeUrl, "deny")
                 assertFailsWith<AppLoginDeniedException> { login.finish(denied, deniedRedirect) }
                 assertTrue(!denied.isExchanged)
+            }
+        }
+    }
+
+    /** The desktop launcher end to end: the loopback listener gets the real redirect, then the code is exchanged. */
+    @Test
+    fun loopbackLauncher() = runBlocking {
+        val info = ServerChecker(OkHttp.create()).use { it.check(base).info }
+        HttpClient(OkHttp) { followRedirects = false }.use { browser ->
+            AppLogin(OkHttp.create()).use { login ->
+                val cookie = browser.cookieSession()
+                var page = ""
+                // The "default browser": consent as user A, then follow the redirect to the listener.
+                val launcher = LoopbackLoginLauncher(30.seconds) { authorizeUrl ->
+                    runBlocking {
+                        val redirect = browser.decide(cookie, authorizeUrl, "allow")
+                        val answer = browser.get(redirect)
+                        assertEquals(200, answer.status.value)
+                        page = answer.bodyAsText()
+                    }
+                }
+                val result = login.signIn(launcher, base, info.appLogin, "Loopback test PC")
+                assertEquals(TestServer.user("A").first, result.user.username)
+                assertTrue(page.contains("You can close this window"), page)
+                ApiClient(base, { result.accessToken }, OkHttp.create()).use { api ->
+                    assertEquals(result.user.id, api.get<Me>("/api/me").id)
+                }
             }
         }
     }

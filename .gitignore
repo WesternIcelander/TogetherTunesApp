@@ -16,6 +16,7 @@ out/
 
 # Xcode (the project is generated from apple/project.yml by XcodeGen)
 apple/*.xcodeproj
+apple/Generated/
 xcuserdata/
 DerivedData/
 *.xcuserstate
@@ -36,4 +37,5 @@ captures/
 
 # Sync spike (throwaway, removed at the end of A3): generated Xcode project and Info.plists
 spike/apple/*.xcodeproj
+apple/Generated/
 spike/apple/Generated/

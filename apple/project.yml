@@ -32,6 +32,19 @@ targetTemplates:
     type: application
     sources:
       - path: App
+    # Merged with the generated Info.plist keys (GENERATE_INFOPLIST_FILE). Written by `xcodegen generate`.
+    info:
+      path: Generated/${target_name}-Info.plist
+      properties:
+        # XcodeGen would write fixed values; keep the build settings in charge.
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # The app login's redirect, togethertunes://auth/callback (ASWebAuthenticationSession catches it itself).
+        CFBundleURLTypes:
+          - CFBundleURLName: io.siggi.togethertunes.auth
+            CFBundleTypeRole: Viewer
+            CFBundleURLSchemes:
+              - togethertunes
     preBuildScripts:
       - name: Build shared (Gradle)
         script: '"$SRCROOT/scripts/build-shared.sh"'
