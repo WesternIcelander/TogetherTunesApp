@@ -509,13 +509,38 @@ Every step here ports a DOM-free web module (`../web/src/*.ts`) so the app behav
     - Never a committed binary: the DLL is a build output that packaging picks up.
     - The agent writes the code, the build script and the test instructions; building and checking on Windows is *(manual)*.
   - A tray menu (Windows, Linux) with play/pause and next.
+- [ ] Discord status, shared + Compose desktop (Windows, Linux; Siggi, 2026-11-29): what's playing shows in the user's Discord status as media ("Listening to" / "Watching"), never as a game. Desktop only: Discord's mobile apps have no local connection an app can use (the only route would be Discord's own SDK with account linking, which isn't approved), so iOS, iPadOS and Android don't get it.
+  - **Discord application:** Siggi creates it in the Discord Developer Portal (named TogetherTunes, with the app icon uploaded as the art asset `icon`) and gives the application ID, which goes in `gradle.properties` as `discord.applicationId` (it isn't a secret). Without the ID, the step builds everything with the ID left empty, which hides the feature, and notes that the ID is missing.
+  - **Protocol in `shared/` (`presence/`):** Discord's local IPC, with frames of a little-endian int32 opcode and length followed by JSON. It sends the handshake `{v: 1, client_id}`, then `SET_ACTIVITY` with `{pid, activity}` and a nonce, and an activity of `null` to clear the status.
+  - **Transports, behind an interface:**
+    - The JVM uses `discord-ipc-0` … `9`.
+      - **Linux:** a Unix socket through `SocketChannel` with `UnixDomainSocketAddress`, in `$XDG_RUNTIME_DIR`, `$TMPDIR` or `/tmp`, also in the Flatpak (`app/com.discordapp.Discord/`) and Snap (`snap.discord/`) folders.
+      - **Windows:** the named pipe `\\.\pipe\discord-ipc-N` through `RandomAccessFile`.
+    - `macosMain` uses POSIX sockets in `$TMPDIR` for the SwiftUI Mac app (next step).
+    - No new dependencies.
+  - **Detection:** Discord counts as running when a socket accepts the handshake. While the setting is on or unset and nothing is connected, the app tries again every 15 s, and it reconnects after Discord restarts.
+  - **The activity**, built from what the listener hears (the listen controller's state), in rooms and alone mode alike:
+    - **Type:** 2 (Listening) for audio and audio-only, 3 (Watching) while a video is shown.
+    - **Text:** `details` is the title. `state` is the artist, or the show and episode. `status_display_type` is 2 (details), so the member list shows the title.
+    - **Progress bar:** `timestamps.start` and `end` from the synced position, with `end` only when the duration is known.
+    - **Artwork:** `assets.large_image` is the absolute public cover URL `{server}/media/{id}/v/{N}/cover.jpg` (`cover.jpg` needs no credentials, api.md, and never a `sig=` URL), sent only when the item has a cover and the server's address is `https://` and not a loopback or private address (Discord couldn't fetch it otherwise). Otherwise it is the `icon` asset. `large_text` is the album.
+    - **Text lengths:** Discord's limits (2–128 characters) are met by trimming.
+    - **Never sent:** the room's name, links or buttons, the server's name or anything about other listeners.
+  - **When it updates and clears:**
+    - It updates on an item change, play/pause and seeks (position jumps over 2 s), throttled to Discord's rate (at most one update every 4 s, the latest one winning).
+    - It clears when paused, idle, muted in a room (the media controls' pause), signed out, switched off, or when the app quits.
+  - **Setting:** a per-device setting (not per account) with three states: never set, on, off. It is in Settings as "Show what's playing on Discord", with the hint "Your Discord friends see the title, artist and artwork." It is shown only on desktop and only when the application ID is set.
+  - **First-time prompt:** the first time Discord is detected while the setting is never set, a native dialog asks "Show what's playing on Discord?" with the hint as above, offering "Show" (on) and "Don't show" (off). Closing it counts as "Don't show". After that it is never asked again, so the setting is the only switch.
+  - **Service name rule:** "Discord" is added to `ServiceNames.kt` with an exception: a string literal with `// ui-allow: Discord` on its line may contain that name. The exception covers only this feature's files, and `checkUiStrings` has a test for the marker.
+  - **Tests:** `:shared:jvmTest` for the framing, the activity builder (types, artwork rules, lengths), the throttle and the prompt and setting logic, with a fake transport, and a JVM test against a local fake IPC server on a Unix socket. `:desktopApp:test` for the dialog and setting. `checkUiStrings`.
+- [ ] Discord status, macOS (SwiftUI): the same feature in the Mac app, on the shared presence controller with the `macosMain` transport. The first-time prompt is a native alert, and the setting is in the Settings scene. Build and test the macOS scheme, with a check against a running Discord if one is installed (otherwise it's covered by the manual check).
 - [ ] Lifecycle:
   - Background playback on iOS and Android (audio continues, the socket stays connected or reconnects, and sync is redone when the app returns).
   - Network changes (Wi-Fi ↔ mobile data), sleep and wake on desktop, and audio route changes (Bluetooth connect and disconnect, with the latency compensation updated).
   - Tests where the platform allows; manual instructions otherwise.
 - [ ] Links into the app: `togethertunes://` links for rooms and items (and the `/rooms/{ref}` paths of a known server), "Open link" in the Rooms tab to paste a room or item URL, and Share / Copy link everywhere the web has Copy link.
 - [ ] Accessibility: VoiceOver and TalkBack labels for every icon button, Dynamic Type and font scaling, keyboard navigation on desktop, macOS and iPad (the web's keyboard shortcuts where they make sense), and reduced motion.
-- [ ] *(manual)* Platform integration check on real devices: the lock screen and notification controls, background playback for an hour, switching to Bluetooth mid-song, AirPlay, network changes, and a desktop sleep/wake cycle.
+- [ ] *(manual)* Platform integration check on real devices: the lock screen and notification controls, background playback for an hour, switching to Bluetooth mid-song, AirPlay, network changes, a desktop sleep/wake cycle, and the Discord status on macOS, Windows and Linux (the first-time prompt, Listening / Watching, the artwork, cleared on pause and quit, and a Discord restart).
 - [ ] Gate A9.
 
 ## A10 — Offline use and media cache
@@ -721,3 +746,4 @@ Each step's notes go under the step (indented): `Commit abc1234.`, the tests run
   - Versions are opaque 64-bit values compared for equality only (transaction-id based on PostgreSQL), and `nextCursor` stays opaque.
   - Creating, updating or moving a playlist returns the version a later GET gives.
   - A `since` newer than the server's answers `full: true`.
+- 2026-11-29: **Discord status** (Siggi): desktop only (macOS, Windows, Linux), shown as media (Listening / Watching), never as a game. It shows the title, the artist, a progress bar and the artwork (the public `cover.jpg` URL, only for public `https` servers), never the room's name. It asks once when Discord is first detected, and after that only the setting switches it. "Discord" is the one allowed service name, only in this feature's strings (`// ui-allow: Discord`). Mobile can't do it without Discord's SDK (not approved). Siggi provides the Discord application ID. Steps are in A9.
