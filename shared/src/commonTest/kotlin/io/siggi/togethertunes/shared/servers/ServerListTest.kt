@@ -148,3 +148,40 @@ class ServerListTest {
 
 /** A folder for test files (the platform's temporary folder). */
 internal expect fun testTempDir(): String
+
+class ServerListTokensTest {
+    private fun checked(base: String) = CheckedServer(base, ServerInfo("TogetherTunes", "1.0", 1, base, null, AppLoginInfo()), null)
+
+    @Test
+    fun removingDeletesTokens() = kotlinx.coroutines.test.runTest {
+        val tokens = io.siggi.togethertunes.shared.auth.RecordingStore()
+        val list = ServerList(ServerListTest.MemoryStorage(), tokens).apply { load() }
+        val a = list.add(checked("https://a.example"))
+        val b = list.add(checked("https://b.example"))
+        tokens.put(a.id, "alice", "ta")
+        tokens.put(a.id, "bob", "tb")
+        tokens.put(b.id, "alice", "tc")
+        list.putAccount(a.id, SavedAccount("alice"))
+        list.putAccount(a.id, SavedAccount("bob"))
+
+        list.removeAccount(a.id, "bob")
+        assertNull(tokens.tokens[a.id to "bob"])
+        assertEquals("ta", tokens.tokens[a.id to "alice"])
+
+        list.remove(a.id)
+        assertEquals(mapOf((b.id to "alice") to "tc"), tokens.tokens.toMap())
+    }
+
+    @Test
+    fun failedTokenDeletionChangesNothing() = kotlinx.coroutines.test.runTest {
+        val tokens = io.siggi.togethertunes.shared.auth.RecordingStore()
+        val list = ServerList(ServerListTest.MemoryStorage(), tokens).apply { load() }
+        val a = list.add(checked("https://a.example"))
+        list.putAccount(a.id, SavedAccount("alice"))
+        tokens.fail = true
+        val before = list.state.value
+        assertFailsWith<io.siggi.togethertunes.shared.auth.TokenStoreException> { list.removeAccount(a.id, "alice") }
+        assertFailsWith<io.siggi.togethertunes.shared.auth.TokenStoreException> { list.remove(a.id) }
+        assertEquals(before, list.state.value)
+    }
+}

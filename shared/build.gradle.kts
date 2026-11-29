@@ -71,6 +71,8 @@ kotlin {
         }
         named("desktopMain").dependencies {
             implementation(libs.ktor.client.okhttp)
+            // The OS credential stores (macOS Keychain, Windows Credential Manager, libsecret) for tokens.
+            implementation(libs.jna)
         }
         named("desktopIntegrationTest").dependencies {
             implementation(libs.kotlin.test)

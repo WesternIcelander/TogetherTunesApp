@@ -2,6 +2,8 @@ package io.siggi.togethertunes.shared.servers
 
 import io.siggi.togethertunes.shared.api.model.ApiJson
 import io.siggi.togethertunes.shared.api.model.AppLoginInfo
+import io.siggi.togethertunes.shared.auth.TokenStore
+import io.siggi.togethertunes.shared.auth.TokenStoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -14,7 +16,7 @@ import kotlin.random.Random
 
 /**
  * An account signed in on a server. The token itself is never here: it lives in the platform's
- * secure store (A1 token storage), keyed by the server's [SavedServer.id] and [userId].
+ * secure store ([io.siggi.togethertunes.shared.auth.TokenStore]), keyed by the server's [SavedServer.id] and [userId].
  */
 @Serializable
 data class SavedAccount(
@@ -79,7 +81,11 @@ class ServerListStorageException(message: String, cause: Throwable? = null) : Ex
  * Call [load] once before anything else. A stored list that can't be read starts empty (the user adds
  * the server again) rather than keeping the app from starting.
  */
-class ServerList(private val storage: ServerListStorage) {
+class ServerList(
+    private val storage: ServerListStorage,
+    /** When given, a removed server's or account's tokens are deleted from it first. */
+    private val tokens: TokenStore? = null,
+) {
     private val mutex = Mutex()
     private val mutableState = MutableStateFlow(ServerListState())
 
@@ -130,11 +136,12 @@ class ServerList(private val storage: ServerListStorage) {
     }
 
     /**
-     * Removes a server. When it was the one in use, the first remaining one is used. (Its tokens and
-     * stored media are deleted by the callers that own them: token storage and the offline stores.)
+     * Removes a server. When it was the one in use, the first remaining one is used. Its tokens are deleted
+     * from [tokens] first (if that fails, nothing changes); its stored media are deleted by the offline stores.
+     * (Signing out on the server is the session's job, before this.)
      */
-    @Throws(ServerListStorageException::class, CancellationException::class)
-    suspend fun remove(serverId: String) = update { state ->
+    @Throws(ServerListStorageException::class, TokenStoreException::class, CancellationException::class)
+    suspend fun remove(serverId: String) = update(beforeSave = { tokens?.deleteServer(serverId) }) { state ->
         val servers = state.servers.filter { it.id != serverId }
         ServerListState(servers, state.activeServerId).withValidActive() to Unit
     }
@@ -160,9 +167,9 @@ class ServerList(private val storage: ServerListStorage) {
         server.copy(accounts = accounts, activeAccountId = if (makeActive) account.userId else server.activeAccountId)
     }
 
-    /** Removes an account from a server (signed out); when it was in use, none is. */
-    @Throws(ServerListStorageException::class, CancellationException::class)
-    suspend fun removeAccount(serverId: String, userId: String) = change(serverId) { server ->
+    /** Removes an account from a server (signed out); when it was in use, none is. Its token is deleted from [tokens] first. */
+    @Throws(ServerListStorageException::class, TokenStoreException::class, CancellationException::class)
+    suspend fun removeAccount(serverId: String, userId: String) = change(serverId, beforeSave = { tokens?.delete(serverId, userId) }) { server ->
         server.copy(
             accounts = server.accounts.filter { it.userId != userId },
             activeAccountId = server.activeAccountId.takeIf { it != userId },
@@ -176,15 +183,23 @@ class ServerList(private val storage: ServerListStorage) {
         server.copy(activeAccountId = userId)
     }
 
-    private suspend fun change(serverId: String, transform: (SavedServer) -> SavedServer) = update { state ->
+    private suspend fun change(
+        serverId: String,
+        beforeSave: suspend () -> Unit = {},
+        transform: (SavedServer) -> SavedServer,
+    ) = update(beforeSave) { state ->
         val server = state.server(serverId) ?: throw IllegalArgumentException("No server $serverId")
         val changed = transform(server)
         state.copy(servers = state.servers.map { if (it.id == serverId) changed else it }) to Unit
     }
 
-    /** Applies [transform], saves the result, and only then shows it in [state]. */
-    private suspend fun <R> update(transform: (ServerListState) -> Pair<ServerListState, R>): R = mutex.withLock {
+    /** Applies [transform], runs [beforeSave], saves the result, and only then shows it in [state]. */
+    private suspend fun <R> update(
+        beforeSave: suspend () -> Unit = {},
+        transform: (ServerListState) -> Pair<ServerListState, R>,
+    ): R = mutex.withLock {
         val (next, result) = transform(mutableState.value)
+        beforeSave()
         storage.write(ApiJson.encodeToString(StoredServerList.serializer(), StoredServerList.of(next)))
         mutableState.value = next
         result
