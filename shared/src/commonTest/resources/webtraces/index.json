@@ -1,0 +1,12 @@
+{
+  "serverCommit": "8dfa0e8",
+  "serverDirty": false,
+  "traces": [
+    "clocksync",
+    "listenplayer",
+    "listensync",
+    "remote",
+    "roomclient",
+    "soundwindow"
+  ]
+}

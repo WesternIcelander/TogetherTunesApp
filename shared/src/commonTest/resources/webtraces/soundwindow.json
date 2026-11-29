@@ -1,0 +1,121 @@
+{
+  "module": "soundwindow",
+  "source": "web/src/soundwindow.ts",
+  "serverCommit": "8dfa0e8",
+  "serverDirty": false,
+  "recordedWith": "tools/webtraces/modules/soundwindow.mjs",
+  "description": "Pure functions of web/src/soundwindow.ts. Each scenario calls one function (the op) with the named arguments in `in`; `out` is its result. `initialSoundHolder` takes windowId (absent: undefined). The `constants` scenario lists the exported texts.",
+  "scenarios": [
+    {
+      "name": "constants",
+      "setup": {},
+      "steps": [
+        {"op":"constants","in":{},"out":{"MOVE_PLAYER_TEXT":"Move player here","ENABLE_SOUND_TEXT":"Click to enable sound","RESTORE_SOUND_TEXT":"Tap to restore sound"}}
+      ]
+    },
+    {
+      "name": "initialSoundHolder",
+      "setup": {},
+      "steps": [
+        {"op":"initialSoundHolder","in":{},"out":"here"},
+        {"op":"initialSoundHolder","in":{"windowId":"0123456789abcdef0123456789abcdef"},"out":"unknown"},
+        {"op":"initialSoundHolder","in":{"windowId":""},"out":"unknown"}
+      ]
+    },
+    {
+      "name": "soundHolderOnIdentity",
+      "setup": {},
+      "steps": [
+        {"op":"soundHolderOnIdentity","in":{"holder":"unknown","anonymous":false},"out":"unknown"},
+        {"op":"soundHolderOnIdentity","in":{"holder":"unknown","anonymous":true},"out":"here"},
+        {"op":"soundHolderOnIdentity","in":{"holder":"here","anonymous":false},"out":"here"},
+        {"op":"soundHolderOnIdentity","in":{"holder":"here","anonymous":true},"out":"here"},
+        {"op":"soundHolderOnIdentity","in":{"holder":"elsewhere","anonymous":false},"out":"elsewhere"},
+        {"op":"soundHolderOnIdentity","in":{"holder":"elsewhere","anonymous":true},"out":"here"}
+      ]
+    },
+    {
+      "name": "soundHolderOnMessage",
+      "setup": {},
+      "steps": [
+        {"op":"soundHolderOnMessage","in":{"holder":true},"out":"here"},
+        {"op":"soundHolderOnMessage","in":{"holder":false},"out":"elsewhere"}
+      ]
+    },
+    {
+      "name": "loadsMedia",
+      "setup": {},
+      "steps": [
+        {"op":"loadsMedia","in":{"holder":"unknown"},"out":false},
+        {"op":"loadsMedia","in":{"holder":"here"},"out":true},
+        {"op":"loadsMedia","in":{"holder":"elsewhere"},"out":false}
+      ]
+    },
+    {
+      "name": "overlayPlan",
+      "setup": {},
+      "steps": [
+        {"op":"overlayPlan","in":{"holder":"unknown","hasEntry":false,"playing":false,"locked":false,"needsRestore":false},"out":{"shown":false,"text":"Click to enable sound"}},
+        {"op":"overlayPlan","in":{"holder":"unknown","hasEntry":true,"playing":false,"locked":false,"needsRestore":false},"out":{"shown":false,"text":"Click to enable sound"}},
+        {"op":"overlayPlan","in":{"holder":"unknown","hasEntry":false,"playing":true,"locked":false,"needsRestore":false},"out":{"shown":false,"text":"Click to enable sound"}},
+        {"op":"overlayPlan","in":{"holder":"unknown","hasEntry":true,"playing":true,"locked":false,"needsRestore":false},"out":{"shown":false,"text":"Click to enable sound"}},
+        {"op":"overlayPlan","in":{"holder":"unknown","hasEntry":false,"playing":false,"locked":true,"needsRestore":false},"out":{"shown":false,"text":"Click to enable sound"}},
+        {"op":"overlayPlan","in":{"holder":"unknown","hasEntry":true,"playing":false,"locked":true,"needsRestore":false},"out":{"shown":false,"text":"Click to enable sound"}},
+        {"op":"overlayPlan","in":{"holder":"unknown","hasEntry":false,"playing":true,"locked":true,"needsRestore":false},"out":{"shown":false,"text":"Click to enable sound"}},
+        {"op":"overlayPlan","in":{"holder":"unknown","hasEntry":true,"playing":true,"locked":true,"needsRestore":false},"out":{"shown":false,"text":"Click to enable sound"}},
+        {"op":"overlayPlan","in":{"holder":"unknown","hasEntry":false,"playing":false,"locked":false,"needsRestore":true},"out":{"shown":false,"text":"Click to enable sound"}},
+        {"op":"overlayPlan","in":{"holder":"unknown","hasEntry":true,"playing":false,"locked":false,"needsRestore":true},"out":{"shown":false,"text":"Click to enable sound"}},
+        {"op":"overlayPlan","in":{"holder":"unknown","hasEntry":false,"playing":true,"locked":false,"needsRestore":true},"out":{"shown":false,"text":"Click to enable sound"}},
+        {"op":"overlayPlan","in":{"holder":"unknown","hasEntry":true,"playing":true,"locked":false,"needsRestore":true},"out":{"shown":false,"text":"Click to enable sound"}},
+        {"op":"overlayPlan","in":{"holder":"unknown","hasEntry":false,"playing":false,"locked":true,"needsRestore":true},"out":{"shown":false,"text":"Click to enable sound"}},
+        {"op":"overlayPlan","in":{"holder":"unknown","hasEntry":true,"playing":false,"locked":true,"needsRestore":true},"out":{"shown":false,"text":"Click to enable sound"}},
+        {"op":"overlayPlan","in":{"holder":"unknown","hasEntry":false,"playing":true,"locked":true,"needsRestore":true},"out":{"shown":false,"text":"Click to enable sound"}},
+        {"op":"overlayPlan","in":{"holder":"unknown","hasEntry":true,"playing":true,"locked":true,"needsRestore":true},"out":{"shown":false,"text":"Click to enable sound"}},
+        {"op":"overlayPlan","in":{"holder":"here","hasEntry":false,"playing":false,"locked":false,"needsRestore":false},"out":{"shown":false,"text":"Click to enable sound"}},
+        {"op":"overlayPlan","in":{"holder":"here","hasEntry":true,"playing":false,"locked":false,"needsRestore":false},"out":{"shown":false,"text":"Click to enable sound"}},
+        {"op":"overlayPlan","in":{"holder":"here","hasEntry":false,"playing":true,"locked":false,"needsRestore":false},"out":{"shown":false,"text":"Click to enable sound"}},
+        {"op":"overlayPlan","in":{"holder":"here","hasEntry":true,"playing":true,"locked":false,"needsRestore":false},"out":{"shown":false,"text":"Click to enable sound"}},
+        {"op":"overlayPlan","in":{"holder":"here","hasEntry":false,"playing":false,"locked":true,"needsRestore":false},"out":{"shown":false,"text":"Click to enable sound"}},
+        {"op":"overlayPlan","in":{"holder":"here","hasEntry":true,"playing":false,"locked":true,"needsRestore":false},"out":{"shown":false,"text":"Click to enable sound"}},
+        {"op":"overlayPlan","in":{"holder":"here","hasEntry":false,"playing":true,"locked":true,"needsRestore":false},"out":{"shown":true,"text":"Click to enable sound"}},
+        {"op":"overlayPlan","in":{"holder":"here","hasEntry":true,"playing":true,"locked":true,"needsRestore":false},"out":{"shown":true,"text":"Click to enable sound"}},
+        {"op":"overlayPlan","in":{"holder":"here","hasEntry":false,"playing":false,"locked":false,"needsRestore":true},"out":{"shown":false,"text":"Tap to restore sound"}},
+        {"op":"overlayPlan","in":{"holder":"here","hasEntry":true,"playing":false,"locked":false,"needsRestore":true},"out":{"shown":false,"text":"Tap to restore sound"}},
+        {"op":"overlayPlan","in":{"holder":"here","hasEntry":false,"playing":true,"locked":false,"needsRestore":true},"out":{"shown":true,"text":"Tap to restore sound"}},
+        {"op":"overlayPlan","in":{"holder":"here","hasEntry":true,"playing":true,"locked":false,"needsRestore":true},"out":{"shown":true,"text":"Tap to restore sound"}},
+        {"op":"overlayPlan","in":{"holder":"here","hasEntry":false,"playing":false,"locked":true,"needsRestore":true},"out":{"shown":false,"text":"Tap to restore sound"}},
+        {"op":"overlayPlan","in":{"holder":"here","hasEntry":true,"playing":false,"locked":true,"needsRestore":true},"out":{"shown":false,"text":"Tap to restore sound"}},
+        {"op":"overlayPlan","in":{"holder":"here","hasEntry":false,"playing":true,"locked":true,"needsRestore":true},"out":{"shown":true,"text":"Tap to restore sound"}},
+        {"op":"overlayPlan","in":{"holder":"here","hasEntry":true,"playing":true,"locked":true,"needsRestore":true},"out":{"shown":true,"text":"Tap to restore sound"}},
+        {"op":"overlayPlan","in":{"holder":"elsewhere","hasEntry":false,"playing":false,"locked":false,"needsRestore":false},"out":{"shown":false,"text":"Move player here"}},
+        {"op":"overlayPlan","in":{"holder":"elsewhere","hasEntry":true,"playing":false,"locked":false,"needsRestore":false},"out":{"shown":true,"text":"Move player here"}},
+        {"op":"overlayPlan","in":{"holder":"elsewhere","hasEntry":false,"playing":true,"locked":false,"needsRestore":false},"out":{"shown":false,"text":"Move player here"}},
+        {"op":"overlayPlan","in":{"holder":"elsewhere","hasEntry":true,"playing":true,"locked":false,"needsRestore":false},"out":{"shown":true,"text":"Move player here"}},
+        {"op":"overlayPlan","in":{"holder":"elsewhere","hasEntry":false,"playing":false,"locked":true,"needsRestore":false},"out":{"shown":false,"text":"Move player here"}},
+        {"op":"overlayPlan","in":{"holder":"elsewhere","hasEntry":true,"playing":false,"locked":true,"needsRestore":false},"out":{"shown":true,"text":"Move player here"}},
+        {"op":"overlayPlan","in":{"holder":"elsewhere","hasEntry":false,"playing":true,"locked":true,"needsRestore":false},"out":{"shown":false,"text":"Move player here"}},
+        {"op":"overlayPlan","in":{"holder":"elsewhere","hasEntry":true,"playing":true,"locked":true,"needsRestore":false},"out":{"shown":true,"text":"Move player here"}},
+        {"op":"overlayPlan","in":{"holder":"elsewhere","hasEntry":false,"playing":false,"locked":false,"needsRestore":true},"out":{"shown":false,"text":"Move player here"}},
+        {"op":"overlayPlan","in":{"holder":"elsewhere","hasEntry":true,"playing":false,"locked":false,"needsRestore":true},"out":{"shown":true,"text":"Move player here"}},
+        {"op":"overlayPlan","in":{"holder":"elsewhere","hasEntry":false,"playing":true,"locked":false,"needsRestore":true},"out":{"shown":false,"text":"Move player here"}},
+        {"op":"overlayPlan","in":{"holder":"elsewhere","hasEntry":true,"playing":true,"locked":false,"needsRestore":true},"out":{"shown":true,"text":"Move player here"}},
+        {"op":"overlayPlan","in":{"holder":"elsewhere","hasEntry":false,"playing":false,"locked":true,"needsRestore":true},"out":{"shown":false,"text":"Move player here"}},
+        {"op":"overlayPlan","in":{"holder":"elsewhere","hasEntry":true,"playing":false,"locked":true,"needsRestore":true},"out":{"shown":true,"text":"Move player here"}},
+        {"op":"overlayPlan","in":{"holder":"elsewhere","hasEntry":false,"playing":true,"locked":true,"needsRestore":true},"out":{"shown":false,"text":"Move player here"}},
+        {"op":"overlayPlan","in":{"holder":"elsewhere","hasEntry":true,"playing":true,"locked":true,"needsRestore":true},"out":{"shown":true,"text":"Move player here"}}
+      ]
+    },
+    {
+      "name": "overlayClickPlan",
+      "setup": {},
+      "steps": [
+        {"op":"overlayClickPlan","in":{"holder":"unknown","needsRestore":false},"out":{"claim":false,"then":"unlock"}},
+        {"op":"overlayClickPlan","in":{"holder":"unknown","needsRestore":true},"out":{"claim":false,"then":"restore"}},
+        {"op":"overlayClickPlan","in":{"holder":"here","needsRestore":false},"out":{"claim":false,"then":"unlock"}},
+        {"op":"overlayClickPlan","in":{"holder":"here","needsRestore":true},"out":{"claim":false,"then":"restore"}},
+        {"op":"overlayClickPlan","in":{"holder":"elsewhere","needsRestore":false},"out":{"claim":true,"then":"unlock"}},
+        {"op":"overlayClickPlan","in":{"holder":"elsewhere","needsRestore":true},"out":{"claim":true,"then":"restore"}}
+      ]
+    }
+  ]
+}
