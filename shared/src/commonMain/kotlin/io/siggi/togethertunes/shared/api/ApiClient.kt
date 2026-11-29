@@ -51,6 +51,16 @@ fun interface BearerTokenSource {
 }
 
 /**
+ * Told about every answer the server gave to a request (not about network failures): its HTTP status
+ * and the bearer token the request carried (`null`: none was sent). The session ([io.siggi.togethertunes.shared.session.AccountSession])
+ * uses it to slide the token's expiry on every request the server accepted and to notice a `401`.
+ * It runs in the request's coroutine before the answer is returned or thrown; it must not throw.
+ */
+fun interface ApiAnswerObserver {
+    suspend fun onAnswer(status: Int, sentToken: String?)
+}
+
+/**
  * The HTTP client for one server (`../plan/docs/api.md`): JSON over HTTPS with `Authorization: Bearer`.
  *
  * - [baseUrl] is the server's `publicBaseUrl` (a trailing `/` is dropped); paths are given from the
@@ -61,12 +71,13 @@ fun interface BearerTokenSource {
  * - Nothing here logs; tokens, codes and signed URLs never reach a log (CLAUDE.md "Secrets").
  *
  * [engine]: tests pass Ktor's `MockEngine`; without one the platform's engine is used (OkHttp on
- * Android and desktop, Darwin on Apple).
+ * Android and desktop, Darwin on Apple). [observer] hears every answer's status ([ApiAnswerObserver]).
  */
 class ApiClient(
     baseUrl: String,
     private val tokens: BearerTokenSource = BearerTokenSource { null },
     engine: HttpClientEngine? = null,
+    private val observer: ApiAnswerObserver? = null,
 ) : AutoCloseable {
     val baseUrl: String = baseUrl.trimEnd('/')
 
@@ -119,6 +130,7 @@ class ApiClient(
             val response = http.request { prepare(method, path, body, token, ContentType.Application.Json) }
             response to response.bodyAsText()
         }
+        observer?.onAnswer(response.status.value, token)
         if (!response.status.isSuccess()) throw failure(response, text)
         return text
     }
@@ -188,6 +200,7 @@ class ApiClient(
             val body = ApiJson.encodeToJsonElement(YoutubeImportRequest.serializer(), request)
             network {
                 http.prepareRequest { prepare(HttpMethod.Post, IMPORT_PATH, body, token, NDJSON) }.execute { response ->
+                    observer?.onAnswer(response.status.value, token)
                     if (!response.isNdjson()) {
                         val text = response.bodyAsText()
                         if (!response.status.isSuccess()) throw failure(response, text)

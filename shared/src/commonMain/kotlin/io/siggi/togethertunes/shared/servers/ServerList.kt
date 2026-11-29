@@ -24,6 +24,17 @@ data class SavedAccount(
     val username: String = "",
     val displayName: String = "",
     val avatarUrl: String? = null,
+    /**
+     * When the token expires if it isn't used again (epoch ms, the app's clock; the earliest the server
+     * may expire it), slid forward by the session on every request the server accepts. `null`: unknown.
+     */
+    val tokenExpiresAt: Long? = null,
+    /**
+     * Why the account needs to sign in again (a [io.siggi.togethertunes.shared.session.SignedOutReason]
+     * name: the server rejected the token, it expired, or it was lost), or `null` while signed in.
+     * The account stays in the list so the app can offer "Sign in again".
+     */
+    val signedOut: String? = null,
 )
 
 /** A server the user added. */
@@ -165,6 +176,22 @@ class ServerList(
             server.accounts + account
         }
         server.copy(accounts = accounts, activeAccountId = if (makeActive) account.userId else server.activeAccountId)
+    }
+
+    /**
+     * Changes an account on a server with [transform] (the session's expiry and signed-out state, details
+     * from `GET /api/me`). Returns the changed account, or `null` (nothing changed) when it isn't there.
+     */
+    @Throws(ServerListStorageException::class, CancellationException::class)
+    suspend fun updateAccount(serverId: String, userId: String, transform: (SavedAccount) -> SavedAccount): SavedAccount? = update { state ->
+        val server = state.server(serverId)
+        val account = server?.accounts?.firstOrNull { it.userId == userId }
+        if (server == null || account == null) return@update state to null
+        val changed = transform(account).copy(userId = userId)
+        val servers = state.servers.map { s ->
+            if (s.id != serverId) s else s.copy(accounts = s.accounts.map { if (it.userId == userId) changed else it })
+        }
+        state.copy(servers = servers) to changed
     }
 
     /** Removes an account from a server (signed out); when it was in use, none is. Its token is deleted from [tokens] first. */
