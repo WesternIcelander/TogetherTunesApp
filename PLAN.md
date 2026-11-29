@@ -402,7 +402,12 @@ Steps:
   - The library and **every** playlist with its entries (not only the offline ones), items with `mediaVersion`, and settings, so the app can be browsed offline.
   - The media index: item, version, file, store, size, last played, pinned by which playlist.
   - The cache settings, and the queue of offline plays to report.
-  - Kept up to date whenever the app is online (incremental when the server supports it, else a refetch). Includes migrations and tests.
+  - Kept up to date whenever the app is online, through the server's offline sync (live since server `fc0a6b5`; the "Offline sync" section of `../plan/docs/apps.md`):
+    - Library: `GET /api/library/changes?since=<libraryVersion>` (first sync `since=0`), paged by `cursor` (limit up to 1000), applying `upserted` and `removed` (`removed` is on the first page only). Store the `libraryVersion` only after the last page. On `full: true`, refetch `GET /api/library` and store the version from that answer.
+    - Playlists: `GET /api/playlists` (ETag), then `GET /api/playlists/{id}` and `GET /api/me/likes` only for playlists whose `version` changed (`If-None-Match: "p<version>"` → `304`).
+    - An outdated local copy shows from the entry's `item.mediaVersion`, with no extra request.
+    - A full refetch weekly and on pull-to-refresh, since on PostgreSQL a change made in the same millisecond as a sync can be missed until it changes again.
+  - Includes migrations and tests (MockEngine for the paging, `full`, `304` and the cursor errors `invalid_since` / `invalid_cursor` / `invalid_limit`).
 - [ ] Shared media store, with `expect`/`actual` folder locations per platform as listed above:
   - The two stores, moving between them, partial files and the atomic rename, and the size and existence checks.
   - Cache eviction (LRU, size limit, free-space floor, Android's cache quota).
@@ -509,3 +514,9 @@ Each step's notes go under the step (indented): `Commit abc1234.`, the tests run
   - A **UI strings check** is added in A0.
   - Add from link, Item page, Drag and drop and Offline UI are split into Compose and SwiftUI steps.
   - The plan was committed before the first run.
+- 2026-11-29: **live on the server** (server main `fc0a6b5`): offline library and playlist sync.
+  - `libraryVersion` in `GET /api/me`, and `GET /api/library/changes?since=&cursor=&limit=`.
+  - A `version` on every playlist (Liked Songs too), and ETags on `GET /api/playlists`, `/api/playlists/{id}` and `/api/me/likes`.
+  - **New:** `item.mediaVersion` in every library and playlist entry.
+  - Caveat: PostgreSQL can miss a change made in the same millisecond as a sync, so a weekly or pull-to-refresh full refetch is needed.
+  - A10's offline database step uses it. `POST /api/me/plays` is the server's next step.
