@@ -1,1 +1,43 @@
-// Empty module: set up by a later PLAN.md step (A0).
+// The Android app: Jetpack Compose with Material 3 (screens from `ui-compose/`), Media3 / ExoPlayer later.
+// AGP 9 has Kotlin built in, so there is no kotlin-android plugin.
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.compose.compiler)
+}
+
+android {
+    namespace = "io.siggi.togethertunes.android"
+    compileSdk = 37
+
+    defaultConfig {
+        applicationId = "io.siggi.togethertunes"
+        minSdk = 26
+        targetSdk = 37
+        versionCode = 1
+        versionName = "0.1.0"
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_11
+        targetCompatibility = JavaVersion.VERSION_11
+    }
+
+    buildFeatures {
+        compose = true
+    }
+}
+
+kotlin {
+    jvmToolchain(21)
+}
+
+dependencies {
+    implementation(project(":ui-compose"))
+    implementation(libs.androidx.activity.compose)
+}
