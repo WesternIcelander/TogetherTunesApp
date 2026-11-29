@@ -89,4 +89,5 @@ All from the repository root (filled in by the setup milestone as they come to e
 - **Android:** `./gradlew :androidApp:assembleDebug`, install with `./gradlew :androidApp:installDebug` on a running emulator.
 - **Desktop:** `./gradlew :desktopApp:run`; installers with `./gradlew :desktopApp:packageDistributionForCurrentOS`.
 - **Apple:** `cd apple && xcodegen generate`, then `xcodebuild -project apple/TogetherTunes.xcodeproj -scheme TogetherTunes-iOS …` / `-scheme TogetherTunes-macOS …`. The Xcode build runs the Gradle task that builds the `shared` framework.
-- **Everything (gate):** `./gradlew check` plus `xcodebuild test` for both Apple schemes.
+- **Test server:** `tools/testserver.sh` (builds the server jar and its fixture when needed, runs a server on a temp copy, prints the base URL and the manifest path; `-- <command>` runs a command against it; `--help`). **Integration tests:** `./gradlew :shared:desktopIntegrationTest` (source set `shared/src/desktopIntegrationTest/`, one test server per build, read through `TestServer`; not part of `jvmTest` or `check`).
+- **Everything (gate):** `./gradlew check` plus `xcodebuild test` for both Apple schemes and `./gradlew :shared:desktopIntegrationTest`.
