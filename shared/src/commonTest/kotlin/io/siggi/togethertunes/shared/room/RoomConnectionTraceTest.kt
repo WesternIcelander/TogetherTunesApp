@@ -30,7 +30,7 @@ import kotlin.test.assertTrue
 /**
  * Replays the web's roomclient trace (tools/webtraces/modules/roomclient.mjs) against [RoomConnection]
  * on [FakeRoomSockets] and a [VirtualClock], without `auth` (the web authenticates with its cookie).
- * `positionAt` and `soundWindowId` belong to the room state store and the sound window steps.
+ * `positionAt` and `soundWindowId` are replayed by [TimelineTraceTest] and [SoundWindowTest].
  */
 class RoomConnectionTraceTest {
     private val trace = WebTrace.load("roomclient")

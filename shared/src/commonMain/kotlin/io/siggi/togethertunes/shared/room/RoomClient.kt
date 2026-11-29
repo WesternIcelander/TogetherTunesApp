@@ -29,6 +29,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -86,6 +88,8 @@ class RoomClient(
     private val mutableActor = MutableStateFlow<Actor?>(null)
     private val mutableIngest = MutableStateFlow<Map<String, IngestStatus>>(emptyMap())
     private val mutableSound = MutableStateFlow<Boolean?>(null)
+    private val mutableSoundHolder = MutableStateFlow(initialSoundHolder(windowId))
+    private val mutableMode = MutableStateFlow(RoomMode.of(mode) ?: RoomMode.LISTEN)
     private val mutableKicked = MutableStateFlow<RoomKick?>(null)
     private val mutableRequests = MutableSharedFlow<NewRequest>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
@@ -103,6 +107,16 @@ class RoomClient(
 
     /** Whether this window holds the person's sound (`sound` / `sound.released`); null until told. */
     val sound: StateFlow<Boolean?> = mutableSound.asStateFlow()
+
+    /**
+     * Where the person's sound plays ([SoundHolder], one window with sound per person): UNKNOWN until the
+     * socket says (nothing may be loaded meanwhile), HERE without a [windowId]. With the mode it decides
+     * whether media are loaded at all ([loadsMedia]).
+     */
+    val soundHolder: StateFlow<SoundHolder> = mutableSoundHolder.asStateFlow()
+
+    /** The mode the socket is joined in (listen or requests-only, [setMode]). */
+    val mode: StateFlow<RoomMode> = mutableMode.asStateFlow()
 
     /** Set when the connection stopped for good. */
     val kicked: StateFlow<RoomKick?> = mutableKicked.asStateFlow()
@@ -151,6 +165,8 @@ class RoomClient(
 
             override fun identity(actor: Actor?) {
                 mutableActor.value = actor
+                // An anonymous socket gets no `sound` messages: it always plays.
+                mutableSoundHolder.value = soundHolderOnIdentity(mutableSoundHolder.value, actor == null)
             }
 
             override fun time(t0: Double, ts: Double, t1: Double) = clock.reply(t0, ts, t1)
@@ -161,6 +177,7 @@ class RoomClient(
 
             override fun sound(holder: Boolean) {
                 mutableSound.value = holder
+                mutableSoundHolder.value = soundHolderOnMessage(holder)
             }
         },
         windowId = windowId,
@@ -186,6 +203,35 @@ class RoomClient(
     /** Takes the sound for this window (`sound.claim`; sent again after a reconnect until confirmed). */
     fun claimSound() {
         scope.launch { connection.claimSound() }
+    }
+
+    /**
+     * "Move player here": takes the sound for this window. It becomes HERE at once (the player loads the
+     * current entry now) and sends `sound.claim` (again after a reconnect until the server confirms it);
+     * the person's other windows get `sound.released`. Nothing happens without a [windowId].
+     */
+    fun moveSoundHere() {
+        if (windowId == null) return
+        scope.launch {
+            mutableSoundHolder.value = SoundHolder.HERE
+            connection.claimSound()
+        }
+    }
+
+    /**
+     * Switches the socket to [mode] (`{type:"mode"}`, and the mode of every later join). Requests-only
+     * mode loads no media; the caller passes [effectiveMode] (the room may force requests-only mode).
+     * Throws the server's error as an [ApiException]; when not joined, the mode only applies to the next join.
+     */
+    @Throws(ApiException::class, CancellationException::class)
+    suspend fun setMode(mode: RoomMode) {
+        val joined = withContext(dispatcher) {
+            if (connection.mode == mode.wire) return@withContext false
+            connection.mode = mode.wire
+            mutableMode.value = mode
+            connection.joined
+        }
+        if (joined) request(buildJsonObject { put("type", "mode"); put("mode", mode.wire) })
     }
 
     /** Measures the clock again now (the app came to the foreground). */

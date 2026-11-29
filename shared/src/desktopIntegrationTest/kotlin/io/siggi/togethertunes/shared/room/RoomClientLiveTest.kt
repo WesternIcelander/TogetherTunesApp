@@ -9,6 +9,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.siggi.togethertunes.shared.api.ApiException
 import io.siggi.togethertunes.shared.api.BearerTokenSource
+import io.siggi.togethertunes.shared.prefs.MemoryKeyValueStore
 import io.siggi.togethertunes.shared.testserver.TestServer
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
@@ -113,6 +114,59 @@ class RoomClientLiveTest {
             assertNull(client.kicked.value)
         } finally {
             client.close()
+        }
+    }
+
+    @Test
+    fun theSoundMovesBetweenTwoWindowsAndRequestsOnlyModeIsJoined() = runBlocking {
+        // Two app windows of user A (each with its own window id), the second joined in requests-only mode.
+        val token = token("A")
+        val ids = WindowIds(MemoryKeyValueStore())
+        val first = RoomClient(base, roomSlug, "listen", ids.forWindow(), BearerTokenSource { token })
+        val second = RoomClient(base, roomSlug, RoomMode.REMOTE.wire, ids.forWindow("second"), BearerTokenSource { token })
+        try {
+            assertEquals(SoundHolder.UNKNOWN, first.soundHolder.value, "nothing is loaded until the socket says")
+            first.connect()
+            withTimeout(15_000) { first.connected.first { it } }
+            assertEquals(SoundHolder.HERE, withTimeout(15_000) { first.soundHolder.first { it != SoundHolder.UNKNOWN } })
+            second.connect()
+            withTimeout(15_000) { second.connected.first { it } }
+            assertEquals(RoomMode.REMOTE, second.mode.value)
+            assertEquals(SoundHolder.ELSEWHERE, withTimeout(15_000) { second.soundHolder.first { it != SoundHolder.UNKNOWN } })
+            assertTrue(!loadsMedia(second.mode.value, second.soundHolder.value))
+
+            // "Move player here" in the second window: it plays at once, the first is released.
+            second.setMode(RoomMode.LISTEN)
+            assertEquals(RoomMode.LISTEN, second.mode.value)
+            second.moveSoundHere()
+            assertEquals(SoundHolder.HERE, withTimeout(15_000) { second.soundHolder.first { it == SoundHolder.HERE } })
+            assertEquals(SoundHolder.ELSEWHERE, withTimeout(15_000) { first.soundHolder.first { it == SoundHolder.ELSEWHERE } })
+            assertTrue(loadsMedia(second.mode.value, second.soundHolder.value))
+
+            // After a reconnect the holder keeps the sound (the server remembers the window id).
+            second.reconnect()
+            withTimeout(15_000) {
+                while (true) {
+                    try {
+                        second.request(buildJsonObject { put("type", "sync") })
+                        break
+                    } catch (_: ApiException) {
+                        delay(100)
+                    }
+                }
+            }
+            delay(500)
+            assertEquals(SoundHolder.HERE, second.soundHolder.value)
+            assertEquals(SoundHolder.ELSEWHERE, first.soundHolder.value)
+
+            // Requests-only mode: the view is the delayed timeline (the room's active output, else RTMP's 5 s).
+            second.setMode(RoomMode.REMOTE)
+            val now = assertNotNull(second.store.requestsOnly(0))
+            assertTrue(now.delay.totalMs in 0..MAX_DELAY_MS)
+            assertEquals(effectiveDelay(now.delay.outputMs, 0), now.delay.totalMs)
+        } finally {
+            first.close()
+            second.close()
         }
     }
 

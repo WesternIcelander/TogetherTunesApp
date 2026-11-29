@@ -88,8 +88,10 @@ fun interface SourceResolver {
  *   [FALLBACK_WINDOW_MS] of two others ([SeekGuard]), are given up: the item plays `audio.m4a` for the
  *   rest of the engine's life ([SourceChoice.avoidOriginal]).
  *
- * Not here (later steps): requests-only mode and one player with sound per person (whether media are
- * loaded at all).
+ * - **Whether media load at all** ([loadsMedia]): false in requests-only mode and while another window
+ *   of the person holds the sound (or the socket hasn't said yet); every player is then stopped and
+ *   emptied (the downloads stop) and nothing is requested until it is true again, when the current entry
+ *   loads and starts as on joining ([io.siggi.togethertunes.shared.room.loadsMedia]).
  *
  * Like [ClockSync] it isn't thread-safe: it, its [scheduler] and the players run on one thread (the
  * players' thread). It never throws from [tick]: an error is kept in [debug] and the next tick runs.
@@ -201,6 +203,18 @@ class SyncEngine(
         }
 
     /**
+     * Whether this window loads media: false in requests-only mode, and unless this window holds the
+     * person's sound ([io.siggi.togethertunes.shared.room.loadsMedia] of the mode and the sound holder).
+     * Turning it off stops and empties every player at once; turning it on loads the current entry.
+     */
+    var loadsMedia: Boolean = true
+        set(value) {
+            if (value == field) return
+            field = value
+            tick()
+        }
+
+    /**
      * The listener's own gain (0..1, volume and mute as a linear factor), applied on top of each entry's
      * gain. The listen controller owns what it means; the engine only multiplies it in.
      */
@@ -270,12 +284,13 @@ class SyncEngine(
     private fun tickOnce() {
         val s = state
         val cur = s?.current
-        val src = if (s != null && cur != null && cur.status == EntryStatus.READY && s.timeline.entryId == cur.entryId) {
+        // Not loading media: not even a source is asked for (the resolver may fetch signed URLs).
+        val src = if (loadsMedia && s != null && cur != null && cur.status == EntryStatus.READY && s.timeline.entryId == cur.entryId) {
             sourceFor(cur.entryId, cur.item)
         } else {
             null
         }
-        if (s == null || cur == null || src == null) {
+        if (!loadsMedia || s == null || cur == null || src == null) {
             idle()
             return
         }

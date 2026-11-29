@@ -10,6 +10,8 @@ import io.siggi.togethertunes.shared.player.FakePlayerOp
 import io.siggi.togethertunes.shared.player.MediaSource
 import io.siggi.togethertunes.shared.player.ReadyState
 import io.siggi.togethertunes.shared.player.key
+import io.siggi.togethertunes.shared.room.SoundHolder
+import io.siggi.togethertunes.shared.room.loadsMedia
 import io.siggi.togethertunes.shared.time.VirtualClock
 import io.siggi.togethertunes.shared.webtraces.CompareOptions
 import io.siggi.togethertunes.shared.webtraces.StepRunner
@@ -38,8 +40,9 @@ import kotlin.test.assertEquals
  * what the loop does to the players tick by tick (loads, seeks, plays, pauses, rate and gain changes),
  * where each one is, and the debug state (drift, rate, lead, seeks, cooldown, settling, preloaded).
  *
- * Not compared: the scenarios of later steps (the sound held by another window, the listener's volume
- * and mute), the elements' names (the web has a fixed pool of two `<audio>` and two `<video>` elements,
+ * The sound held by another window is [SyncEngine.loadsMedia] ([loadsMedia] of the holder).
+ *
+ * Not compared: the scenario of a later step (the listener's volume and mute), the elements' names (the web has a fixed pool of two `<audio>` and two `<video>` elements,
  * the app makes up to three players for both kinds; the snapshot lists the players holding audio before
  * those holding video, as the web's pool does, and the scenarios use them in the same order), and what
  * only the browser has (hidden, muted, the overlay, autoplay blocking, Web Audio). The recorder runs
@@ -62,6 +65,7 @@ class SyncEngineTraceTest {
         "the room goes idle",
         "audio-only switch crossfades both ways",
         "an original that keeps needing hard seeks falls back to audio.m4a",
+        "sound held elsewhere, then here",
     )
 
     private val options = CompareOptions(
@@ -124,6 +128,7 @@ class SyncEngineTraceTest {
                     engine.tick()
                 }
                 "setAudioOnly" -> engine.audioOnly = step.input.bool("on")!!
+                "setSoundHolder" -> engine.loadsMedia = loadsMedia(SoundHolder.of(step.input.str("holder")!!))
                 else -> error("op ${step.op} isn't replayed")
             }
             // The web's play() resolves a promise whose handler ticks again before the recorder takes

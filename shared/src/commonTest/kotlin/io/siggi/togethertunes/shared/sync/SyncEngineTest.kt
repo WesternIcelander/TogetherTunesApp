@@ -129,6 +129,52 @@ class SyncEngineTest {
     }
 
     @Test
+    fun withoutLoadingMediaNothingIsAskedForAndThePlayersAreEmptied() {
+        // Requests-only mode, or the sound held elsewhere (or not known yet): no source, no player.
+        val clock = VirtualClock(0.0)
+        val library = FakeMediaLibrary()
+        val factory = FakePlayerFactory(clock, FakePlayerModel(), library)
+        var asked = 0
+        val engine = SyncEngine(
+            players = factory,
+            sources = SourceResolver { _, item, choice ->
+                asked++
+                SyncEngineTraceTest.webSource(item, choice)?.also { src ->
+                    item.durationMs?.let { library.durations[(src.media as MediaSource.Url).url] = it.toDouble() }
+                }
+            },
+            serverNow = { 1_800_000_000_000.0 + clock.now },
+            now = { clock.now },
+            scheduler = clock,
+        )
+        engine.loadsMedia = false
+        engine.start()
+        engine.update(state(video("v1"), 1_800_000_000_000, 0, next = "e2" to audio("a2", 10_000)))
+        clock.advanceBy(2000.0)
+        assertEquals(0, asked, "no source is asked for")
+        assertTrue(factory.players.isEmpty(), "no player is made")
+        assertNull(engine.debug().source)
+
+        // Allowed: the current entry loads and starts as on joining.
+        engine.loadsMedia = true
+        clock.advanceBy(1000.0)
+        val p = factory.players.single()
+        assertFalse(p.paused)
+        assertTrue(abs(p.positionMs - 3000) <= STEADY_MS + 40, "at ${p.positionMs}")
+
+        // Taken away again (another window claimed the sound, or requests-only mode): stopped and emptied at once.
+        val before = asked
+        engine.loadsMedia = false
+        assertTrue(p.paused)
+        assertNull(p.source)
+        assertEquals(0.0, p.gain)
+        clock.advanceBy(2000.0)
+        assertEquals(before, asked)
+        assertTrue(factory.players.all { it.source == null })
+        engine.release()
+    }
+
+    @Test
     fun stopAndStartTheLoop() {
         val env = Env()
         env.engine.start()

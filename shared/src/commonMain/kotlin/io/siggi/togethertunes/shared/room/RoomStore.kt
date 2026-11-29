@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
@@ -175,9 +176,16 @@ class RoomStore(private val serverNow: () -> Double) {
     val presence: StateFlow<Presence> = mutablePresence.asStateFlow()
     val outputs: StateFlow<List<OutputView>> = mutableOutputs.asStateFlow()
 
+    /**
+     * The timeline as it was a while ago, for requests-only mode ([requestsOnly]): every state is
+     * pushed as it arrives (dated by its anchor or by the server clock then), and forgotten on a kick.
+     */
+    val delayed: DelayedTimeline<CurrentEntry?> = DelayedTimeline()
+
     /** Takes a new state (null: none, e.g. after a kick). */
     fun update(state: RoomState?) {
         val v = state?.let { RoomView.of(it) }
+        if (v != null) delayed.push(v.timeline, v.current, serverNow()) else delayed.clear()
         mutableView.value = v
         mutableRoom.value = v?.room
         mutableYou.value = v?.you
@@ -196,6 +204,65 @@ class RoomStore(private val serverNow: () -> Double) {
 
     /** Where the timeline is at [serverNowMs] (now by default); null without a state. */
     fun position(serverNowMs: Double = serverNow()): RoomPosition? = mutableView.value?.position(serverNowMs)
+
+    /**
+     * What requests-only mode shows at [serverNowMs]: the timeline and entry as they were the active
+     * output's delay plus [nudgeMs] ago ([RequestsOnlyDelay]); null without a state. Before the first
+     * change that old, it is the state received on joining.
+     */
+    fun requestsOnly(nudgeMs: Long, serverNowMs: Double = serverNow()): RequestsOnlyNow? {
+        val v = mutableView.value ?: return null
+        return requestsOnlyAt(v, nudgeMs, serverNowMs)
+    }
+
+    private fun requestsOnlyAt(v: RoomView, nudgeMs: Long, serverNowMs: Double): RequestsOnlyNow {
+        val delay = RequestsOnlyDelay.of(v.outputs, v.settings, nudgeMs)
+        val t = serverNowMs - delay.totalMs
+        val then = delayed.atTime(t)
+        val timeline = then?.timeline ?: v.timeline
+        val current = if (then != null) then.value else v.current
+        val position = RoomPosition(
+            entryId = timeline.entryId ?: current?.entryId,
+            state = timeline.state,
+            positionMs = positionAt(timeline, t),
+            msUntilStart = msUntilStart(timeline, t),
+            durationMs = current?.item?.durationMs,
+        )
+        return RequestsOnlyNow(current, timeline, position, delay)
+    }
+
+    /**
+     * Requests-only mode's progress bar and entry ([requestsOnly]) for the nudge in [nudgeMs]: at once on
+     * every state or nudge change, then every [periodMs] while the delayed timeline plays, and right when
+     * a change received earlier comes into effect (a skip shows up the delay after it happened). Repeats
+     * are left out.
+     */
+    fun requestsOnlyPositions(nudgeMs: Flow<Long>, periodMs: Long = 250): Flow<RequestsOnlyNow?> {
+        require(periodMs > 0) { "periodMs must be positive" }
+        return combine(mutableView, nudgeMs) { v, n -> v to n }.flatMapLatest<Pair<RoomView?, Long>, RequestsOnlyNow?> { (v, n) ->
+            if (v == null) {
+                flowOf<RequestsOnlyNow?>(null)
+            } else {
+                flow<RequestsOnlyNow?> {
+                    while (true) {
+                        val now = serverNow()
+                        val r = requestsOnlyAt(v, n, now)
+                        emit(r)
+                        val t = now - r.delay.totalMs
+                        val untilChange = delayed.nextChangeAfter(t)?.let { it - t }
+                        val p = r.position
+                        val untilStart = if (p.starting) p.msUntilStart else null
+                        val wait = listOfNotNull(
+                            if (p.playing) periodMs.toDouble() else null,
+                            untilChange,
+                            untilStart,
+                        ).minOrNull() ?: break
+                        delay(ceil(wait).toLong().coerceIn(1, periodMs))
+                    }
+                }
+            }
+        }.distinctUntilChanged()
+    }
 
     /**
      * The position for a progress bar: at once on every state change, then every [periodMs] while the
