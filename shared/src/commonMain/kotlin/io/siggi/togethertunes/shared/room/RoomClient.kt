@@ -1,0 +1,218 @@
+package io.siggi.togethertunes.shared.room
+
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.HttpClientEngine
+import io.ktor.client.plugins.websocket.WebSockets
+import io.siggi.togethertunes.shared.api.ApiException
+import io.siggi.togethertunes.shared.api.BearerTokenSource
+import io.siggi.togethertunes.shared.api.model.Actor
+import io.siggi.togethertunes.shared.api.model.IngestStatus
+import io.siggi.togethertunes.shared.api.model.NewRequest
+import io.siggi.togethertunes.shared.api.model.RoomState
+import io.siggi.togethertunes.shared.sync.ClockSync
+import io.siggi.togethertunes.shared.time.CoroutineScheduler
+import io.siggi.togethertunes.shared.time.MonotonicClock
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+/** Why the connection stopped for good ([RoomClient.kicked]). */
+data class RoomKick(
+    /** `room_not_found`, `room_deleted`, the code of a refused join (`403`/`404`), or [RoomConnection.SESSION_ENDED]. */
+    val reason: String,
+)
+
+/** A `request.progress` stage of a request ([RoomClient.request]). */
+fun interface RequestProgress {
+    fun progress(stage: String, text: String)
+}
+
+/**
+ * The room socket for one account, ready for the view models: a [RoomConnection] on Ktor with the
+ * bearer token, run on its own serial dispatcher, plus [clock] (clock sync, measured on every join and
+ * every 30 s), with everything it learns as flows.
+ *
+ * - [connect] opens the socket, authenticates it with the token from [tokens], joins [room] in [mode]
+ *   (with [windowId], when given) and keeps it joined (reconnecting with the web's delays) until [close].
+ * - [request] sends a room action and returns its `ack` (or throws the server's error as an
+ *   [ApiException]; a [io.siggi.togethertunes.shared.api.NetworkException] when not connected).
+ * - A `kicked` `session_ended`, a missing token or one the server refuses calls [onSessionEnded] with the
+ *   token the socket used (the account session signs out, [io.siggi.togethertunes.shared.session.AccountSession.roomClient]).
+ *
+ * Every method may be called from any thread. Nothing here logs; the token never leaves the socket's
+ * `auth` message (CLAUDE.md "Secrets").
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class RoomClient(
+    baseUrl: String,
+    val room: String,
+    mode: String,
+    val windowId: String?,
+    private val tokens: BearerTokenSource,
+    engine: HttpClientEngine? = null,
+    private val onSessionEnded: suspend (token: String?) -> Unit = {},
+) : AutoCloseable {
+    private val dispatcher = Dispatchers.Default.limitedParallelism(1)
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+
+    private val http: HttpClient = (if (engine != null) HttpClient(engine) else HttpClient()).config {
+        install(WebSockets) {
+            // Finds a dead connection (a phone that changed networks) within a minute or so.
+            pingIntervalMillis = 20_000
+        }
+    }
+
+    /** The token the current socket was opened with (for [onSessionEnded]). */
+    private var lastToken: String? = null
+
+    private val mutableState = MutableStateFlow<RoomState?>(null)
+    private val mutableConnected = MutableStateFlow(false)
+    private val mutableActor = MutableStateFlow<Actor?>(null)
+    private val mutableIngest = MutableStateFlow<Map<String, IngestStatus>>(emptyMap())
+    private val mutableSound = MutableStateFlow<Boolean?>(null)
+    private val mutableKicked = MutableStateFlow<RoomKick?>(null)
+    private val mutableRequests = MutableSharedFlow<NewRequest>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /** The room state (full `state` with the deltas applied); null until the first after a join, and after a kick. */
+    val state: StateFlow<RoomState?> = mutableState.asStateFlow()
+
+    /** Connected and joined. */
+    val connected: StateFlow<Boolean> = mutableConnected.asStateFlow()
+
+    /** Who the socket is (`identity`). */
+    val actor: StateFlow<Actor?> = mutableActor.asStateFlow()
+
+    /** The last `ingest` message's items, by item id. */
+    val ingest: StateFlow<Map<String, IngestStatus>> = mutableIngest.asStateFlow()
+
+    /** Whether this window holds the person's sound (`sound` / `sound.released`); null until told. */
+    val sound: StateFlow<Boolean?> = mutableSound.asStateFlow()
+
+    /** Set when the connection stopped for good. */
+    val kicked: StateFlow<RoomKick?> = mutableKicked.asStateFlow()
+
+    /** `request.new` (owner and moderators). */
+    val requests: SharedFlow<NewRequest> = mutableRequests.asSharedFlow()
+
+    private val scheduler = CoroutineScheduler(scope)
+
+    private val connection: RoomConnection = RoomConnection(
+        room = room,
+        mode = mode,
+        events = object : RoomEvents {
+            override fun state(state: RoomState) {
+                mutableState.value = state
+            }
+
+            override fun connection(connected: Boolean) {
+                mutableConnected.value = connected
+                if (connected) clock.start() else clock.stop()
+            }
+
+            override fun kicked(reason: String, final: Boolean) {
+                mutableConnected.value = false
+                mutableState.value = null
+                clock.stop()
+                mutableKicked.value = RoomKick(reason)
+                if (reason == RoomConnection.SESSION_ENDED) {
+                    val token = lastToken
+                    scope.launch { onSessionEnded(token) }
+                }
+            }
+
+            override fun request(request: NewRequest) {
+                mutableRequests.tryEmit(request)
+            }
+
+            override fun identity(actor: Actor?) {
+                mutableActor.value = actor
+            }
+
+            override fun time(t0: Double, ts: Double, t1: Double) = clock.reply(t0, ts, t1)
+
+            override fun ingest(items: Map<String, IngestStatus>) {
+                mutableIngest.value = items
+            }
+
+            override fun sound(holder: Boolean) {
+                mutableSound.value = holder
+            }
+        },
+        windowId = windowId,
+        url = roomSocketUrl(baseUrl),
+        sockets = KtorRoomSocketFactory(http, BearerTokenSource { tokens.bearerToken().also { lastToken = it } }, scope),
+        scheduler = scheduler,
+        now = MonotonicClock::nowMs,
+    )
+
+    /** Clock sync over this socket: a round on every join, every 30 s, and on [ClockSync.syncNow]. */
+    val clock: ClockSync = ClockSync(send = { t0 -> connection.sendTime(t0) }, scheduler = scheduler)
+
+    /** Opens the socket and joins the room. */
+    fun connect() {
+        scope.launch { connection.connect() }
+    }
+
+    /** Opens a new socket at once (e.g. after signing in again); waiting requests fail. */
+    fun reconnect() {
+        scope.launch { connection.reconnect() }
+    }
+
+    /** Takes the sound for this window (`sound.claim`; sent again after a reconnect until confirmed). */
+    fun claimSound() {
+        scope.launch { connection.claimSound() }
+    }
+
+    /** Measures the clock again now (the app came to the foreground). */
+    fun syncClockNow() {
+        scope.launch { clock.syncNow() }
+    }
+
+    /** Sends a message without waiting for a reply; `false` when not connected. */
+    suspend fun send(msg: JsonObject): Boolean = withContext(dispatcher) { connection.send(msg) }
+
+    /**
+     * Sends a room action (`{type:"queue.add", itemId}`, …) with a `rid` and returns the `ack` message.
+     * Throws the server's `error` as an [ApiException]. Cancelling the caller doesn't take back the request.
+     */
+    @Throws(ApiException::class, CancellationException::class)
+    suspend fun request(msg: JsonObject, progress: RequestProgress? = null): JsonObject = withContext(dispatcher) {
+        suspendCancellableCoroutine { cont ->
+            connection.request(msg, progress?.let { p -> { stage, text -> p.progress(stage, text) } }) { result ->
+                if (cont.isActive) {
+                    result.fold({ cont.resume(it) }, { cont.resumeWithException(it) })
+                }
+            }
+        }
+    }
+
+    /** Leaves the room and closes the socket for good. */
+    override fun close() {
+        scope.launch {
+            connection.stop()
+            clock.stop()
+            mutableConnected.value = false
+        }.invokeOnCompletion {
+            scope.cancel()
+            http.close()
+        }
+    }
+
+    override fun toString(): String = "RoomClient(room=$room)"
+}

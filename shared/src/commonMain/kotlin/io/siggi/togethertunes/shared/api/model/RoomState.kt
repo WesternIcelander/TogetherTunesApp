@@ -212,8 +212,8 @@ data class OutputView(
 /** What an item's ingest is doing (`ingest` message). */
 @Serializable
 data class IngestStatus(
-    /** `queued`, `running` or `failed`. */
-    val state: String,
+    /** `queued`, `running` or `failed` (empty when a newer server left it out). */
+    val state: String = "",
     val kind: String? = null,
     /** 1-based place in the whole ingest queue (queued). */
     val position: Int? = null,

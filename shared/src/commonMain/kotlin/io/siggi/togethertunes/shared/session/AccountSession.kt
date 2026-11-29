@@ -9,6 +9,7 @@ import io.siggi.togethertunes.shared.api.BearerTokenSource
 import io.siggi.togethertunes.shared.api.NotAuthenticatedException
 import io.siggi.togethertunes.shared.api.model.Me
 import io.siggi.togethertunes.shared.auth.TokenStore
+import io.siggi.togethertunes.shared.room.RoomClient
 import io.siggi.togethertunes.shared.auth.TokenStoreException
 import io.siggi.togethertunes.shared.servers.SavedAccount
 import io.siggi.togethertunes.shared.servers.ServerList
@@ -90,7 +91,7 @@ class AccountSession internal constructor(
     /** The token's idle lifetime in seconds. */
     private val idleSeconds: Long,
     private val clock: () -> Long,
-    engine: HttpClientEngine?,
+    private val engine: HttpClientEngine?,
     initial: SessionState,
 ) : AutoCloseable {
     private val mutex = Mutex()
@@ -170,6 +171,22 @@ class AccountSession internal constructor(
         }
         return SignOutResult(revoked)
     }
+
+    /**
+     * A room socket for this account ([RoomClient]): authenticated with the token, and signed out
+     * ([SignedOutReason.REJECTED]) when the socket's session ends (`kicked` `session_ended`, or the
+     * token refused). Call [RoomClient.connect] to join; [RoomClient.close] to leave.
+     */
+    fun roomClient(room: String, mode: String = "listen", windowId: String? = null): RoomClient =
+        RoomClient(
+            baseUrl = baseUrl,
+            room = room,
+            mode = mode,
+            windowId = windowId,
+            tokens = BearerTokenSource { currentToken() },
+            engine = engine,
+            onSessionEnded = { token -> signOutLocally(SignedOutReason.REJECTED, token) },
+        )
 
     /** After a new sign-in of this account ([SessionManager.signedIn]): signed in again. */
     internal suspend fun signedInAgain(me: Me, expiresAt: Long) = mutex.withLock {
