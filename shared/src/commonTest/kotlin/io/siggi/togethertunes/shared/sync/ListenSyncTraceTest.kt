@@ -1,0 +1,154 @@
+package io.siggi.togethertunes.shared.sync
+
+import io.siggi.togethertunes.shared.api.model.ApiJson
+import io.siggi.togethertunes.shared.api.model.WaitingEntry
+import io.siggi.togethertunes.shared.webtraces.StepRunner
+import io.siggi.togethertunes.shared.webtraces.WebTrace
+import io.siggi.togethertunes.shared.webtraces.bool
+import io.siggi.togethertunes.shared.webtraces.num
+import io.siggi.togethertunes.shared.webtraces.obj
+import io.siggi.togethertunes.shared.webtraces.replay
+import io.siggi.togethertunes.shared.webtraces.requireNum
+import io.siggi.togethertunes.shared.webtraces.str
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/**
+ * Replays the web's `listensync` trace (tools/webtraces/modules/listensync.mjs) against [ListenSync.kt]'s
+ * port: the constants, the pure functions and every DriftController, SeekLanding and SeekLead scenario.
+ * (`syncModeFor` has no port; `chooseSource`, SeekGuard and SwitchGate come with the source-choice step.)
+ */
+class ListenSyncTraceTest {
+    private val trace = WebTrace.load("listensync")
+
+    @Test
+    fun constantsMatchTheWeb() {
+        val compared = trace.replay(scenarios = { it.name == "constants" }) {
+            StepRunner {
+                buildJsonObject { for ((k, v) in LISTEN_SYNC_CONSTANTS) put(k, v.toDouble()) }
+            }
+        }
+        assertEquals(1, compared)
+    }
+
+    @Test
+    fun pureFunctionsMatchTheWeb() {
+        val names = setOf("inEndGuard", "dbToGain", "nextToPreload", "shouldPreload")
+        val compared = trace.replay(scenarios = { it.name in names }) {
+            StepRunner { step ->
+                val i = step.input
+                when (step.op) {
+                    "inEndGuard" -> JsonPrimitive(inEndGuard(i.requireNum("targetMs"), i.requireNum("leadMs"), i.num("endMs")))
+                    "dbToGain" -> JsonPrimitive(dbToGain(i.num("db")))
+                    "shouldPreload" -> JsonPrimitive(shouldPreload(i.requireNum("remainingMs")))
+                    "nextToPreload" -> {
+                        val state = i.obj("state")!!
+                        val queueJson = state["queue"] as JsonArray
+                        val queue = queueJson.map { ApiJson.decodeFromJsonElement(WaitingEntry.serializer(), it) }
+                        val current = state.obj("current")?.str("entryId")
+                        val next = nextToPreload(queue, current)
+                        if (next == null) JsonNull else queueJson[queue.indexOf(next)]
+                    }
+                    else -> error("unknown op ${step.op}")
+                }
+            }
+        }
+        assertEquals(12 + 10 + 6 + 7, compared)
+    }
+
+    @Test
+    fun driftControllerMatchesTheWeb() {
+        val scenarios = trace.scenarios.filter { it.name.startsWith("DriftController") }
+        assertEquals(5, scenarios.size)
+        val compared = trace.replay(scenarios = { it.name.startsWith("DriftController") }) { scenario ->
+            val c = DriftController(if (scenario.setup.str("mode") == "seek") SyncMode.SEEK else SyncMode.RATE)
+            fun state(action: SyncAction?) = buildJsonObject {
+                when (action) {
+                    null -> Unit
+                    SyncAction.Seek -> put("action", buildJsonObject { put("kind", "seek") })
+                    is SyncAction.Rate -> put("action", buildJsonObject { put("kind", "rate"); put("rate", action.rate) })
+                }
+                put("rate", c.rate)
+                put("cooldownMs", c.cooldownMs)
+                put("converged", c.converged)
+                put("seekBandMs", c.seekBandMs)
+            }
+            StepRunner { step ->
+                val i = step.input
+                when (step.op) {
+                    "decide" -> state(c.decide(i.requireNum("now"), i.requireNum("driftMs")))
+                    "landed" -> {
+                        val info = i.obj("info") ?: JsonObject(emptyMap())
+                        c.landed(i.requireNum("driftMs"), LandingInfo(info.bool("stable") ?: true, info.num("delayMs")))
+                        state(null)
+                    }
+                    "reset" -> {
+                        c.reset()
+                        state(null)
+                    }
+                    else -> error("unknown op ${step.op}")
+                }
+            }
+        }
+        assertEquals(scenarios.sumOf { it.steps.size }, compared)
+    }
+
+    @Test
+    fun seekLandingMatchesTheWeb() {
+        val compared = trace.replay(scenarios = { it.name.startsWith("SeekLanding") }) { scenario ->
+            val s = scenario.setup
+            val l = SeekLanding(s.requireNum("at"), s.str("why")!!, s.requireNum("leadMs"), s.bool("learn")!!)
+            StepRunner { step ->
+                val r = l.sample(step.input.requireNum("now"), step.input.requireNum("driftMs"))
+                buildJsonObject {
+                    put("result", landingJson(r))
+                    l.seekedAt?.let { put("seekedAt", it) }
+                }
+            }
+        }
+        assertTrue(compared >= 25, "compared $compared")
+    }
+
+    @Test
+    fun seekLeadMatchesTheWeb() {
+        val compared = trace.replay(scenarios = { it.name.startsWith("SeekLead") }) { scenario ->
+            val l = SeekLead(scenario.setup.num("initialMs") ?: 0.0)
+            StepRunner { step ->
+                val d = step.input.requireNum("driftMs")
+                val res = if (step.op == "landed") l.landed(d) else l.guess(d)
+                buildJsonObject {
+                    put("result", res)
+                    put("ms", l.ms)
+                    put("samples", l.samples)
+                }
+            }
+        }
+        assertEquals(14 + 6 + 4, compared)
+    }
+
+    private fun landingJson(r: LandingResult): JsonElement = buildJsonObject {
+        when (r) {
+            LandingResult.Settling -> put("kind", "settling")
+            LandingResult.Expired -> put("kind", "expired")
+            is LandingResult.Lost -> {
+                put("kind", "lost")
+                put("driftMs", r.driftMs)
+            }
+            is LandingResult.Settled -> {
+                put("kind", "settled")
+                put("driftMs", r.driftMs)
+                put("stable", r.stable)
+                put("seekedDriftMs", r.seekedDriftMs)
+                put("afterMs", r.afterMs)
+            }
+        }
+    }
+}
