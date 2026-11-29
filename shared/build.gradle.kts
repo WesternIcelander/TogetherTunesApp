@@ -34,6 +34,12 @@ val generateWebTraceLocation = tasks.register("generateWebTraceLocation") {
     }
 }
 
+// Android lint reads commonTest's source dirs (including the generated one above) without picking up
+// the task dependency that `kotlin.srcDir(generateWebTraceLocation)` carries, so declare it.
+tasks.matching { it.name.contains("Lint") }.configureEach {
+    dependsOn(generateWebTraceLocation)
+}
+
 // `:shared:recordWebTraces` reruns the web trace recorder (tools/webtraces/record.sh; it builds the
 // server in ../ first when its compiled web modules are missing or out of date). Never part of a build.
 val appRoot: File = rootDir

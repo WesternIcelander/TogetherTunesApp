@@ -38,7 +38,17 @@ class RoomClientLiveTest {
     private val manifest = TestServer.manifest
     private val roomSlug = manifest.getValue("room").jsonObject.getValue("slug").jsonPrimitive.content
     private val roomId = manifest.getValue("room").jsonObject.getValue("id").jsonPrimitive.content
-    private val itemId = manifest.getValue("items").jsonObject.getValue("audioNoCover").jsonObject.getValue("id").jsonPrimitive.content
+    private val items = manifest.getValue("items").jsonObject
+
+    /**
+     * A fixture item the room hasn't played lately: other live tests (ApiModelsLiveTest) play fixture items
+     * in the same room, and the room refuses B's request for one played in its last entries (`recently_played`).
+     */
+    private fun unplayedItem(state: io.siggi.togethertunes.shared.api.model.RoomState): String {
+        val recent = (state.history.map { it.item.id } + listOfNotNull(state.current?.item?.id) + state.queue.map { it.item.id }).toSet()
+        val keys = listOf("audioNoCover") + items.keys.filter { it != "audioNoCover" }
+        return keys.map { items.getValue(it).jsonObject.getValue("id").jsonPrimitive.content }.first { it !in recent }
+    }
 
     private suspend fun token(user: String): String = HttpClient(OkHttp).use { http ->
         val (username, password) = TestServer.user(user)
@@ -67,6 +77,7 @@ class RoomClientLiveTest {
             assertEquals(true, withTimeout(15_000) { client.sound.filterNotNull().first() })
 
             // Add an entry: the ack names it, and the state shows it (playing, or queued).
+            val itemId = unplayedItem(state)
             val ack = client.request(buildJsonObject { put("type", "queue.add"); put("itemId", itemId) })
             val entryId = assertNotNull(ack["entryId"]?.jsonPrimitive?.content)
             assertEquals(itemId, ack["itemId"]?.jsonPrimitive?.content)
