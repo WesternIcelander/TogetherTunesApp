@@ -22,7 +22,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
+import androidx.annotation.OptIn
 import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
@@ -36,6 +38,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /** ExoPlayer as a spike player: exact seeks, `PlaybackParameters` speed (pitch kept by Sonic). */
+@OptIn(UnstableApi::class)
 class ExoSpikePlayer(val exo: ExoPlayer) : SpikePlayer {
     override val name = "ExoPlayer"
 
@@ -67,6 +70,7 @@ class SpikeActivity : ComponentActivity() {
     private var exo: ExoPlayer? = null
     private var follower: RoomFollower? = null
 
+    @OptIn(UnstableApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val baseUrl = intent.getStringExtra("baseUrl") ?: "http://127.0.0.1:18080"
