@@ -10,5 +10,8 @@
         <activity
             android:name=".AppLoginCheckActivity"
             android:exported="true" />
+        <activity
+            android:name=".DeviceLoginCheckActivity"
+            android:exported="true" />
     </application>
 </manifest>

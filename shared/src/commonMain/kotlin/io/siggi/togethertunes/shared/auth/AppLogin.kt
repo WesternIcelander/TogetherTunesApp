@@ -10,6 +10,7 @@ import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.Parameters
 import io.ktor.http.URLBuilder
 import io.ktor.http.Url
@@ -46,15 +47,7 @@ import kotlin.concurrent.atomics.ExperimentalAtomicApi
  * [engine]: tests pass Ktor's `MockEngine`; without one the platform's engine is used.
  */
 class AppLogin(engine: HttpClientEngine? = null) : AutoCloseable {
-    private val http: HttpClient = (if (engine != null) HttpClient(engine) else HttpClient()).config {
-        expectSuccess = false
-        // The code and verifier must go only to the server's own token endpoint.
-        followRedirects = false
-        install(HttpTimeout) {
-            connectTimeoutMillis = CONNECT_TIMEOUT_MS
-            requestTimeoutMillis = REQUEST_TIMEOUT_MS
-        }
-    }
+    private val http: HttpClient = oauthHttpClient(engine)
 
     /**
      * Starts a login on the server at [baseUrl] (its `publicBaseUrl`) with the endpoints from its
@@ -113,42 +106,9 @@ class AppLogin(engine: HttpClientEngine? = null) : AutoCloseable {
             append("client_id", CLIENT_ID)
             append("code_verifier", request.verifier)
         }
-        val (status, text) = try {
-            val response = http.post(request.tokenEndpoint) {
-                header(HttpHeaders.Accept, ContentType.Application.Json.toString())
-                setBody(FormDataContent(form))
-            }
-            response.status to response.bodyAsText()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Throwable) {
-            throw AppLoginNetworkException(e)
-        }
-        if (!status.isSuccess()) {
-            val error = try {
-                ApiJson.decodeFromString(OAuthError.serializer(), text).takeIf { it.error.isNotEmpty() }
-            } catch (_: SerializationException) {
-                null
-            } catch (_: IllegalArgumentException) {
-                null
-            }
-            throw AppLoginTokenException(
-                status = status.value,
-                error = error?.error ?: "http_${status.value}",
-                description = error?.errorDescription?.takeIf { it.isNotBlank() } ?: TOKEN_FAILED,
-            )
-        }
-        val body = try {
-            ApiJson.decodeFromString(TokenResponse.serializer(), text)
-        } catch (e: SerializationException) {
-            throw AppLoginInvalidResponseException(e)
-        } catch (e: IllegalArgumentException) {
-            throw AppLoginInvalidResponseException(e)
-        }
-        if (body.accessToken.isEmpty() || !body.tokenType.equals("Bearer", ignoreCase = true) || body.user.id.isEmpty()) {
-            throw AppLoginInvalidResponseException(null)
-        }
-        return AppLoginResult(body.accessToken, body.expiresIn, body.user)
+        val (status, text) = http.postOAuthForm(request.tokenEndpoint, form)
+        if (!status.isSuccess()) throw oauthError(status.value, text)
+        return parseTokenResponse(text)
     }
 
     override fun close() = http.close()
@@ -177,8 +137,8 @@ class AppLogin(engine: HttpClientEngine? = null) : AutoCloseable {
         const val GRANT_AUTHORIZATION_CODE = "authorization_code"
 
         private const val LOOPBACK_PATH = "/callback"
-        private const val CONNECT_TIMEOUT_MS = 15_000L
-        private const val REQUEST_TIMEOUT_MS = 30_000L
+        internal const val CONNECT_TIMEOUT_MS = 15_000L
+        internal const val REQUEST_TIMEOUT_MS = 30_000L
 
         internal const val MISSING_CODE = "The browser didn't send back a sign-in code. Please try again."
         internal const val TOKEN_FAILED = "Signing in failed. Please try again."
@@ -226,6 +186,66 @@ class AppLogin(engine: HttpClientEngine? = null) : AutoCloseable {
             return if (ok) given else base + defaultPath
         }
     }
+}
+
+/** An HTTP client for the OAuth endpoints: no redirects (codes go only to the server's own endpoint), short timeouts. */
+internal fun oauthHttpClient(engine: HttpClientEngine?): HttpClient =
+    (if (engine != null) HttpClient(engine) else HttpClient()).config {
+        expectSuccess = false
+        followRedirects = false
+        install(HttpTimeout) {
+            connectTimeoutMillis = AppLogin.CONNECT_TIMEOUT_MS
+            requestTimeoutMillis = AppLogin.REQUEST_TIMEOUT_MS
+        }
+    }
+
+/** POSTs [form] to [url] with `Accept: application/json`; any failure to get an answer is [AppLoginNetworkException]. */
+@Throws(AppLoginNetworkException::class, CancellationException::class)
+internal suspend fun HttpClient.postOAuthForm(url: String, form: Parameters): Pair<HttpStatusCode, String> = try {
+    val response = post(url) {
+        header(HttpHeaders.Accept, ContentType.Application.Json.toString())
+        setBody(FormDataContent(form))
+    }
+    response.status to response.bodyAsText()
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Throwable) {
+    throw AppLoginNetworkException(e)
+}
+
+/** The OAuth error body `{error, error_description}` in [text], or `null` when it isn't one. */
+internal fun parseOAuthError(text: String): OAuthError? = try {
+    ApiJson.decodeFromString(OAuthError.serializer(), text).takeIf { it.error.isNotEmpty() }
+} catch (_: SerializationException) {
+    null
+} catch (_: IllegalArgumentException) {
+    null
+}
+
+/** An OAuth endpoint's error answer as [AppLoginTokenException] (a non-OAuth body gives `http_<status>`). */
+internal fun oauthError(status: Int, text: String): AppLoginTokenException {
+    val error = parseOAuthError(text)
+    return AppLoginTokenException(
+        status = status,
+        error = error?.error ?: "http_$status",
+        description = error?.errorDescription?.takeIf { it.isNotBlank() } ?: AppLogin.TOKEN_FAILED,
+    )
+}
+
+/** The token endpoint's success body as a result; anything that isn't a Bearer token for a user is [AppLoginInvalidResponseException]. */
+@Throws(AppLoginInvalidResponseException::class)
+internal fun parseTokenResponse(text: String): AppLoginResult {
+    val body = try {
+        ApiJson.decodeFromString(AppLogin.TokenResponse.serializer(), text)
+    } catch (e: SerializationException) {
+        throw AppLoginInvalidResponseException(e)
+    } catch (e: IllegalArgumentException) {
+        throw AppLoginInvalidResponseException(e)
+    }
+    if (body.accessToken.isEmpty() || !body.tokenType.equals("Bearer", ignoreCase = true) || body.user.id.isEmpty()) {
+        throw AppLoginInvalidResponseException(null)
+    }
+    return AppLoginResult(body.accessToken, body.expiresIn, body.user)
 }
 
 /**

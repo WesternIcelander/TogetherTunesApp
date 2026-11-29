@@ -43,4 +43,8 @@ dependencies {
     // Custom Tabs for the app login (system browser, never a web view).
     implementation(libs.androidx.browser)
     implementation(libs.kotlinx.coroutines.android)
+
+    // Unit tests on the JVM (`:androidApp:testDebugUnitTest`), e.g. the device table.
+    testImplementation(libs.kotlin.test)
+    testImplementation(libs.kotlin.test.junit)
 }
