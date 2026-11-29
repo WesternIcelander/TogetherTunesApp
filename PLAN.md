@@ -28,7 +28,7 @@ These aren't steps. Steps assume the default given here until Siggi answers. Rec
 3. **IDs:** `io.siggi.togethertunes` (Apple and Android), app name "TogetherTunes" (**confirmed by Siggi, 2026-11-29**).
 4. **Distribution** (Siggi, 2026-11-29): Siggi has an **Apple Developer account** (TestFlight, App Store, notarized macOS builds). There is **no Google Play developer account**: Android is distributed as a signed **APK** at first.
 5. **Offline rules** (**confirmed by Siggi, 2026-11-29**): stored copies keep playing after the server purges an item or the user loses access; downloading needs no extra permission; video in offline playlists is per playlist, off by default; outdated copies are replaced on Wi-Fi.
-6. **Desktop system media controls:** these need a D-Bus library on Linux (MPRIS) and WinRT access on Windows (SMTC). Each one is a new dependency to approve, or is done by hand through JNA.
+6. **Desktop system media controls** (decided by Siggi, 2026-11-29): Linux through **`dbus-java`** (MPRIS), Windows through a **small native helper** (C++/WinRT around the System Media Transport Controls, called through JNA). Siggi has a **Windows machine** for building and testing.
 
 ---
 
@@ -338,7 +338,13 @@ Every step here ports a DOM-free web module (`../web/src/*.ts`) so the app behav
 - [ ] System media controls (`mediasession.ts` rules: title, artist, album or the room's name, and artwork; play/pause is the listener's own mute; next only with `canSkip`; no previous or seek in rooms; only the player that has the sound fills them):
   - Apple: `MPNowPlayingInfoCenter` and `MPRemoteCommandCenter`, plus the AirPlay route picker.
   - Android: the Media3 `MediaSession` notification and lock screen.
-- [ ] Desktop media controls: MPRIS on Linux and SMTC on Windows (see open question 6), and a tray/dock menu with play/pause and next.
+- [ ] Desktop media controls (open question 6), following the same `mediasession.ts` rules as the step above:
+  - **Linux:** MPRIS over D-Bus with `dbus-java` (title, artist, album, artwork, play/pause = mute in rooms, next only with `canSkip`).
+  - **Windows:** a small native helper in `desktopApp/native/windows-smtc/` (C++/WinRT, CMake), a minimal C API (set metadata and artwork, set state, and a button callback), called through JNA.
+    - Built on Siggi's Windows machine, or by a GitHub Actions Windows job if Siggi approves CI.
+    - Never a committed binary: the DLL is a build output that packaging picks up.
+    - The agent writes the code, the build script and the test instructions; building and checking on Windows is *(manual)*.
+  - A tray menu (Windows, Linux) with play/pause and next.
 - [ ] Lifecycle:
   - Background playback on iOS and Android (audio continues, the socket stays connected or reconnects, and sync is redone when the app returns).
   - Network changes (Wi-Fi ↔ mobile data), sleep and wake on desktop, and audio route changes (Bluetooth connect and disconnect, with the latency compensation updated).
@@ -460,7 +466,7 @@ Steps:
 ## A11 — Packaging and release
 
 - [ ] App identity: the icon (from the web logo), names, bundle/application IDs (open question 3), version numbers in one place (Gradle, passed to Xcode), and an About screen with the server and app versions.
-- [ ] Desktop packaging: `jpackage` installers (MSI or EXE for Windows; DEB and RPM, or AppImage, for Linux) with a trimmed runtime (`jlink`) and **libmpv bundled** for each OS, plus the `togethertunes://` scheme registered on each OS. Built by CI or on each OS.
+- [ ] Desktop packaging: `jpackage` installers (MSI or EXE for Windows; DEB and RPM, or AppImage, for Linux) with a trimmed runtime (`jlink`) and **libmpv bundled** for each OS, plus the `togethertunes://` scheme registered on each OS. Windows installers are built on Siggi's Windows machine (or a Windows CI job if approved), together with the SMTC helper; Linux packages on Linux or in CI.
 - [ ] *(manual)* Desktop check on real Windows and Linux machines: install, sign in (loopback login), play in sync next to a web client, video, the media controls and the credential store.
 - [ ] Mobile release builds (open question 4):
   - **Apple** (Siggi's Apple Developer account): signing with the team, the iOS/iPadOS archive uploaded to TestFlight, and a notarized macOS build (DMG). App Store submission only when Siggi decides.
@@ -541,3 +547,6 @@ Each step's notes go under the step (indented): `Commit abc1234.`, the tests run
   - At most 500 per request (`413 too_many_plays`). A malformed play gets `400 invalid_plays` and nothing in the batch is recorded.
   - Duplicates, unknown items and out-of-range times are ignored.
   - `GET /api/me/history` items carry `source: room | alone | offline | app`.
+- 2026-11-29 (Siggi):
+  - **Desktop media controls:** Linux through `dbus-java` (MPRIS; added to the pre-approved libraries) and Windows through a small C++/WinRT helper called through JNA.
+  - Siggi has a Windows machine for building and testing the Windows parts.

@@ -23,9 +23,9 @@ Native desktop and mobile apps for **TogetherTunes**, Siggi's self-hosted media 
   - **Windows 10/11 x64** and **Linux x64** (a current Ubuntu/Fedora with PipeWire or PulseAudio).
 - **Kotlin and Swift versions:** current stable Kotlin, Gradle with a version catalog (`gradle/libs.versions.toml`) and the Gradle wrapper; the Xcode project is generated from `apple/project.yml` with **XcodeGen** (the `.xcodeproj` is not committed). JDK 21 for Gradle and the desktop app.
 - **Keep dependencies minimal.** Pre-approved:
-  - Kotlin: kotlinx.coroutines, kotlinx.serialization (JSON), kotlinx-datetime, Ktor client (OkHttp engine on Android and desktop, Darwin on Apple, WebSockets plugin), SQLDelight (offline database), SKIE, Compose Multiplatform + Material 3, AndroidX (Activity, Lifecycle, Navigation, Media3 ExoPlayer and session, Browser for Custom Tabs, Security/DataStore), Coil 3 (images), JNA (libmpv on desktop), kotlin.test / JUnit, Turbine, Ktor MockEngine.
+  - Kotlin: kotlinx.coroutines, kotlinx.serialization (JSON), kotlinx-datetime, Ktor client (OkHttp engine on Android and desktop, Darwin on Apple, WebSockets plugin), SQLDelight (offline database), SKIE, Compose Multiplatform + Material 3, AndroidX (Activity, Lifecycle, Navigation, Media3 ExoPlayer and session, Browser for Custom Tabs, Security/DataStore), Coil 3 (images), JNA (libmpv on desktop, the Windows media-controls helper), dbus-java (MPRIS on Linux; Siggi, 2026-11-29), kotlin.test / JUnit, Turbine, Ktor MockEngine.
   - Apple: only Apple frameworks (SwiftUI, AVFoundation, MediaPlayer, AuthenticationServices, Security/Keychain, UniformTypeIdentifiers).
-  - Native: libmpv (desktop player, bundled with the desktop app).
+  - Native: libmpv (desktop player, bundled with the desktop app), and our own small C++/WinRT helper for the Windows media controls (`desktopApp/native/windows-smtc/`, built on Windows; never a committed binary).
   - Tools: XcodeGen, jpackage (desktop installers).
   - Ask Siggi before adding anything else.
 - **Signed in only** (Siggi, 2026-11-29): the app can't be used signed out. It has no guest or anonymous mode (the web's guest features, Join as guest and guest names, aren't in the app). The first screen is add server + sign in. Signing out (or removing a server) deletes that account's downloaded and cached media and its offline data.
