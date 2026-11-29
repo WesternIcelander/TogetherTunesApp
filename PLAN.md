@@ -160,8 +160,9 @@ Every step here ports a DOM-free web module (`../web/src/*.ts`) so the app behav
   - **Local autoplay:** the user picks playlists for alone autoplay on the device (the sidebar's dots while alone). It follows the server's autoplay rules: always shuffled, the upcoming count, and recently played songs weighted 0 and ramping up to full over X % of the available songs. Port them from the server's autoplay code (`../src/main/java/…/rooms/`), with traces or tests from it.
   - Double-tap plays now or queues by `doubleClickAlone`; Add to Queue; Add All In Order / Shuffled; previous, next, seek, pause.
   - Media come from local copies, otherwise streamed (signed URLs or bearer). The player follows the local timeline; the room sync engine isn't involved.
-  - Plays are reported to the server for history and play counts (`POST /api/me/plays` once the server has it, else `POST /api/items/{id}/view`).
-  - **Joining a room** sets the local alone state aside (saved). The way the app joins and leaves rooms without the server's alone state and play session is checked with the `TogetherTunes` session first *(needs server answer: room join/leave for the app)*.
+  - Alone plays are reported to the server for history and play counts: `POST /api/me/plays` with `source: "app"` (`"offline"` for plays made offline), or `POST /api/items/{id}/view` until the plays endpoint is live. **Room plays are never reported**: the server records them itself for everyone present.
+  - **Joining a room** sets the local alone state aside (saved) and joins with the socket's `join {room, mode, windowId}` only. **Never call `/api/me/play-session*`**: that would pause and save the user's server alone room and move their web tabs. The `windowId` is stable per install, so "one window with sound per person" includes the app (server answer, 2026-11-29; `../plan/docs/apps.md` "Rooms in the app").
+  - **Leaving** is a socket `leave` or closing the socket; there's no other server state to clean up.
   - **Leaving a room** asks, as on the web, but locally: **fork** (the room's current song, position and queue become the local alone state) or **restore** (the saved local alone state).
   - **New Room** moves the local current song and queue into the new room through the normal `queue.add`, `next` and `seek` messages (instead of `moveAloneSession`).
   - Tests with the fake player and a fake clock, plus an integration test (join, leave with fork and with restore, New Room).
@@ -383,9 +384,10 @@ The design:
   - Nothing can be changed in the fork: no queue edits, votes, skips or likes into the room. The room screens show the last known state, marked as reconnecting.
   - The fork ends in one of three ways:
     - **The connection comes back:** the app rejoins the room silently and follows the server's timeline again, jumping to whatever the room plays now. The usual sync seek is enough; nothing is asked.
-    - **The user chooses "Switch to alone mode"**, the explicit exit: the app leaves the room and plays local alone mode, starting with the fork's current song and the rest of its queue. Back online, it tells the server it left the room.
+    - **The user chooses "Switch to alone mode"**, the explicit exit: the app leaves the room and plays local alone mode, starting with the fork's current song and the rest of its queue. Back online, it just doesn't rejoin the room.
     - **The fork's queue runs out:** playback stops with "Waiting for the connection…" and the "Switch to alone mode" button. It goes on waiting for the room.
   - Pre-caching the next entries (above) is what keeps a fork playing.
+  - Songs the fork plays are queued as offline plays (`source: "offline"`). The server records room plays only for sockets present, so these aren't counted twice.
   - **Alone mode never needs the server** (Siggi, 2026-11-29): it's local (A2), so losing the connection there changes nothing but what can play. Songs without a local copy are skipped, and autoplay picks only local songs.
 - **Signed in only** (Siggi, 2026-11-29: the app can't be used signed out):
   - Offline use needs an account that has signed in on this device. The token isn't checked while offline, but the app warns when its 30-day idle expiry gets close ("Connect to the server to stay signed in").
@@ -440,7 +442,7 @@ Steps:
   - **No edits offline** (Siggi, 2026-11-29; queued edits may come later): likes, playlist edits and adding media are disabled with "You're offline".
   - Plays are queued for reporting.
   - Tests.
-- [ ] Back online: report the queued plays (`POST /api/me/plays`, in pages of 500, retried safely by their ids), tell the server about a room left while offline, and resync the offline database. Nothing is asked. Tests and an integration test against the test server.
+- [ ] Back online: report the queued plays (`POST /api/me/plays`, `source: "offline"`, in pages of 500, retried safely by their ids), and resync the offline database. A room left while offline is just not rejoined. Nothing is asked. Tests and an integration test against the test server.
 - [ ] Offline UI, Compose:
   - The "Available offline" toggle and video option, download progress per playlist and item, and offline / cached badges on rows.
   - Settings → **Storage**: pinned and cached sizes, the cache limit, the two pre-cache counts (unmetered and metered), "Download on mobile data", and **Clear cache** (never touches pinned items).
@@ -520,3 +522,7 @@ Each step's notes go under the step (indented): `Commit abc1234.`, the tests run
   - **New:** `item.mediaVersion` in every library and playlist entry.
   - Caveat: PostgreSQL can miss a change made in the same millisecond as a sync, so a weekly or pull-to-refresh full refetch is needed.
   - A10's offline database step uses it. `POST /api/me/plays` is the server's next step.
+- 2026-11-29: **server answer on rooms in the app** (server plan `10147a5`; `../plan/docs/apps.md` "Alone mode is local to each device" and "Rooms in the app"):
+  - The app joins rooms with the socket's `join` only and never calls `/api/me/play-session*`. Leaving is a socket `leave` or close.
+  - Room plays are recorded by the server, so the app reports only its own alone plays (`source: "app"`) and offline plays (`source: "offline"`). History rows carry `source`.
+  - A stable per-install `windowId` makes the app part of "one window with sound per person".
