@@ -520,7 +520,7 @@ Every step here ports a DOM-free web module (`../web/src/*.ts`) so the app behav
     - No new dependencies.
   - **Detection:** Discord counts as running when a socket accepts the handshake. While the setting is on or unset and nothing is connected, the app tries again every 15 s, and it reconnects after Discord restarts.
   - **The activity**, built from what the listener hears (the listen controller's state), in rooms and alone mode alike:
-    - **Type:** 2 (Listening) for audio and audio-only, 3 (Watching) while a video is shown.
+    - **Type:** 2 (Listening) for audio, audio-only and `music_video` items (also while the music video is shown; Siggi, 2026-11-29), 3 (Watching) while another video type is shown (`movie`, `show`, `video`, `uncategorized`), decided by the item's `mediaType`.
     - **Text:** `details` is the title. `state` is the artist, or the show and episode. `status_display_type` is 2 (details), so the member list shows the title.
     - **Progress bar:** `timestamps.start` and `end` from the synced position, with `end` only when the duration is known.
     - **Artwork:** `assets.large_image` is the absolute public cover URL `{server}/media/{id}/v/{N}/cover.jpg` (`cover.jpg` needs no credentials, api.md, and never a `sig=` URL), sent only when the item has a cover and the server's address is `https://` and not a loopback or private address (Discord couldn't fetch it otherwise). Otherwise it is the `icon` asset. `large_text` is the album.
@@ -540,7 +540,7 @@ Every step here ports a DOM-free web module (`../web/src/*.ts`) so the app behav
   - Tests where the platform allows; manual instructions otherwise.
 - [ ] Links into the app: `togethertunes://` links for rooms and items (and the `/rooms/{ref}` paths of a known server), "Open link" in the Rooms tab to paste a room or item URL, and Share / Copy link everywhere the web has Copy link.
 - [ ] Accessibility: VoiceOver and TalkBack labels for every icon button, Dynamic Type and font scaling, keyboard navigation on desktop, macOS and iPad (the web's keyboard shortcuts where they make sense), and reduced motion.
-- [ ] *(manual)* Platform integration check on real devices: the lock screen and notification controls, background playback for an hour, switching to Bluetooth mid-song, AirPlay, network changes, a desktop sleep/wake cycle, and the Discord status on macOS, Windows and Linux (the first-time prompt, Listening / Watching, the artwork, cleared on pause and quit, and a Discord restart).
+- [ ] *(manual)* Platform integration check on real devices: the lock screen and notification controls, background playback for an hour, switching to Bluetooth mid-song, AirPlay, network changes, a desktop sleep/wake cycle, and the Discord status on macOS, Windows and Linux (the first-time prompt, Listening for songs and music videos, Watching for other videos, the artwork, cleared on pause and quit, and a Discord restart).
 - [ ] Gate A9.
 
 ## A10 — Offline use and media cache
@@ -746,4 +746,4 @@ Each step's notes go under the step (indented): `Commit abc1234.`, the tests run
   - Versions are opaque 64-bit values compared for equality only (transaction-id based on PostgreSQL), and `nextCursor` stays opaque.
   - Creating, updating or moving a playlist returns the version a later GET gives.
   - A `since` newer than the server's answers `full: true`.
-- 2026-11-29: **Discord status** (Siggi): desktop only (macOS, Windows, Linux), shown as media (Listening / Watching), never as a game. It shows the title, the artist, a progress bar and the artwork (the public `cover.jpg` URL, only for public `https` servers), never the room's name. It asks once when Discord is first detected, and after that only the setting switches it. "Discord" is the one allowed service name, only in this feature's strings (`// ui-allow: Discord`). Mobile can't do it without Discord's SDK (not approved). Discord application ID `1576739349901606933`. Steps are in A9.
+- 2026-11-29: **Discord status** (Siggi): desktop only (macOS, Windows, Linux), shown as media (Listening for songs and music videos, Watching for other videos), never as a game. It shows the title, the artist, a progress bar and the artwork (the public `cover.jpg` URL, only for public `https` servers), never the room's name. It asks once when Discord is first detected, and after that only the setting switches it. "Discord" is the one allowed service name, only in this feature's strings (`// ui-allow: Discord`). Mobile can't do it without Discord's SDK (not approved). Discord application ID `1576739349901606933`. Steps are in A9.
