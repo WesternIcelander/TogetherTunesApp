@@ -30,7 +30,7 @@ All from the repository root:
 
 The apps never name an online service or product (YouTube, Spotify, TIDAL, …) in their own UI text.
 `./gradlew checkUiStrings` fails when such a name (case-insensitive; the list is in
-`build-logic/…/ServiceNames.kt`) appears in:
+`build-logic/src/main/kotlin/io/siggi/togethertunes/buildlogic/uistrings/ServiceNames.kt`) appears in:
 
 - string resources: Android and Compose resources (`values*/….xml`), Apple `.xcstrings`, `.strings` and `.stringsdict`;
 - string literals in UI code: `ui-compose/`, `androidApp/`, `desktopApp/`, `apple/`, and the view models in

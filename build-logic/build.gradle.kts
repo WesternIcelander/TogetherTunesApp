@@ -12,7 +12,7 @@ gradlePlugin {
     plugins {
         create("uiStrings") {
             id = "togethertunes.ui-strings"
-            implementationClass = "io.siggi.togethertunes.build.uistrings.UiStringsPlugin"
+            implementationClass = "io.siggi.togethertunes.buildlogic.uistrings.UiStringsPlugin"
         }
     }
 }
