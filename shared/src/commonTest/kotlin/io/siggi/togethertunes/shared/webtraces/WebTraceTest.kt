@@ -37,23 +37,7 @@ class WebTraceTest {
         }
     }
 
-    // --- end to end on real traces, with one-line references for what isn't ported yet ---------
-
-    @Test
-    fun replaysClockSampleFromTheClocksyncTrace() {
-        val compared = WebTrace.load("clocksync").replay(scenarios = { it.name == "sample" }) {
-            StepRunner { step ->
-                val t0 = step.input.requireNum("t0")
-                val ts = step.input.requireNum("ts")
-                val t1 = step.input.requireNum("t1")
-                buildJsonObject {
-                    put("rtt", t1 - t0)
-                    put("offset", ts - (t0 + t1) / 2)
-                }
-            }
-        }
-        assertEquals(5, compared)
-    }
+    // --- end to end on real traces, with a one-line reference for what isn't ported yet (the ports have their own trace tests) ---------
 
     @Test
     fun replaysPositionAtFromTheRoomclientTrace() {
