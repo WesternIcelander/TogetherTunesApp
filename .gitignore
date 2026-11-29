@@ -1,0 +1,35 @@
+# Gradle and Kotlin
+.gradle/
+.kotlin/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+local.properties
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.fleet/
+out/
+
+# Xcode (the project is generated from apple/project.yml by XcodeGen)
+apple/*.xcodeproj
+xcuserdata/
+DerivedData/
+*.xcuserstate
+*.xcframework
+
+# Android
+captures/
+.cxx/
+.externalNativeBuild/
+*.apk
+*.aab
+# Signing keys stay outside the repository
+*.jks
+*.keystore
+
+# macOS
+.DS_Store
