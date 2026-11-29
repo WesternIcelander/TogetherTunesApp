@@ -10,6 +10,8 @@ import io.siggi.togethertunes.shared.api.model.Actor
 import io.siggi.togethertunes.shared.api.model.IngestStatus
 import io.siggi.togethertunes.shared.api.model.NewRequest
 import io.siggi.togethertunes.shared.api.model.RoomState
+import io.siggi.togethertunes.shared.listen.ListenRoom
+import io.siggi.togethertunes.shared.sync.ClockEstimate
 import io.siggi.togethertunes.shared.sync.ClockSync
 import io.siggi.togethertunes.shared.time.CoroutineScheduler
 import io.siggi.togethertunes.shared.time.MonotonicClock
@@ -70,7 +72,7 @@ class RoomClient(
     private val tokens: BearerTokenSource,
     engine: HttpClientEngine? = null,
     private val onSessionEnded: suspend (token: String?) -> Unit = {},
-) : JoinedRoom {
+) : JoinedRoom, ListenRoom {
     private val dispatcher = Dispatchers.Default.limitedParallelism(1)
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
 
@@ -98,7 +100,7 @@ class RoomClient(
     override val state: StateFlow<RoomState?> = mutableState.asStateFlow()
 
     /** Connected and joined. */
-    val connected: StateFlow<Boolean> = mutableConnected.asStateFlow()
+    override val connected: StateFlow<Boolean> = mutableConnected.asStateFlow()
 
     /** Who the socket is (`identity`). */
     val actor: StateFlow<Actor?> = mutableActor.asStateFlow()
@@ -114,10 +116,10 @@ class RoomClient(
      * socket says (nothing may be loaded meanwhile), HERE without a [windowId]. With the mode it decides
      * whether media are loaded at all ([loadsMedia]).
      */
-    val soundHolder: StateFlow<SoundHolder> = mutableSoundHolder.asStateFlow()
+    override val soundHolder: StateFlow<SoundHolder> = mutableSoundHolder.asStateFlow()
 
     /** The mode the socket is joined in (listen or requests-only, [setMode]). */
-    val mode: StateFlow<RoomMode> = mutableMode.asStateFlow()
+    override val mode: StateFlow<RoomMode> = mutableMode.asStateFlow()
 
     /** Set when the connection stopped for good. */
     override val kicked: StateFlow<RoomKick?> = mutableKicked.asStateFlow()
@@ -191,6 +193,9 @@ class RoomClient(
     /** Clock sync over this socket: a round on every join, every 30 s, and on [ClockSync.syncNow]. */
     val clock: ClockSync = ClockSync(send = { t0 -> connection.sendTime(t0) }, scheduler = scheduler)
 
+    /** [clock]'s estimate (offset and RTT) after every accepted round, for the listen controller's debug state. */
+    override val clockEstimate: StateFlow<ClockEstimate?> get() = clock.estimate
+
     /** Opens the socket and joins the room. */
     override fun connect() {
         scope.launch { connection.connect() }
@@ -211,7 +216,7 @@ class RoomClient(
      * current entry now) and sends `sound.claim` (again after a reconnect until the server confirms it);
      * the person's other windows get `sound.released`. Nothing happens without a [windowId].
      */
-    fun moveSoundHere() {
+    override fun moveSoundHere() {
         if (windowId == null) return
         scope.launch {
             mutableSoundHolder.value = SoundHolder.HERE
@@ -225,7 +230,7 @@ class RoomClient(
      * Throws the server's error as an [ApiException]; when not joined, the mode only applies to the next join.
      */
     @Throws(ApiException::class, CancellationException::class)
-    suspend fun setMode(mode: RoomMode) {
+    override suspend fun setMode(mode: RoomMode) {
         val joined = withContext(dispatcher) {
             if (connection.mode == mode.wire) return@withContext false
             connection.mode = mode.wire
@@ -236,7 +241,7 @@ class RoomClient(
     }
 
     /** Measures the clock again now (the app came to the foreground). */
-    fun syncClockNow() {
+    override fun syncClockNow() {
         scope.launch { clock.syncNow() }
     }
 

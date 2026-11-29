@@ -1,0 +1,359 @@
+package io.siggi.togethertunes.shared.listen
+
+import io.siggi.togethertunes.shared.api.ApiException
+import io.siggi.togethertunes.shared.api.model.RoomItem
+import io.siggi.togethertunes.shared.api.model.RoomState
+import io.siggi.togethertunes.shared.player.MediaSource
+import io.siggi.togethertunes.shared.player.PlatformPlayerFactory
+import io.siggi.togethertunes.shared.prefs.KeyValueStore
+import io.siggi.togethertunes.shared.prefs.getOrNull
+import io.siggi.togethertunes.shared.prefs.setQuietly
+import io.siggi.togethertunes.shared.room.RoomMode
+import io.siggi.togethertunes.shared.room.RoomModePrefs
+import io.siggi.togethertunes.shared.room.RoomView
+import io.siggi.togethertunes.shared.room.SoundHolder
+import io.siggi.togethertunes.shared.room.effectiveMode
+import io.siggi.togethertunes.shared.room.forcedRequestsOnly
+import io.siggi.togethertunes.shared.room.loadsMedia
+import io.siggi.togethertunes.shared.sync.AudioOnlyToggle
+import io.siggi.togethertunes.shared.sync.ChosenSource
+import io.siggi.togethertunes.shared.sync.ChosenSourceResolver
+import io.siggi.togethertunes.shared.sync.ClockEstimate
+import io.siggi.togethertunes.shared.sync.SyncEngine
+import io.siggi.togethertunes.shared.sync.SyncMode
+import io.siggi.togethertunes.shared.sync.audioOnlyToggle
+import io.siggi.togethertunes.shared.sync.maxGainDbOf
+import io.siggi.togethertunes.shared.time.Cancellable
+import io.siggi.togethertunes.shared.time.CoroutineScheduler
+import io.siggi.togethertunes.shared.time.MonotonicClock
+import io.siggi.togethertunes.shared.time.Scheduler
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+// The app's counterpart of the web room page's playback wiring (room.ts: createPlayer, render,
+// setMode, applyMode, setAudioOnly; listen.ts' ListenPlayer as the engine): one object that plays a
+// joined room on the platform player.
+
+/**
+ * What the [ListenController] needs from the room connection ([io.siggi.togethertunes.shared.room.RoomClient]
+ * implements it; tests use a fake).
+ */
+interface ListenRoom {
+    /** The room state; null until the first after a join, and after a kick. */
+    val state: StateFlow<RoomState?>
+
+    /** Connected and joined. */
+    val connected: StateFlow<Boolean>
+
+    /** Where the person's sound plays (one window with sound per person). */
+    val soundHolder: StateFlow<SoundHolder>
+
+    /** The mode the socket is joined in. */
+    val mode: StateFlow<RoomMode>
+
+    /** The clock sync's estimate (offset and RTT), null until the first round. */
+    val clockEstimate: StateFlow<ClockEstimate?>
+
+    /** Now on the server clock, as clock sync estimates it (may be called from any thread). */
+    fun serverNow(): Double
+
+    /** Switches the socket's mode (`{type:"mode"}`); throws the server's error as an [ApiException]. */
+    @Throws(ApiException::class, CancellationException::class)
+    suspend fun setMode(mode: RoomMode)
+
+    /** "Move player here": takes the sound for this window. */
+    fun moveSoundHere()
+
+    /** Measures the clock again now (the app came to the foreground). */
+    fun syncClockNow()
+}
+
+/** Where the video / audio-only choice is remembered (all rooms; the web's key, per browser there). */
+const val AUDIO_ONLY_KEY = "togethertunes.audioOnly"
+
+/** How often (ms) [ListenController.debug] is refreshed while the controller runs. */
+const val LISTEN_DEBUG_MS = 250.0
+
+/**
+ * Plays a joined room on the platform player: the room connection ([ListenRoom]: state, sound holder,
+ * mode, clock sync), the [SyncEngine], source choice ([ChosenSourceResolver] over [media]) and the
+ * players from [players], tied together like the web's room page.
+ *
+ * - **Room state** goes to the engine on every change (a kick's null stops playback).
+ * - **Mode** (rooms.md#web-and-app-playback): the listener's choice ([switchMode], remembered per room
+ *   in [prefs]) unless the room forces requests-only mode (`settings.requestsOnly`); the effective mode
+ *   is sent to the socket ([ListenRoom.setMode]) whenever it changes. Media load only in listen mode
+ *   while this window holds the person's sound ([loadsMedia]); [moveSoundHere] takes it.
+ * - **Audio only** ([setAudioOnly]): remembered in [prefs] under [AUDIO_ONLY_KEY] for every room;
+ *   [audioOnlyToggle] says how the player bar shows it (hidden in an audio-only room).
+ * - **Volume and mute** ([setVolume], [setMuted]) are the listener's gain on top of the entry's.
+ * - **Debug** ([debug]): offset, RTT, drift, rate, seek lead, source and the engine's details, every
+ *   [LISTEN_DEBUG_MS], for a debug overlay ([ListenDebug.lines]).
+ *
+ * **Threading:** everything runs on [scope]'s dispatcher, which must be the players' thread (the main
+ * thread on Apple and Android) and run one thing at a time; call every method from it. [scheduler] runs
+ * the engine's timers there too. The controller doesn't own the room connection: [close] stops playback,
+ * the caller closes the room.
+ *
+ * @param media turns the chosen file into what the player opens ([bearerMedia]: the absolute URL with
+ *     the bearer header; later signed URLs and local copies)
+ * @param canPlay whether the platform player can play a MIME type (an original's type)
+ * @param maxGain the players' highest linear gain ([io.siggi.togethertunes.shared.player.PlatformPlayer.maxGain]);
+ *     an original needing more plays `audio.m4a`
+ * @param chosenMode the mode the listener chose when joining (the room may still force requests-only)
+ */
+class ListenController(
+    private val room: ListenRoom,
+    players: PlatformPlayerFactory,
+    media: (item: RoomItem, source: ChosenSource) -> MediaSource?,
+    private val scope: CoroutineScope,
+    private val prefs: KeyValueStore? = null,
+    canPlay: (mimeType: String) -> Boolean = { true },
+    maxGain: Double = 1.0,
+    syncMode: SyncMode = SyncMode.RATE,
+    private val scheduler: Scheduler = CoroutineScheduler(scope),
+    now: () -> Double = MonotonicClock::nowMs,
+    chosenMode: RoomMode = room.mode.value,
+) {
+    /** The sync engine (for tests and the debug screen; the controller drives it). */
+    val engine: SyncEngine = SyncEngine(
+        players = players,
+        sources = ChosenSourceResolver(canPlay, maxGainDbOf(maxGain), media),
+        serverNow = room::serverNow,
+        now = now,
+        scheduler = scheduler,
+        mode = syncMode,
+    )
+
+    private val modePrefs = prefs?.let { RoomModePrefs(it) }
+    private var chosen = chosenMode
+    private var forced = false
+    private var roomState: RoomState? = null
+    private var volume = 1.0
+    private var mutedByUser = false
+    private var started = false
+    private var closed = false
+    private val jobs = mutableListOf<Job>()
+    private var debugTimer: Cancellable? = null
+    private var lastError: String? = null
+
+    private val mutableMode = MutableStateFlow(chosenMode)
+    private val mutableForced = MutableStateFlow(false)
+    private val mutableAudioOnly = MutableStateFlow(prefs?.getOrNull(AUDIO_ONLY_KEY) == "1")
+    private val mutableToggle = MutableStateFlow(audioOnlyToggle(null, mutableAudioOnly.value, chosenMode == RoomMode.REMOTE))
+    private val mutableDebug = MutableStateFlow(snapshot())
+
+    /** The effective mode: listen, or requests-only (chosen, or forced by the room). */
+    val mode: StateFlow<RoomMode> = mutableMode.asStateFlow()
+
+    /** Whether the room forces requests-only mode (the mode toggle is hidden then). */
+    val forcedRequestsOnly: StateFlow<Boolean> = mutableForced.asStateFlow()
+
+    /** The listener's video / audio-only choice. */
+    val audioOnly: StateFlow<Boolean> = mutableAudioOnly.asStateFlow()
+
+    /** How the player bar shows the audio-only toggle (hidden in an audio-only room). */
+    val audioOnlyToggle: StateFlow<AudioOnlyToggle> = mutableToggle.asStateFlow()
+
+    /** The debug overlay's state, refreshed every [LISTEN_DEBUG_MS] while running. */
+    val debug: StateFlow<ListenDebug> = mutableDebug.asStateFlow()
+
+    init {
+        engine.audioOnly = mutableAudioOnly.value
+        engine.loadsMedia = false // until the first state and sound holder are applied
+    }
+
+    /** Starts following the room. */
+    fun start() {
+        if (started || closed) return
+        started = true
+        engine.start()
+        jobs += scope.launch { room.state.collect { onState(it) } }
+        jobs += scope.launch { room.soundHolder.collect { applyLoads() } }
+        applyMode()
+        scheduleDebug()
+    }
+
+    /** Stops playback for good: the players are released. The room connection stays open. */
+    fun close() {
+        if (closed) return
+        closed = true
+        for (j in jobs) j.cancel()
+        jobs.clear()
+        debugTimer?.cancel()
+        debugTimer = null
+        engine.release()
+        mutableDebug.value = snapshot()
+    }
+
+    /**
+     * The mode toggle ("Requests only (I'm listening elsewhere)" / "Listen here instead"): remembered
+     * for this room and sent to the socket. Ignored while the room forces requests-only mode.
+     */
+    fun switchMode(mode: RoomMode) {
+        if (closed || forced || mode == mutableMode.value) return
+        chosen = mode
+        roomState?.room?.id?.let { modePrefs?.setChosenMode(it, mode) }
+        applyMode()
+    }
+
+    /** "Move player here": this window takes the person's sound (the current entry loads at once). */
+    fun moveSoundHere() {
+        if (!closed) room.moveSoundHere()
+    }
+
+    /** The video / audio-only switch (crossfades while an entry plays), remembered for every room. */
+    fun setAudioOnly(on: Boolean) {
+        if (closed) return
+        mutableAudioOnly.value = on
+        prefs?.setQuietly(AUDIO_ONLY_KEY, if (on) "1" else "0")
+        engine.audioOnly = on
+        updateToggle()
+    }
+
+    /** The listener's volume (0..1, a linear gain on top of the entry's). */
+    fun setVolume(gain: Double) {
+        volume = if (gain.isFinite()) gain.coerceIn(0.0, 1.0) else 1.0
+        applyGain()
+    }
+
+    /** The listener's mute (the players keep running in sync). */
+    fun setMuted(muted: Boolean) {
+        mutedByUser = muted
+        applyGain()
+    }
+
+    /** The app came to the foreground: measure the clock again and look at the players now. */
+    fun onForeground() {
+        if (closed) return
+        room.syncClockNow()
+        engine.tick()
+    }
+
+    /** The debug state now (also published on [debug]). */
+    fun debugNow(): ListenDebug = snapshot().also { mutableDebug.value = it }
+
+    private fun onState(s: RoomState?) {
+        if (closed) return
+        roomState = s
+        if (s != null) {
+            val nowForced = forcedRequestsOnly(s.room.settings)
+            if (nowForced != forced) {
+                forced = nowForced
+                mutableForced.value = nowForced
+                applyMode()
+            }
+        }
+        engine.update(s)
+        updateToggle()
+    }
+
+    private fun applyMode() {
+        val eff = effectiveMode(chosen, forced)
+        mutableMode.value = eff
+        if (room.mode.value != eff) {
+            scope.launch {
+                try {
+                    room.setMode(eff)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Not joined or refused: the mode applies to the next join; shown on the debug screen.
+                    lastError = "mode: ${e.message ?: e::class.simpleName}"
+                }
+            }
+        }
+        applyLoads()
+        updateToggle()
+    }
+
+    private fun applyLoads() {
+        if (closed || !started) return
+        engine.loadsMedia = loadsMedia(mutableMode.value, room.soundHolder.value)
+    }
+
+    private fun applyGain() {
+        if (closed) return
+        engine.listenerGain = if (mutedByUser) 0.0 else volume
+    }
+
+    private fun updateToggle() {
+        mutableToggle.value = audioOnlyToggle(roomState?.let { RoomView.of(it) }, mutableAudioOnly.value, mutableMode.value == RoomMode.REMOTE)
+    }
+
+    private fun scheduleDebug() {
+        debugTimer = scheduler.schedule(LISTEN_DEBUG_MS) {
+            debugTimer = null
+            if (closed) return@schedule
+            mutableDebug.value = snapshot()
+            scheduleDebug()
+        }
+    }
+
+    private fun snapshot(): ListenDebug {
+        val e = engine.debug()
+        val clock = room.clockEstimate.value
+        return ListenDebug(
+            connected = room.connected.value,
+            mode = mutableMode.value,
+            soundHolder = room.soundHolder.value,
+            loadsMedia = engine.loadsMedia && !closed,
+            offsetMs = clock?.offsetMs,
+            rttMs = clock?.rttMs,
+            driftMs = e.driftMs,
+            rate = e.rate,
+            seekLeadMs = e.player?.leadMs,
+            outputLatencyMs = e.outputLatencyMs,
+            source = e.source?.let { describeSource(it.media, it.original, it.gainDb) },
+            lastError = lastError ?: e.lastError,
+            engine = e,
+        )
+    }
+}
+
+/**
+ * The usual `media` of a [ListenController]: the chosen file's URL made absolute on [baseUrl], with
+ * `Authorization: Bearer` from [token] (read on every source; null: none). A URL on another origin gets
+ * no header (the token only goes to its own server).
+ */
+fun bearerMedia(baseUrl: String, token: () -> String?): (RoomItem, ChosenSource) -> MediaSource? = { _, chosen ->
+    val url = absoluteMediaUrl(baseUrl, chosen.url)
+    val t = token()
+    val own = sameOrigin(url, baseUrl)
+    MediaSource.Url(url, if (t != null && own) mapOf("Authorization" to "Bearer $t") else emptyMap(), hasVideo = chosen.video)
+}
+
+/** [url] (as the room state gives it, usually relative to the server) made absolute on [baseUrl]. */
+fun absoluteMediaUrl(baseUrl: String, url: String): String {
+    if (url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)) return url
+    return baseUrl.trimEnd('/') + (if (url.startsWith("/")) url else "/$url")
+}
+
+private fun originOf(url: String): String? {
+    val scheme = url.indexOf("://")
+    if (scheme < 0) return null
+    val end = url.indexOfAny(charArrayOf('/', '?', '#'), scheme + 3).let { if (it < 0) url.length else it }
+    return url.substring(0, end).lowercase()
+}
+
+private fun sameOrigin(url: String, baseUrl: String): Boolean {
+    val a = originOf(url)
+    return a != null && a == originOf(baseUrl)
+}
+
+/** A short, secret-free name for what plays: the file's name, "(original)" and its gain. */
+internal fun describeSource(media: MediaSource, original: Boolean, gainDb: Double): String {
+    val path = when (media) {
+        is MediaSource.Url -> media.url.substringBefore('#').substringBefore('?')
+        is MediaSource.File -> media.path
+    }
+    val name = path.trimEnd('/').substringAfterLast('/').ifEmpty { path }
+    val kind = if (media is MediaSource.File) " (local)" else ""
+    val orig = if (original) " (original" + (if (gainDb != 0.0) ", " + formatFixed(gainDb, 1, signed = true) + " dB" else "") + ")" else ""
+    return name + kind + orig
+}
