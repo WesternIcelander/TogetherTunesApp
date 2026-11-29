@@ -449,7 +449,9 @@ Steps:
     - Library: `GET /api/library/changes?since=<libraryVersion>` (first sync `since=0`), paged by `cursor` (limit up to 1000), applying `upserted` and `removed` (`removed` is on the first page only). Store the `libraryVersion` only after the last page. On `full: true`, refetch `GET /api/library` and store the version from that answer.
     - Playlists: `GET /api/playlists` (ETag), then `GET /api/playlists/{id}` and `GET /api/me/likes` only for playlists whose `version` changed (`If-None-Match: "p<version>"` → `304`).
     - An outdated local copy shows from the entry's `item.mediaVersion`, with no extra request.
-    - A full refetch weekly and on pull-to-refresh, since on PostgreSQL a change made in the same millisecond as a sync can be missed until it changes again.
+    - Upserts are idempotent "replace this entry" (the server may resend an unchanged entry), and removing an unknown item does nothing.
+    - `libraryVersion`, playlist `version` and `nextCursor` are opaque: compare versions for equality only, with no arithmetic or ordering. A version may change with nothing new to fetch.
+    - No periodic full refetch is needed (server `2b4f7d3`); pull-to-refresh runs a normal sync.
   - Includes migrations and tests (MockEngine for the paging, `full`, `304` and the cursor errors `invalid_since` / `invalid_cursor` / `invalid_limit`).
 - [ ] Shared media store, with `expect`/`actual` folder locations per platform as listed above:
   - The two stores, moving between them, partial files and the atomic rename, and the size and existence checks.
@@ -585,3 +587,8 @@ Each step's notes go under the step (indented): `Commit abc1234.`, the tests run
 - 2026-11-29 (Siggi):
   - **Desktop media controls:** Linux through `dbus-java` (MPRIS; added to the pre-approved libraries) and Windows through a small C++/WinRT helper called through JNA.
   - Siggi has a Windows machine for building and testing the Windows parts.
+- 2026-11-29: **server `2b4f7d3`** fixed missed changes on PostgreSQL, so no periodic full refetch is needed.
+  - Changes may resend unchanged entries (apply upserts idempotently).
+  - Versions are opaque 64-bit values compared for equality only (transaction-id based on PostgreSQL), and `nextCursor` stays opaque.
+  - Creating, updating or moving a playlist returns the version a later GET gives.
+  - A `since` newer than the server's answers `full: true`.
