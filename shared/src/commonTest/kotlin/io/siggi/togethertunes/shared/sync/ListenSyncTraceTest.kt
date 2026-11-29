@@ -1,6 +1,7 @@
 package io.siggi.togethertunes.shared.sync
 
 import io.siggi.togethertunes.shared.api.model.ApiJson
+import io.siggi.togethertunes.shared.api.model.RoomItem
 import io.siggi.togethertunes.shared.api.model.WaitingEntry
 import io.siggi.togethertunes.shared.webtraces.StepRunner
 import io.siggi.togethertunes.shared.webtraces.WebTrace
@@ -23,8 +24,8 @@ import kotlin.test.assertTrue
 
 /**
  * Replays the web's `listensync` trace (tools/webtraces/modules/listensync.mjs) against [ListenSync.kt]'s
- * port: the constants, the pure functions and every DriftController, SeekLanding and SeekLead scenario.
- * (`syncModeFor` has no port; `chooseSource`, SeekGuard and SwitchGate come with the source-choice step.)
+ * port: the constants, the pure functions (`chooseSource` too) and every DriftController, SeekLanding,
+ * SeekLead, SeekGuard and SwitchGate scenario. (`syncModeFor` has no port.)
  */
 class ListenSyncTraceTest {
     private val trace = WebTrace.load("listensync")
@@ -62,6 +63,70 @@ class ListenSyncTraceTest {
             }
         }
         assertEquals(12 + 10 + 6 + 7, compared)
+    }
+
+    @Test
+    fun chooseSourceMatchesTheWeb() {
+        val compared = trace.replay(scenarios = { it.name == "chooseSource" }) {
+            StepRunner { step ->
+                val i = step.input
+                val itemJson = i.obj("item")!!
+                // The trace's items have only the fields that decide the source; the app's model needs an id.
+                val item = ApiJson.decodeFromJsonElement(RoomItem.serializer(), JsonObject(itemJson + ("id" to JsonPrimitive("i1"))))
+                val playable = (i["playableTypes"] as JsonArray).map { (it as JsonPrimitive).content }
+                val src = chooseSource(
+                    item,
+                    canPlay = { it in playable },
+                    avoidOriginal = i.bool("avoidOriginal")!!,
+                    audioOnly = i.bool("audioOnly") ?: false,
+                    maxGainDb = i.num("maxGainDb") ?: Double.POSITIVE_INFINITY,
+                )
+                if (src == null) {
+                    JsonNull
+                } else {
+                    buildJsonObject {
+                        put("url", src.url)
+                        put("gainDb", src.gainDb)
+                        put("video", src.video)
+                        put("original", src.original)
+                        src.originalSkippedGainDb?.let { put("originalSkippedGainDb", it) }
+                    }
+                }
+            }
+        }
+        assertEquals(trace.scenarios.single { it.name == "chooseSource" }.steps.size, compared)
+        assertTrue(compared >= 100, "compared $compared")
+    }
+
+    @Test
+    fun seekGuardMatchesTheWeb() {
+        val compared = trace.replay(scenarios = { it.name.startsWith("SeekGuard") }) { scenario ->
+            val max = scenario.setup.num("max")
+            val g = if (max == null) SeekGuard() else SeekGuard(max.toInt(), scenario.setup.requireNum("windowMs"))
+            StepRunner { step ->
+                when (step.op) {
+                    "hardSeek" -> JsonPrimitive(g.hardSeek(step.input.requireNum("now")))
+                    "reset" -> {
+                        g.reset()
+                        JsonNull
+                    }
+                    else -> error("unknown op ${step.op}")
+                }
+            }
+        }
+        assertEquals(trace.scenarios.filter { it.name.startsWith("SeekGuard") }.sumOf { it.steps.size }, compared)
+    }
+
+    @Test
+    fun switchGateMatchesTheWeb() {
+        val scenarios = trace.scenarios.filter { it.name.startsWith("SwitchGate") }
+        assertEquals(4, scenarios.size)
+        val compared = trace.replay(scenarios = { it.name.startsWith("SwitchGate") }) { scenario ->
+            val since = scenario.setup.requireNum("now")
+            val g = scenario.setup.num("steadyMs")?.let { SwitchGate(since, it) } ?: SwitchGate(since)
+            StepRunner { step -> JsonPrimitive(g.sample(step.input.requireNum("now"), step.input.num("driftMs"))) }
+        }
+        assertEquals(scenarios.sumOf { it.steps.size }, compared)
     }
 
     @Test

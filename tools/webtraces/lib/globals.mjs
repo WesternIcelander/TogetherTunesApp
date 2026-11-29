@@ -26,8 +26,8 @@ export function installGlobals() {
   const win = {
     setTimeout: (f, ms) => env.clock.setTimeout(f, ms),
     clearTimeout: (id) => { if (id !== undefined) env.clock.clearTimeout(id); },
-    setInterval: () => 0,
-    clearInterval: () => undefined,
+    setInterval: (f, ms) => env.clock.setInterval(f, ms),
+    clearInterval: (h) => env.clock.clearInterval(h),
     addEventListener: () => undefined,
     removeEventListener: () => undefined,
   };

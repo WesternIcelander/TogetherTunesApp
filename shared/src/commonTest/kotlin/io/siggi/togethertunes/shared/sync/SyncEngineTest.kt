@@ -42,8 +42,8 @@ class SyncEngineTest {
         val engine = SyncEngine(
             players = factory,
             // The files are as long as the items say.
-            sources = SourceResolver { _, item ->
-                SyncEngineTraceTest.webSource(item)?.also { src ->
+            sources = SourceResolver { _, item, choice ->
+                SyncEngineTraceTest.webSource(item, choice)?.also { src ->
                     item.durationMs?.let { library.durations[(src.media as MediaSource.Url).url] = it.toDouble() }
                 }
             },

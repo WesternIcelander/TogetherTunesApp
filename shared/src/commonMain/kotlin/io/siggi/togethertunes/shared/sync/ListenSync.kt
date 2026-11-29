@@ -10,10 +10,10 @@ import kotlin.math.pow
 // ahead a seek aims (SeekLead, learnt from where seeks settled: SeekLanding), the end guard, and when
 // to preload the next entry. No player and no clock here; SyncEngine drives them.
 //
-// Not ported here (the source-choice step): `chooseSource`, `SeekGuard` (an original given up after
-// repeated hard seeks) and `SwitchGate` (the audio-only crossfade). Their constants are listed below
-// so the port's constant table matches the web's. `syncModeFor` (browser feature detection) has no
-// counterpart: the apps use rate mode, with seek mode behind a flag.
+// `chooseSource`, `SeekGuard` (an original given up after repeated hard seeks) and `SwitchGate` (the
+// audio-only crossfade) are in SourceChoice.kt; their constants are here, so the port's constant table
+// matches the web's. `syncModeFor` (browser feature detection) has no counterpart: the apps use rate
+// mode, with seek mode behind a flag.
 
 /** Drift (ms) above which the player is moved to the target position (hard seek). */
 const val HARD_SEEK_MS = 750.0
@@ -82,11 +82,11 @@ const val END_GUARD_MS = 1000.0
 /** The next entry is preloaded this long (ms) before the current one ends. */
 const val PRELOAD_BEFORE_END_MS = 10_000.0
 
-/** An original that needs a third hard seek within [FALLBACK_WINDOW_MS] of two others is given up (source-choice step). */
+/** An original that needs a third hard seek within [FALLBACK_WINDOW_MS] of two others is given up ([SeekGuard]). */
 const val FALLBACK_SEEKS = 2
 const val FALLBACK_WINDOW_MS = 10_000.0
 
-/** Video ↔ audio-only switch (source-choice step): steady ticks, their spacing, the timeout and the crossfade. */
+/** Video ↔ audio-only switch ([SwitchGate]): steady ticks, their spacing, the timeout and the crossfade. */
 const val SWITCH_STEADY_TICKS = 3
 const val SWITCH_TICK_SPACING_MS = 200.0
 const val SWITCH_TIMEOUT_MS = 3000.0

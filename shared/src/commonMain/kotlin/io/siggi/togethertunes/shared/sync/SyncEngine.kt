@@ -30,21 +30,33 @@ const val PAUSED_SEEK_MS = 100.0
  */
 const val SEEK_STUCK_MS = 5000.0
 
+/** How often (ms) a crossfade's gains are stepped (the web's `volume` ramp without Web Audio). */
+const val GAIN_RAMP_STEP_MS = 15.0
+
 /**
  * What the engine plays for an entry: the file, the gain to apply ([gainDb], `originalGainDb` for an
- * original; the server's normalised files need none) and whether it is the item's original.
+ * original; the server's normalised files need none), whether it is the item's original (which is given
+ * up for `audio.m4a` when it fails to load or keeps needing hard seeks), and [originalSkippedGainDb]
+ * when an original was passed over because the player can't apply its gain ([ChosenSource]).
  */
-data class PlaySource(val media: MediaSource, val gainDb: Double = 0.0, val original: Boolean = false) {
+data class PlaySource(
+    val media: MediaSource,
+    val gainDb: Double = 0.0,
+    val original: Boolean = false,
+    val originalSkippedGainDb: Double? = null,
+) {
     /** Played with its picture (`mezz.mp4`). */
     val video: Boolean get() = media.hasVideo
 }
 
 /**
- * Which file to play for an entry's item, or null when there is none (not ready). The source-choice
- * step provides the real one (`chooseSource`: `mezz.mp4`, `audio.m4a`, the original, local copies).
+ * Which file to play for an entry's item, or null when there is none (not ready). [choice] says whether
+ * the listener is in audio-only mode and whether the item's original was given up this session; the
+ * usual one is [ChosenSourceResolver] ([chooseSource]: `mezz.mp4`, `audio.m4a`, `audio-only.m4a`, the
+ * original).
  */
 fun interface SourceResolver {
-    fun sourceFor(entryId: String, item: RoomItem): PlaySource?
+    fun sourceFor(entryId: String, item: RoomItem, choice: SourceChoice): PlaySource?
 }
 
 /**
@@ -64,11 +76,20 @@ fun interface SourceResolver {
  *   hard seek); none within [END_GUARD_MS] of the end; a seek pending for [SEEK_STUCK_MS] reloads.
  * - **Paused** timelines keep the paused player at the timeline's position; a **delayed start** keeps it
  *   silent at 0 until the start (a timer ticks right on it).
- * - **Preloading:** the next ready entry is loaded on a second player, silent and paused,
+ * - **Preloading:** the next ready entry is loaded on another player, silent and paused,
  *   [PRELOAD_BEFORE_END_MS] before the current one ends, and plays from there when it becomes current.
+ * - **Video ↔ audio-only** ([audioOnly]; rooms.md#audio-only-switching): the entry's source for the new
+ *   mode loads on another player and follows the timeline at gain 0 while the outgoing one stays
+ *   audible; once [SwitchGate] says it is in sync (3 steady ticks, or 3 s while it plays) both gains ramp
+ *   over [CROSSFADE_MS] (stepped every [GAIN_RAMP_STEP_MS]) and the outgoing player is emptied (which
+ *   stops a video download). Paused or not started: it switches at once. Switching back mid-way swaps
+ *   the roles.
+ * - **Originals** ([PlaySource.original]) that fail to load, or need a third hard seek within
+ *   [FALLBACK_WINDOW_MS] of two others ([SeekGuard]), are given up: the item plays `audio.m4a` for the
+ *   rest of the engine's life ([SourceChoice.avoidOriginal]).
  *
- * Not here yet (later steps): the audio-only crossfade and the original's fallback (source choice),
- * requests-only mode and one player with sound per person (whether media are loaded at all).
+ * Not here (later steps): requests-only mode and one player with sound per person (whether media are
+ * loaded at all).
  *
  * Like [ClockSync] it isn't thread-safe: it, its [scheduler] and the players run on one thread (the
  * players' thread). It never throws from [tick]: an error is kept in [debug] and the next tick runs.
@@ -83,11 +104,14 @@ class SyncEngine(
     private val scheduler: Scheduler,
     /** How small drift is corrected; [SyncMode.SEEK] stays available behind a flag. */
     val mode: SyncMode = SyncMode.RATE,
-    /** How many players the engine may create (one plays, one preloads). */
-    private val maxPlayers: Int = 2,
+    /**
+     * How many players the engine may create: one plays, one preloads, and during a video ↔ audio-only
+     * switch the outgoing one keeps playing (with fewer, a switch near the end drops the preload).
+     */
+    private val maxPlayers: Int = 3,
 ) {
     init {
-        require(maxPlayers >= 2) { "the engine needs at least two players (playing and preloading)" }
+        require(maxPlayers >= 2) { "the engine needs at least two players (playing and preloading or switching)" }
     }
 
     private inner class Deck(val player: PlatformPlayer, val name: String) {
@@ -105,7 +129,11 @@ class SyncEngine(
         /** The position at the last tick, to see whether the player advances. */
         var lastPosMs = -1.0
         var entryId: String? = null
+        var itemId: String? = null
         var src: PlaySource? = null
+
+        /** Counts an original's hard seeks (reset on every load and re-anchor). */
+        var guard = SeekGuard()
 
         /** Moved to the start position after loading. */
         var started = false
@@ -113,28 +141,64 @@ class SyncEngine(
         /** The timeline anchor the controller's state belongs to. */
         var anchorKey = ""
 
-        /** The gain last set (linear, before the listener's gain); NaN: never set. */
+        /** The gain last set or ramped to (linear, before the listener's gain); NaN: never set. */
         var level = Double.NaN
+
+        /** The gain the player has now (linear, before the listener's gain; a ramp steps it); NaN: never set. */
+        var applied = Double.NaN
+
+        /** Steps the gain during a crossfade. */
+        var ramp: Cancellable? = null
         var lastAction = ""
+    }
+
+    /** A video ↔ audio-only switch in progress: [from] stays audible until [to] is in sync, then they crossfade. */
+    private class Switch(val from: Deck, val to: Deck, val gate: SwitchGate) {
+        /** When the crossfade ends ([now]); null until it starts. */
+        var fadeEndsAt: Double? = null
     }
 
     private val decks = mutableListOf<Deck>()
     private var state: RoomState? = null
+
+    /** The deck for the current entry in the current mode (the incoming one during a switch). */
     private var active: Deck? = null
+    private var switch: Switch? = null
+
+    /** Items whose original was given up (they play `audio.m4a` for the rest of the engine's life). */
+    private val fallback = linkedSetOf<String>()
     private var tickTimer: Cancellable? = null
     private var startTimer: Cancellable? = null
+    private var fadeTimer: Cancellable? = null
     private var released = false
     private var lastError: String? = null
 
-    private val listener = PlayerListener { _, event ->
+    private val listener = PlayerListener { player, event ->
         when (event) {
             is PlayerEvent.ReadyStateChanged -> if (event.state != ReadyState.NONE) tick()
             is PlayerEvent.PausedChanged -> if (!event.paused) tick()
             is PlayerEvent.OutputLatencyChanged -> tick()
-            is PlayerEvent.Error -> lastError = "player: ${event.error.kind} ${event.error.httpStatus ?: ""}".trim()
+            is PlayerEvent.Error -> {
+                lastError = "player: ${event.error.kind} ${event.error.httpStatus ?: ""}".trim()
+                // An original that can't be played: audio.m4a from now on.
+                val deck = decks.find { it.player === player }
+                if (deck != null && deck.src?.original == true) giveUpOriginal(deck)
+            }
             PlayerEvent.Ended -> Unit
         }
     }
+
+    /**
+     * Whether video items play as audio only (`audio.m4a`; `mezz.mp4` is never requested). Changing it
+     * while an entry plays crossfades to the other source (see the class comment). Entries of an
+     * audio-only room play their audio-only file either way (the server's item has no video then).
+     */
+    var audioOnly: Boolean = false
+        set(value) {
+            if (value == field) return
+            field = value
+            tick()
+        }
 
     /**
      * The listener's own gain (0..1, volume and mute as a linear factor), applied on top of each entry's
@@ -145,7 +209,7 @@ class SyncEngine(
             val v = if (value.isFinite()) value.coerceIn(0.0, 1.0) else 1.0
             if (v == field) return
             field = v
-            for (d in decks) if (!d.level.isNaN()) d.player.gain = d.level * v
+            for (d in decks) if (!d.applied.isNaN()) d.player.gain = d.applied * v
         }
 
     /** Starts the periodic loop (every [SYNC_TICK_MS]). */
@@ -176,6 +240,8 @@ class SyncEngine(
         tickTimer = null
         startTimer?.cancel()
         startTimer = null
+        fadeTimer?.cancel()
+        fadeTimer = null
         idle()
     }
 
@@ -205,7 +271,7 @@ class SyncEngine(
         val s = state
         val cur = s?.current
         val src = if (s != null && cur != null && cur.status == EntryStatus.READY && s.timeline.entryId == cur.entryId) {
-            sources.sourceFor(cur.entryId, cur.item)
+            sourceFor(cur.entryId, cur.item)
         } else {
             null
         }
@@ -213,14 +279,31 @@ class SyncEngine(
             idle()
             return
         }
+        // Decks of this entry that are still loaded (the one playing, and during a switch the other).
+        fun same(d: Deck?): Boolean = d != null && d.entryId == cur.entryId && d.src != null
         val prevActive = active
+        val prevFrom = switch?.from
         var deck = decks.find { it.entryId == cur.entryId && it.src == src }
         if (deck == null) {
-            val keep = listOfNotNull(prevActive?.takeIf { it.entryId == cur.entryId && it.src != null })
-            deck = free(keep)
-            loadInto(deck, cur.entryId, src)
+            deck = free(listOfNotNull(prevActive?.takeIf { same(it) }, prevFrom?.takeIf { same(it) }))
+            loadInto(deck, cur.entryId, cur.item.id, src)
         }
         active = deck
+
+        // A video ↔ audio-only switch: the player that was playing this entry in the other kind stays
+        // audible until the new one is in sync (switching back mid-way swaps the roles).
+        val from = when {
+            prevActive != null && same(prevActive) && prevActive !== deck && prevActive.src?.video != src.video -> prevActive
+            prevFrom != null && same(prevFrom) && prevFrom !== deck && prevFrom.src?.video != src.video -> prevFrom
+            else -> null
+        }
+        var sw = switch
+        if (from == null) {
+            sw = null
+        } else if (sw == null || sw.from !== from || sw.to !== deck) {
+            sw = Switch(from, deck, SwitchGate(now(), if (mode == SyncMode.SEEK) SEEK_MODE_MS else STEADY_MS))
+        }
+        switch = sw
 
         val t = s.timeline
         val serverNow = serverNow()
@@ -236,21 +319,32 @@ class SyncEngine(
             }
         }
         val playing = t.state == TimelineState.PLAYING && startsIn == 0.0 && (duration == null || target < duration)
-        sync(deck, t, target, playing, dbToGain(src.gainDb))
+        if (sw != null && (!playing || sw.from.player.paused)) {
+            // Nothing is heard (paused, not started): switch at once.
+            clear(sw.from)
+            sw = null
+            switch = null
+        }
+        if (sw == null) {
+            sync(deck, t, target, playing, dbToGain(src.gainDb))
+        } else {
+            crossfade(sw, t, target)
+            sw = switch // null once the crossfade has ended
+        }
 
         // Preload the next entry about 10 s before the end; keep it while it is still the next one.
         val next = nextToPreload(s.queue, cur.entryId)
-        val nextSrc = next?.let { sources.sourceFor(it.entryId, it.item) }
+        val nextSrc = next?.let { sourceFor(it.entryId, it.item) }
         var preload: Deck? = null
         if (next != null && nextSrc != null) {
             preload = decks.find { it !== deck && it.entryId == next.entryId && it.src == nextSrc }
             if (preload == null && playing && duration != null && shouldPreload(duration - target)) {
-                preload = free(listOf(deck))
-                loadInto(preload, next.entryId, nextSrc)
+                preload = free(if (sw != null) listOf(deck, sw.from) else listOf(deck))
+                loadInto(preload, next.entryId, next.item.id, nextSrc)
             }
         }
         for (d in decks.toList()) {
-            if (d === deck) continue
+            if (d === deck || d === sw?.from) continue
             if (d === preload) {
                 setGain(d, 0.0)
                 if (!d.player.paused) d.player.pause()
@@ -260,10 +354,60 @@ class SyncEngine(
         }
     }
 
+    private fun sourceFor(entryId: String, item: RoomItem): PlaySource? =
+        sources.sourceFor(entryId, item, SourceChoice(audioOnly = audioOnly, avoidOriginal = item.id in fallback))
+
+    /** One tick of a switch: both players follow the timeline; the gains move once `to` is in sync. */
+    private fun crossfade(sw: Switch, t: Timeline, target: Double) {
+        val now = now()
+        val fromSrc = sw.from.src ?: return
+        val toSrc = sw.to.src ?: return
+        val fadeEndsAt = sw.fadeEndsAt
+        if (fadeEndsAt == null) {
+            sync(sw.from, t, target, true, dbToGain(fromSrc.gainDb))
+            sync(sw.to, t, target, true, 0.0)
+            val p = sw.to.player
+            val settled = !p.paused && !p.seeking && p.readyState >= ReadyState.READY
+            if (sw.gate.sample(now, if (settled) heardDrift(p, target) else null)) {
+                sw.fadeEndsAt = now + CROSSFADE_MS
+                ramp(sw.from, 0.0, CROSSFADE_MS)
+                ramp(sw.to, dbToGain(toSrc.gainDb), CROSSFADE_MS)
+                // Empty the outgoing player right after the ramp instead of at the next 250 ms tick.
+                fadeTimer?.cancel()
+                fadeTimer = scheduler.schedule(CROSSFADE_MS + 10) {
+                    fadeTimer = null
+                    tick()
+                }
+            }
+            return
+        }
+        sync(sw.from, t, target, true, null)
+        sync(sw.to, t, target, true, null)
+        if (now >= fadeEndsAt) {
+            // Done: empty the outgoing player (stops a video download).
+            clear(sw.from)
+            switch = null
+        }
+    }
+
+    /** What is heard minus the timeline ([target]), for a player. */
+    private fun heardDrift(p: PlatformPlayer, target: Double): Double {
+        val latency = p.outputLatencyMs.takeIf { it.isFinite() && it > 0 } ?: 0.0
+        return p.positionMs - latency - target
+    }
+
+    /** Plays this item from `audio.m4a` from now on (the next tick, right after this, loads it). */
+    private fun giveUpOriginal(deck: Deck) {
+        deck.itemId?.let { fallback += it }
+        clear(deck)
+        scheduler.schedule(0.0) { tick() }
+    }
+
     /** Nothing to play: every player stopped and emptied. */
     private fun idle() {
         for (d in decks) clear(d)
         active = null
+        switch = null
     }
 
     /** A player that isn't one of [keep], preferring an empty one, making one while below [maxPlayers]. */
@@ -280,11 +424,13 @@ class SyncEngine(
         return candidates.firstOrNull() ?: error("no free player")
     }
 
-    private fun loadInto(deck: Deck, entryId: String, src: PlaySource) {
+    private fun loadInto(deck: Deck, entryId: String, itemId: String, src: PlaySource) {
         clear(deck)
         deck.entryId = entryId
+        deck.itemId = itemId
         deck.src = src
         deck.started = false
+        deck.guard.reset()
         deck.ctl.reset()
         deck.landing = null
         deck.lastPosMs = -1.0
@@ -299,35 +445,76 @@ class SyncEngine(
         deck.started = false
         deck.landing = null
         deck.lastPosMs = -1.0
+        deck.guard.reset()
         deck.ctl.reset()
         deck.reloads++
     }
 
     private fun clear(deck: Deck) {
         if (deck.src == null) return
-        setGain(deck, 0.0)
+        // Silent, also when a ramp was still running (the web lets it run on; here the player must
+        // be at 0 when it is loaded again, as the next load only writes a gain that differs from 0).
+        stopRamp(deck)
+        deck.level = 0.0
+        if (deck.applied != 0.0) applyGain(deck, 0.0)
         deck.player.pause()
         deck.player.unload()
         deck.entryId = null
+        deck.itemId = null
         deck.src = null
         deck.started = false
         deck.landing = null
         if (deck === active) active = null
+        val sw = switch
+        if (sw != null && (deck === sw.from || deck === sw.to)) switch = null
     }
 
+    /** Sets the deck's gain at once (cancelling a ramp). */
     private fun setGain(deck: Deck, linear: Double) {
         if (deck.level == linear) return
         deck.level = linear
+        stopRamp(deck)
+        applyGain(deck, linear)
+    }
+
+    private fun applyGain(deck: Deck, linear: Double) {
+        deck.applied = linear
         deck.player.gain = linear * listenerGain
     }
 
-    /** Keeps the deck on the timeline: [timelineMs] is where the timeline is; [gain] (linear) is set. */
-    private fun sync(deck: Deck, t: Timeline, timelineMs: Double, playing: Boolean, gain: Double) {
+    /** Moves the deck's gain linearly to [linear] over [ms], in steps of [GAIN_RAMP_STEP_MS]. */
+    private fun ramp(deck: Deck, linear: Double, ms: Double) {
+        deck.level = linear
+        stopRamp(deck)
+        val from = if (deck.applied.isNaN()) deck.player.gain else deck.applied
+        val start = now()
+        lateinit var step: () -> Unit
+        step = {
+            // Re-armed first, like an interval: a step that ends the ramp cancels the next one.
+            deck.ramp = scheduler.schedule(GAIN_RAMP_STEP_MS, step)
+            val k = minOf(1.0, (now() - start) / ms)
+            applyGain(deck, from + (linear - from) * k)
+            if (k >= 1) stopRamp(deck)
+        }
+        deck.ramp = scheduler.schedule(GAIN_RAMP_STEP_MS, step)
+    }
+
+    private fun stopRamp(deck: Deck) {
+        deck.ramp?.cancel()
+        deck.ramp = null
+    }
+
+    /**
+     * Keeps the deck on the timeline: [timelineMs] is where the timeline is; [gain] (linear) is set
+     * unless null (a crossfade's ramp owns it then).
+     */
+    private fun sync(deck: Deck, t: Timeline, timelineMs: Double, playing: Boolean, gain: Double?) {
         if (deck.src == null) return
-        setGain(deck, gain)
+        if (gain != null) setGain(deck, gain)
         val key = "${t.entryId ?: ""}|${t.state}|${t.anchorServerMs}|${t.anchorPositionMs}"
         if (key != deck.anchorKey) {
             deck.anchorKey = key
+            deck.guard.reset()
             deck.ctl.reset()
             deck.landing = null // the timeline moved: that drift isn't the seek's
         }
@@ -344,7 +531,7 @@ class SyncEngine(
     /** The decision part of [sync]; returns what it did (for [debug]). */
     private fun correct(deck: Deck, target: Double, drift: Double, playing: Boolean, advancing: Boolean): String {
         val p = deck.player
-        if (deck.src == null) return "empty"
+        val src = deck.src ?: return "empty"
         val now = now()
         if (p.readyState < ReadyState.METADATA) return "loading"
         // The last second of the item: no seeks and no new start; whatever plays plays out.
@@ -403,8 +590,13 @@ class SyncEngine(
         }
         when (val a = deck.ctl.decide(now, drift)) {
             SyncAction.Seek -> {
+                val hard = abs(drift) > HARD_SEEK_MS
+                if (hard && src.original && !deck.guard.hardSeek(now)) {
+                    giveUpOriginal(deck)
+                    return "give-up"
+                }
                 setRate(deck, 1.0)
-                seekTo(deck, target + deck.lead.ms, true, if (abs(drift) > HARD_SEEK_MS) "hard" else "correct")
+                seekTo(deck, target + deck.lead.ms, true, if (hard) "hard" else "correct")
                 return "seek"
             }
             is SyncAction.Rate -> {
@@ -467,8 +659,18 @@ class SyncEngine(
                 settling = d.landing != null,
                 lastAction = d.lastAction,
             ),
-            preloaded = decks.filter { it !== d }.mapNotNull { it.src },
+            preloaded = decks.filter { it !== d && it !== switch?.from }.mapNotNull { it.src },
             lastError = lastError,
+            audioOnly = audioOnly,
+            switching = switch?.let { sw ->
+                SyncDebug.Switching(
+                    from = sw.from.src,
+                    to = sw.to.src,
+                    fading = sw.fadeEndsAt != null,
+                    toDriftMs = if (t != null) heardDrift(sw.to.player, positionAt(t, serverNow())) else null,
+                )
+            },
+            fallback = fallback.toSet(),
         )
     }
 }
@@ -477,7 +679,10 @@ class SyncEngine(
  * A snapshot of the [SyncEngine] for the debug overlay (offset and RTT come from the clock sync).
  *
  * @property driftMs what is heard minus where the timeline is (position − output latency − timeline), ms
- * @property preloaded the sources loaded on the other players (the next entry)
+ * @property preloaded the sources loaded on the other players (the next entry; not a switch's outgoing one)
+ * @property audioOnly the listener's audio-only mode ([SyncEngine.audioOnly])
+ * @property switching the video ↔ audio-only switch in progress, if any
+ * @property fallback the items whose original was given up (they play `audio.m4a`)
  */
 data class SyncDebug(
     val mode: SyncMode,
@@ -490,7 +695,13 @@ data class SyncDebug(
     val player: Player?,
     val preloaded: List<PlaySource>,
     val lastError: String?,
+    val audioOnly: Boolean = false,
+    val switching: Switching? = null,
+    val fallback: Set<String> = emptySet(),
 ) {
+    /** A switch in progress: [from] audible until the crossfade, [to] following the timeline at gain 0 until then. */
+    data class Switching(val from: PlaySource?, val to: PlaySource?, val fading: Boolean, val toDriftMs: Double?)
+
     /** The playing player's sync state (the web's `debug().element`). */
     data class Player(
         val name: String,

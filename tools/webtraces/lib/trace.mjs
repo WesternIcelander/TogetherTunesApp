@@ -11,8 +11,9 @@
  * on. Semantics (the Kotlin fakes must match them): `advanceTo(t)` fires every timer due at or
  * before `t` in order of due time (ties: the order they were created), setting `now` to each
  * timer's due time before running it, then sets `now` to `t`. A timer created while firing others
- * fires in the same call when it is due by `t`. Intervals are not run (the modules only use them
- * for diagnostics).
+ * fires in the same call when it is due by `t`. An interval is a timeout that re-arms itself each
+ * time it fires (a new timer, so a new id, due `ms` after the due time it fired at), which is what a
+ * Kotlin port gets from re-scheduling a `Scheduler` timer from inside its action.
  */
 export class VirtualClock {
   constructor(start = 0) {
@@ -33,6 +34,27 @@ export class VirtualClock {
 
   clearTimeout(id) {
     this.timers = this.timers.filter((t) => t.id !== id);
+  }
+
+  /** `setInterval`: returns a handle for clearInterval (the re-armed timers get new ids). */
+  setInterval(f, ms) {
+    const delay = Number.isFinite(ms) && ms > 0 ? ms : 0;
+    const handle = { timer: 0, cleared: false };
+    const arm = () => {
+      handle.timer = this.setTimeout(() => {
+        if (handle.cleared) return;
+        arm();
+        f();
+      }, delay);
+    };
+    arm();
+    return handle;
+  }
+
+  clearInterval(handle) {
+    if (handle === undefined || handle === null || typeof handle !== "object") return;
+    handle.cleared = true;
+    this.clearTimeout(handle.timer);
   }
 
   /** The due time of the next timer, or undefined. */
