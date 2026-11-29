@@ -230,7 +230,9 @@ These aren't steps. Steps assume the default given here until Siggi answers. Rec
     - **`401`** (any code, with the token sent; the server answers `401 invalid_token` for every revoked or expired bearer) deletes the token and marks the account `signedOut = REJECTED`, but keeps it in the list for "Sign in again"; a sign-in of the same user clears the mark and the same `AccountSession` is signed in again. A `401` for a token that is no longer the stored one (a new sign-in stored another meanwhile) changes nothing.
     - **Sign-out** removes the account from the list (deleting the token through `ServerList.removeAccount`) even when `POST /api/auth/logout` fails (`revokedOnServer = false`, so the UI can point to Settings → Sessions); a `401` on logout counts as revoked. An account already signed out is removed without a request. Deleting the account's media and offline data hooks in here with A10.
     - No user-visible text in this step; the "Sign in again" wording comes with the sign-in screen (A3/A4/A8).
-- [ ] Gate A1.
+- [x] Gate A1.
+  - No code change (commit on `plan` only). Steps: all A1 steps `[x]`.
+  - Full check, all passing: `./gradlew check`; `./gradlew :shared:desktopIntegrationTest --rerun` (7 classes, 11 tests: `ApiClientLiveTest`, `ApiModelsLiveTest`, `AppLoginLiveTest`, `DeviceLoginLiveTest`, `ServerCheckerLiveTest`, `SessionLiveTest`, `TestServerTest`; test server stopped afterwards); `xcodegen generate`, then `xcodebuild test` on `TogetherTunes-iOS` (iPhone 17 simulator, 11 tests) and `TogetherTunes-macOS` (11 tests). Simulator shut down afterwards.
 
 ## A2 — Shared core: room client and sync engine
 
