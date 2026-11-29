@@ -1,0 +1,511 @@
+# Implementation plan
+
+Step-by-step plan for the TogetherTunes apps: iOS, iPadOS and macOS (SwiftUI), Android (Jetpack Compose) and Windows and Linux (Compose Desktop). They share one Kotlin Multiplatform module. Work top to bottom. Every `- [ ]` line is one step; everything else is context. See CLAUDE.md for how to mark steps, the git workflow, and what to do after each one.
+
+Legend: `[ ]` todo · `[x]` done · `[?]` implemented, awaiting manual verification by a person · `[-]` dropped (say why)
+
+Steps marked *(manual)* need a person: real devices, side-by-side sync checks, Windows or Linux machines, store accounts. Do everything an agent can (simulators, emulators, scripts, instructions written under the step), then mark the step `[?]`. **Manual steps don't block gates** (CLAUDE.md): Siggi checks the `[?]` steps in batches whenever convenient, and a failed check gets a fix step added where it belongs.
+
+Steps marked *(needs server: …)* depend on a server feature that isn't live yet. If it still isn't live when the step comes up, follow CLAUDE.md "The server (upstream)": check with the `TogetherTunes` session, leave the step `[ ]` with a note, and stop.
+
+Each milestone ends with a **gate** step (see CLAUDE.md "Gates").
+
+**References:**
+- **Server design:** `../plan/docs/` (`apps.md`, `ui.md`, `api.md`, `rooms.md`, `auth.md`, `libraries.md`, `media-types.md`).
+- **Reference client:** the web client, `../web/src/`. It is the model for every behaviour ported into `shared/`; each step names the web module it follows.
+- **Layout:** follow the web UI as built (`ui.md` and its "As built" notes) over the drawings in `../plan/drawings/`. Each step builds a layout in the platform's native controls (CLAUDE.md "Look native, lay out like the web UI").
+
+**How the UI work splits:** a UI feature has a **Compose** step (`ui-compose/`, used by both the Android and the desktop app) and a **SwiftUI** step (`apple/`, iOS, iPadOS and macOS). The Compose step comes first and also builds the feature's **view models in `shared/`**: UI-free, with tests, and usable from Swift (no Compose or Android types in them). The SwiftUI step then uses the same view models and changes them only where Swift needs it. Platform-only work (players, login launchers, system integration) is split per platform.
+
+---
+
+## Open questions for Siggi
+
+These aren't steps. Steps assume the default given here until Siggi answers. Record the answers here and in the notes log.
+
+1. **Platform minimums:** iOS/iPadOS 15 (**confirmed by Siggi, 2026-11-29**: the iPhone X stays on iOS 15), macOS 13, Android 8.0 (API 26), Windows 10, current Linux x64.
+2. **Admin pages, Encodes and the item page's advanced tools** (trim, Find a music video, look up details online, custom cover): default is that they **stay in the web UI**. The app's account menu opens them in the system browser. The app's item page covers details, editing, processing status, retry, pin and delete.
+3. **Bundle and application IDs:** default `io.siggi.togethertunes` (Apple), `io.siggi.togethertunes` (Android), app name "TogetherTunes".
+4. **Distribution:** TestFlight / App Store and the Play Store, or sideloaded and ad-hoc builds only? Is there an Apple Developer account for signing and notarization?
+5. **Offline playlists** (`apps.md` open questions; offline use itself is decided, see A10):
+   - May a device keep playing a copy of an item that the server has purged, or that the user has lost access to?
+   - Does offline downloading need its own permission?
+   - Video in offline playlists: per playlist, per item, or never?
+   - What happens to outdated copies?
+
+   Default until answered: keep and play copies; no extra permission; video per playlist (off by default); replace outdated copies on Wi-Fi.
+6. **Desktop system media controls:** these need a D-Bus library on Linux (MPRIS) and WinRT access on Windows (SMTC). Each one is a new dependency to approve, or is done by hand through JNA.
+
+---
+
+## A0 — Skeleton
+
+- [ ] Repository basics and Gradle setup:
+  - On `main`: `.gitignore` (Gradle, IDE, Xcode, `apple/*.xcodeproj`, build output, `local.properties`), and a short `README.md` with the commands from CLAUDE.md.
+  - Gradle: wrapper (current stable Gradle), `settings.gradle.kts`, the version catalog `gradle/libs.versions.toml` with the pre-approved libraries, and empty modules `shared/`, `ui-compose/`, `androidApp/` and `desktopApp/`. `./gradlew help` works with JDK 21.
+  - **UI strings check** (`./gradlew checkUiStrings`, part of `check`): fails when an online service's name (YouTube, Spotify, TIDAL and the others in CLAUDE.md, case-insensitive) appears in the app's own UI strings: the string resources (Compose resources, Android `strings.xml`, Apple `Localizable.xcstrings` / `.strings`) and the string literals in UI code (`ui-compose/`, `androidApp/`, `desktopApp/`, `apple/`, and `shared/`'s view models). API models, network code and comments aren't scanned; a literal that never reaches the UI can be exempted with a `// not-ui` comment on its line. A test with a planted name proves it fails.
+  - Commit and `git push -u origin main`. (`plan` is already committed.)
+- [ ] `shared/` as a KMP module with the targets `androidTarget`, `jvm("desktop")`, `iosArm64`, `iosSimulatorArm64`, `macosArm64` and `macosX64`. kotlinx.coroutines, kotlinx.serialization, Ktor (engine per target) and SKIE are wired in. Add a `Greeting` placeholder with a test that runs under `:shared:jvmTest` and `:shared:iosSimulatorArm64Test`.
+- [ ] Compose app skeletons:
+  - `ui-compose/` as a Compose Multiplatform module (Android + JVM targets) with a placeholder screen showing text from `shared`.
+  - Android (`androidApp/`): minSdk 26, current targetSdk, a Material 3 activity with dynamic colour showing that screen. `assembleDebug` works; screenshot on the emulator.
+  - Desktop (`desktopApp/`): a Compose Desktop window with Material 3 showing that screen. `:desktopApp:run` opens it on macOS; screenshot.
+- [ ] Apple skeleton (`apple/`): `project.yml` for XcodeGen with an iOS target (iOS 15, iPhone + iPad) and a macOS target (macOS 13). A build phase runs the Gradle task that builds the `shared` XCFramework for the current platform and SDK. Each target shows a SwiftUI view with text from `shared` (through SKIE). `xcodebuild build` works for both; screenshot of the iOS simulator and of the macOS app.
+- [ ] libmpv proof for desktop: JNA bindings for the handful of libmpv calls needed (`mpv_create`, `initialize`, `command`, `set/get_property`, `observe_property`, `wait_event`, the render API). Play a local file with audio and show its video frames in a Compose window through `mpv_render_context` (software render into an `ImageBitmap` first; a GPU path later if needed). Write down how libmpv is found: Homebrew on the macOS dev machine, bundled for Windows and Linux in A11. Measure CPU for 720p30.
+- [ ] Test server helper: `tools/testserver.sh` (or a Gradle task).
+  - It builds the server jar in `../` if needed, builds the server's test fixture (`../tools/testenv/fixture.mjs`) and copies its data dir to a temp dir.
+  - It starts the server on a free port, prints the base URL and the manifest path, and stops the server on exit.
+  - Integration tests (`:shared:desktopIntegrationTest`, kept out of `jvmTest`) use it.
+  - It never touches `../config.json` or `../data/`.
+- [ ] Sync spike (throwaway code in `spike/`, removed at the end of A3): prove early that each native player can follow a room's timeline.
+  - Runs against the local test server (the helper above), signed in with a token from `POST /api/auth/token` using the fixture user's password from the manifest; no login flow yet, and nothing from Siggi needed.
+  - A bare WebSocket join to the fixture room, a simple clock sync (lowest RTT of 8 exchanges), and the current entry's position from the timeline anchor.
+  - On each player (AVPlayer on the iOS simulator and macOS, ExoPlayer on the emulator, libmpv on desktop): start the current item at the right position, nudge the rate to hold the drift, and show the measured drift (player position vs. the timeline) on screen and in a log.
+  - Record the drift each player holds after a start and after a skip, in the step's notes. If a player can't get within about 40 ms, stop and report before building the rest on it.
+- [ ] Gate A0: every app builds and starts on its platform (Android emulator, iOS simulator, macOS, desktop JVM on macOS), and `./gradlew check` passes.
+
+## A1 — Shared core: API and login
+
+- [ ] API models in `shared/` (kotlinx.serialization, unknown keys ignored, defaults for optional fields): actor, item (with `you`), library entry, playlist and entries, room (with `you` and settings), room state and its deltas, history entry, error `{error:{code,message}}`, OAuth error, cursor pages. Add tests that parse sample JSON taken from `../plan/docs/api.md` and from a running test server.
+- [ ] HTTP client:
+  - A base URL per server and the bearer token from the token store.
+  - Errors mapped to typed exceptions: `needs_classification` with `itemId` and `suggested`, `507`, `401`, `403`, `404`, `429`.
+  - Cursor paging helpers, and NDJSON streaming for `POST /api/imports/youtube` (check `Content-Type`).
+  - Tests with Ktor MockEngine.
+- [ ] Server list: the user types a URL (with or without a scheme or path, or a room link); the app normalises it, calls `GET /api/server-info`, and checks that it's a TogetherTunes server with a compatible `apiVersion`. Use the returned `publicBaseUrl`, and store several servers with name, icon and active account.
+- [ ] Secure token storage, as an interface in `shared/` with one implementation per platform:
+  - Keychain on iOS and macOS.
+  - Android Keystore-backed storage.
+  - Desktop: macOS Keychain, Windows Credential Manager or libsecret, through JNA, with an encrypted-file fallback that is reported to the user.
+  - Tests per platform where possible.
+- [ ] App login (authorization code with PKCE), shared part: a verifier and its S256 challenge, `state`, the `/authorize` URL with `device_name`, the redirect check (`state`, `error=access_denied`), and the `POST /api/oauth/token` exchange. A code works once, and using it a second time revokes the token the first exchange gave, so a successful exchange is never retried (a network error after sending isn't retried either; the user starts again). Tests.
+- [ ] App login launchers, one per platform:
+  - **Apple:** `ASWebAuthenticationSession` with the callback scheme `togethertunes` (iOS and macOS). The scheme is registered in `project.yml`.
+  - **Android:** Custom Tabs (AndroidX Browser), with an intent filter for `togethertunes://auth/callback`. If no browser supports Custom Tabs, fall back to the default browser.
+  - **Desktop:** a one-shot loopback listener on `127.0.0.1` with a random port and path `/callback`. It opens the default browser, answers the browser with a small "You can close this window" page, and times out.
+- [ ] Device code login (RFC 8628) in `shared/`:
+  - Request the code with `POST /api/oauth/device` (`client_id`, `device_name`), using the URL from `server-info`'s `appLogin.deviceAuthorization`.
+  - Poll `POST /api/oauth/token` every `interval` seconds, waiting one interval before the first poll as well:
+    - `authorization_pending`: keep polling.
+    - `slow_down`: add 5 s to the interval for the rest of this login.
+    - `access_denied`: stop.
+    - `expired_token`: offer to start again.
+    - `invalid_grant`: stop, and show the error.
+  - A device code gives only one token, so a successful poll is never repeated.
+  - A view model with the user code, the link, and `verification_uri_complete` for a QR code (drawn natively, no QR library: ask the server to send the QR's modules if needed).
+  - It is offered as "Sign in with a code" on every platform.
+  - **Headsets and TVs (Android) lead with it:**
+    - Detect devices where typing a password is awkward:
+      - Meta Quest: `Build.MANUFACTURER` is `Oculus`, plus Meta's VR system features.
+      - Other standalone headsets: Pico, HTC Vive Focus by manufacturer and model; Android XR by `android.software.xr.*` features.
+      - TVs: `FEATURE_LEANBACK`.
+    - Check the exact values against each vendor's current documentation when implementing, and keep them in one table in the Android app, with tests.
+    - On those devices the sign-in screen leads with **Sign in with a code**:
+      - The user code is shown large, with the link and a QR code of `verification_uri_complete`.
+      - The user approves on their phone or computer, where they're already signed in.
+      - "Sign in with the browser on this device" stays available as a smaller option.
+    - Everywhere else the browser login leads and the code is the smaller option.
+    - The device name sent with the code request says what the device is (e.g. "Meta Quest 3"), so it is recognisable in Settings → Sessions.
+- [ ] Session lifecycle in `shared/`:
+  - Load `GET /api/me` after login.
+  - Track the expiry from `expires_in` / `tokenIdleSeconds`, sliding on every successful request.
+  - A `401` puts the account in a signed-out state (the "Sign in again" flow).
+  - Sign-out calls `POST /api/auth/logout` and then deletes the token.
+  - An integration test against the test server.
+- [ ] Gate A1.
+
+## A2 — Shared core: room client and sync engine
+
+Every step here ports a DOM-free web module (`../web/src/*.ts`) so the app behaves exactly like the web. The web's `node:test` cases are in `../src/test/resources/web-tests/`, and the compiled modules in `../target/classes/web/js/` after a server build. Instead of porting each test by hand, the tests replay **traces recorded from the web modules** (first step below); hand-written Kotlin tests cover what the traces don't.
+
+- [ ] Web trace recorder (`tools/webtraces/`):
+  - A Node script, run with the server's downloaded Node (`../web/node/node`), that imports the compiled web modules from `../target/classes/web/js/` (building the server with `mvn package -DskipTests` in `../` first if they're missing or older than `../web/src/`).
+  - It drives each module (`clocksync`, `roomclient`'s state handling, `listensync` with a scripted fake media element, `remote`, `soundwindow`, and later `interactions`, `listsort`, `searchdrop`, …) through scripted scenarios, and writes their inputs and outputs as JSON traces into `shared/src/commonTest/resources/webtraces/`.
+  - A Kotlin test helper replays a trace against the ported code and reports the first difference.
+  - A Gradle task `:shared:recordWebTraces` reruns the recorder; the committed traces record which server commit (`git -C .. rev-parse --short=7 HEAD`) they came from.
+  - Never edits anything in `../`.
+
+- [ ] Monotonic clock and clock sync (`clocksync.ts`):
+  - A per-platform monotonic clock (`expect`/`actual`).
+  - 8 exchanges per round, keeping the lowest RTT, with a 2 s timeout.
+  - A round every 30 s, on every connect, and when the app comes to the foreground.
+  - Outlier rejection against the last 10 rounds, an EMA with α 0.3, and a step on jumps over 1 s.
+  - Port the tests.
+- [ ] Room connection (`roomclient.ts`):
+  - `wss://…/ws`, `{type:"auth"}` first, then `join {room, mode, windowId}`.
+  - `identity`, full `state` and the versioned deltas (`timeline`, `presence`, `queue`); `sync` on a version gap.
+  - Requests with `rid` and their `ack` / `error`.
+  - The outbox cap, reconnect delays 0.5 / 1 / 2 / 5 / 10 s with rejoin, and `kicked` handling (`room_closed` → join again, `session_ended` → signed out).
+  - Unknown messages are ignored.
+  - Port the tests, plus an integration test against the test server: join the fixture room, see its state, add an entry.
+- [ ] Timeline and room state store: `positionAt` and `msUntilStart` (anchors up to 4 s in the future, gaps and transition cards), the current entry, the queue sections (manual/autoplay), suggestions, history, skip votes, presence, outputs and `you.*` rights. All of it is exposed as a `StateFlow` for the view models. Port the tests.
+- [ ] Player interface in `shared/`: load a URL or local file (with headers), prepare and preroll, a precise seek with a completion callback, play and pause, rate with pitch kept, gain (for crossfades and `originalGainDb`), mute, position, buffered ranges, ready/ended/error events, output latency, and a second instance for preloading. Add a fake player with a controllable clock for tests.
+- [ ] Sync engine (`listensync.ts`, `listen.ts`), in rate mode, using the web's constants:
+  - Corrections: a hard seek over 750 ms; rate nudges of 3 % and 5 % (over 300 ms) above 40 ms of drift, back to rate 1 within 10 ms; a 250 ms tick.
+  - Seeks: `SeekLead` learning, no corrections while a seek settles, `END_GUARD_MS`, reload after a 5 s stuck seek.
+  - Paused timelines; preloading the next entry 10 s before the end.
+  - Output-latency compensation (the native players report it).
+  - Seek mode stays available behind a flag.
+  - Port the tests and run them against the fake player.
+- [ ] Source choice and audio-only switching (`chooseSource`; `rooms.md#audio-only-switching`):
+  - Choose `mezz.mp4`, `audio.m4a`, `audio-only.m4a` or the original with `originalGainDb` (falling back to `audio.m4a` on errors or repeated hard seeks).
+  - The two-player crossfade (the incoming player must hold 40 ms for 3 ticks, or play for 3 s; then a 150 ms fade, and the outgoing player is emptied).
+  - Audio-only rooms hide the toggle.
+  - Tests.
+- [ ] Requests-only mode and one player with sound per person (both decide whether media is loaded at all):
+  - Requests-only mode (`remote.ts`): no media loaded, only covers; the progress bar delayed by the active output's `estimatedDelayMs` (RTMP > ts > HLS > MP3, with the defaults), with the ±0.5 s nudge (0–120 s); forced by `room.settings.requestsOnly`. Port the tests.
+  - One player with sound per person (`soundwindow.ts`): a `windowId` per app instance and window; the states `here`, `elsewhere` and `unknown` (no media requests until known); `sound.claim` re-sent after a reconnect; "Move player here". Port the tests.
+- [ ] Local alone mode and room switching (Siggi, 2026-11-29: **alone mode doesn't use the server**; design in CLAUDE.md "Alone mode"):
+  - A local player state on the device (current song, position, playing or paused, the queue's manually added and From Playlist sections, the local play history), saved locally so it survives restarts. It drives the same player bar, queue, Recents and Now Playing as a room.
+  - **Local autoplay:** the user picks playlists for alone autoplay on the device (the sidebar's dots while alone). It follows the server's autoplay rules: always shuffled, the upcoming count, and recently played songs weighted 0 and ramping up to full over X % of the available songs. Port them from the server's autoplay code (`../src/main/java/…/rooms/`), with traces or tests from it.
+  - Double-tap plays now or queues by `doubleClickAlone`; Add to Queue; Add All In Order / Shuffled; previous, next, seek, pause.
+  - Media come from local copies, otherwise streamed (signed URLs or bearer). The player follows the local timeline; the room sync engine isn't involved.
+  - Plays are reported to the server for history and play counts (`POST /api/me/plays` once the server has it, else `POST /api/items/{id}/view`).
+  - **Joining a room** sets the local alone state aside (saved). The way the app joins and leaves rooms without the server's alone state and play session is checked with the `TogetherTunes` session first *(needs server answer: room join/leave for the app)*.
+  - **Leaving a room** asks, as on the web, but locally: **fork** (the room's current song, position and queue become the local alone state) or **restore** (the saved local alone state).
+  - **New Room** moves the local current song and queue into the new room through the normal `queue.add`, `next` and `seek` messages (instead of `moveAloneSession`).
+  - Tests with the fake player and a fake clock, plus an integration test (join, leave with fork and with restore, New Room).
+- [ ] Gate A2.
+
+## A3 — Players and first synced playback
+
+- [ ] Shared listen controller: ties together the room connection, the clock sync, the sync engine, source choice and the platform player. It exposes a debug state (offset, RTT, drift, rate, seek lead, source) for a debug overlay. Tests with the fake player.
+- [ ] Apple player (`AVPlayer`, iOS and macOS):
+  - Exact starts with `setRate(_:time:atHostTime:)` and `preroll(atRate:)`; zero-tolerance seeks.
+  - `audioTimePitchAlgorithm` set to keep pitch, and `AVAudioSession.outputLatency` compensation (iOS).
+  - The `.playback` audio session category, with background audio enabled.
+  - Two `AVPlayer`s for the crossfade, video through `AVPlayerLayer` in a SwiftUI view.
+  - Media URLs without headers: signed media URLs (`POST /api/items/{id}/media-urls`, `{ttlSeconds}` 60–86400, default 6 h).
+    - Prefix the relative `files` URLs with the base URL.
+    - Fetch them once per item play, and refresh before `expiresAt` by swapping the player item's URL at the same position.
+    - On a `403`, fetch new URLs once; if that fails too, handle it like a `401`.
+    - `409 item_not_ready` means the item isn't playable.
+    - Never log the `sig` parameter.
+    - The shared part (fetch, cache per item version, refresh timing) lives in `shared/` with tests.
+    - Offline downloads keep the bearer header.
+- [ ] Android player (Media3 ExoPlayer):
+  - Exact seeks (`SeekParameters.EXACT`) and `PlaybackParameters` speed with pitch kept.
+  - The audio output latency from `AudioTrack` / ExoPlayer's audio timestamp.
+  - An `OkHttpDataSource` with the bearer header.
+  - Two players for the crossfade, video in a `PlayerSurface` / `SurfaceView` inside Compose.
+  - A `MediaSessionService` for background playback.
+- [ ] Desktop player (libmpv):
+  - `hr-seek=yes`, `speed` with pitch correction, `audio-delay` / latency through `audio-device` properties.
+  - `http-header-fields` for the bearer header, and a crossfade through two mpv instances' `volume`.
+  - Video rendered into Compose (from the A0 proof).
+  - Runs on macOS for development; Windows and Linux are checked in A11.
+- [ ] A minimal debug screen on each platform (Compose for Android and desktop, SwiftUI for iOS and macOS): add a server, sign in, pick a room from `GET /api/rooms`, listen with the debug overlay, and use play/pause/next where allowed. It's temporary scaffolding: A4 replaces it (keep it reachable from a debug menu). Delete the A0 sync spike (`spike/`) in this step.
+- [ ] *(manual)* Sync check: each app next to a Chrome web client in the same room. Steady drift should stay within about 40 ms by ear and by the debug overlay. Check skips, seeks, pause, the audio-only switch, Bluetooth headphones (iOS and Android), and the iPhone X / iPod touch 7 on iOS 15. Write the test instructions under this step.
+- [ ] Gate A3.
+
+## A4 — App frame (wide and narrow layouts)
+
+- [ ] Compose, wide layout, with the shared navigation and frame state it uses (in `shared/`, UI-free, with tests, so the SwiftUI steps use the same):
+  - Routes that mirror the web router's paths (`/songs`, `/movies`, `/shows`, `/videos`, `/uncategorized`, `/liked`, `/playlists/{id}`, `/search?q=`, `/rooms/`, `/rooms/{ref}`, `/rooms/{ref}/now-playing`, `/rooms/{ref}/manage`, `/items/{id}`, `/account/`), so links copied from the web open the matching screen. Include a back stack per narrow-layout tab and the web's `mobileBack` rules. Tests.
+  - The frame view model (`frame.ts`, `panels.ts`):
+    - Who is signed in, the sidebar's Library entries (with the Uncategorized count) and playlists, and the right panel's tabs (with "On your own" while in local alone mode).
+    - Player bar state: title, artist, cover, the buttons the rights allow (without control: mute and heart), seek, volume (squared), mute and "Mute only until end of song", and the ⋯ menu items (Audio Only, Requests-only mode, Now Playing View, Fullscreen, Show QR code).
+    - Tests.
+  - The Compose wide layout (desktop, and Android tablets at 800 dp or more):
+  - Header: logo, search field, account button with a menu.
+  - Left sidebar with Library | Rooms tabs; the middle content scrolls on its own.
+  - Right panel against the right edge with Queue | Recents | Room tabs, and the video pane fixed at its bottom.
+  - The window-filling layout from `ui.md`.
+  - **The player bar** at the bottom: the controls by rights; the seek bar with times; volume and mute (with the mute's context menu); the heart; the ⋯ menu as a native menu.
+- [ ] Compose, narrow layout (Android phones, small desktop windows):
+  - A top bar with back and a title that fades in once the screen's large title scrolls away.
+  - Bottom navigation: Library, Now Playing, Room, Search, Account.
+  - A mini player above the tabs, with the ⋯ menu as a bottom sheet.
+  - Switching between wide and narrow moves the player surface without interrupting playback.
+- [ ] SwiftUI, wide layout (macOS, iPad in landscape, large iPad windows):
+  - A split view: sidebar (Library | Rooms), content, and the right panel (Queue | Recents | Room, as an inspector-style column) with the video pane at its bottom.
+  - A toolbar with the search field and the account menu.
+  - **The player bar** at the bottom: the controls by rights; the seek bar with times; volume and mute (with the mute's context menu); the heart; the ⋯ menu as a native `Menu`.
+  - Use `NavigationSplitView` and `.inspector` where available, with an iOS 15 fallback.
+  - On macOS: a native window, toolbar and sidebar, and menu-bar commands for playback (Space, ⌘→, …).
+- [ ] SwiftUI, narrow layout (iPhone, narrow iPad windows):
+  - A `TabView` with Library, Now Playing, Room, Search and Account, with a `NavigationStack` per tab (`NavigationView` on iOS 15).
+  - Large titles collapsing into the bar, the native equivalent of the web's title fade.
+  - A mini player above the tab bar (the system bottom accessory where available), with the ⋯ menu as a sheet or confirmation dialog.
+  - Switching size classes keeps playback going.
+- [ ] *(manual)* Layout review on real devices: an iPhone, an iPad (landscape and portrait, split view), a Mac, an Android phone and tablet, and a desktop window resized across 800 pt. Compare against the web UI at the same widths.
+- [ ] Gate A4.
+
+## A5 — Library
+
+- [ ] Compose library lists, with the shared library view models:
+  - The lists: All My Songs, Movies, Shows (overview and a show's seasons and episodes), Videos, Uncategorized Items, Liked Songs, a playlist, and another person's autoplay playlist with `?room=`.
+  - Column sorting (`listsort.ts`; not for a show's episodes), paging, and the "Loading…" / empty text / failed + **Try again** states with the web's texts.
+  - Tests.
+  - Compose screens. Wide: tables with #, cover, title/artist, album, date added and time, with sortable headings. Narrow: number, cover, title, artist. The Shows views. Covers loaded through Coil from `cover.jpg`.
+- [ ] Compose song interactions, with the shared interaction rules (`interactions.ts`, `songmenu.ts`):
+  - Double-click / double-tap requests a song in the room, or alone plays or queues it by `doubleClickAlone`; a single click opens the item after 300 ms.
+  - Multi-select with "Add to Queue" in list order, and "Add All: In Order / Shuffled".
+  - The song menu's actions by context (Add to Queue / Play now, Open, Copy link, Remove from playlist / Liked Songs / library, …), and likes.
+  - Tests.
+  - Compose: context menus (right-click on desktop, long press and ⋯ on Android) and multi-select (Shift/Ctrl on desktop, a Select mode with checkboxes on touch).
+- [ ] Compose playlist sidebar and playlist screen, with the shared playlist management: create, rename, delete, sidebar order (`PUT /api/playlists/order`), entries moved (`entries/move`), and autoplay selection per room (dot; double-click = only this one, Ctrl/Cmd-click toggles, long press toggles on touch; other people's autoplay playlists at the bottom of the Library tab). Tests.
+  - Compose: the header (cover, name, song count, total time, **+ Add from link**, Add All), drag to reorder entries and playlists (desktop: pointer drag; Android: long-press drag), and the autoplay dots and gestures.
+- [ ] SwiftUI library screens:
+  - Wide: a `Table` on macOS and iPad (sortable columns). Narrow: `List` rows.
+  - `contextMenu` and ⋯ menus, selection with `EditButton` / multi-select, swipe actions where they match a menu action, and the Shows views.
+- [ ] SwiftUI playlist sidebar and playlist screen: the header, Add All, reordering (`onMove`, drag on macOS and iPad), the autoplay dots and gestures, and the rename/delete menus.
+- [ ] Add from link, Compose, with its shared view model: the dialog with the generic hint "A link to a song or video." (never naming services; CLAUDE.md), the NDJSON progress, the classify dialog (media type, show, "leave uncategorized") for `needs_classification` and for new videos, adding to a playlist at a position, and the "already on the server" case.
+- [ ] Add from link, SwiftUI: the same dialogs, on the shared view model.
+- [ ] Item page, Compose, with its shared view model: cover, details with Edit details (open by default), media type and show, the Processing status (polling `GET /api/items/{id}/job`) with Retry, pin, purge and delete as allowed by `you.*`, and the playlists it's in. Trim, Find a music video, the details lookup and the custom cover link to the web UI for now (open question 2).
+- [ ] Item page, SwiftUI: the same page, on the shared view model.
+- [ ] Gate A5.
+
+## A6 — Rooms
+
+- [ ] Compose rooms list and switching, with the shared rooms view models: the room list (`GET /api/rooms?q`, the exact-slug match first, listener counts), New Room (moving the local alone state in, A2), join and leave with the local fork / restore choice, and "Leave" while in a room. Tests.
+  - Compose: the sidebar's Rooms tab (wide) and the Room tab's Rooms sub-tab (narrow), with search, New Room and the fork / restore dialog.
+- [ ] Compose right panel (wide) and This Room (narrow), with the shared queue, recents and people view models:
+  - Queue: Now Playing, Requests with votes and ↑, From Playlist with ↑ and ×.
+  - Suggestions: above the queue with Accept / Reject for editors, below it for everyone else.
+  - Pin to top, vote to skip, Next episode, and not-ready entries (status line, **Failed** + Retry).
+  - "Autoplay stopped…" with Resume autoplay, and queue moves by control mode.
+  - Recents: room history, or while alone the device's local play history (room plays included, with "in <room>").
+  - The people list with avatars or letter avatars, and the moderation menu (`panels.ts personActions`: moderator, Timeout with `parseDurationInput`, Ban, Ban from server).
+  - Read-only state for banned and timed-out users.
+  - Tests.
+  - Compose: the Queue, Recents and Room tabs, double-click a tab heading to open the room view, the moderation menus, and drag to reorder the queue where allowed.
+- [ ] SwiftUI rooms list, right panel (wide) and Room tab (narrow, sub-tabs Rooms | This Room): the same as the two Compose steps, on their shared view models.
+- [ ] Room view, Compose (`ui.md#room-view-desktop`):
+  - The video area with the title line and vote to skip (the cover card for audio items).
+  - Now Playing / Requests / From Playlist, the **Request Link** box (with the generic hint "A link to a song or video."), and the quick output buttons (Turn on / Copy link).
+  - People with Manage Room, and Earlier.
+  - One, two or three columns by width; the video stays in place on tall wide windows. Narrow: everything scrolls under the video.
+- [ ] Room view, SwiftUI: the same as the Compose step, on iPhone, iPad and macOS.
+- [ ] Now Playing, Compose:
+  - Wide: the **Now Playing View**, filling the window, video letterboxed or the card for audio; the player bar auto-hides after 5 s; Exit Now Playing View; Fullscreen.
+  - Narrow: the **Now Playing tab** as the full-screen player (artwork or video above; title, artist, heart and ⋯; the seek bar with times; previous / play-pause / next at the bottom; the ⋯ menu as a sheet).
+  - **Show QR code** in the wide view: drawn natively from `GET /api/rooms/{id}/overlay/layout`, exactly where the stream shows it.
+- [ ] Now Playing, SwiftUI: the same as the Compose step (Fullscreen through the window on macOS, the full-screen player in the iPhone's Now Playing tab).
+- [ ] Manage Room, shared view models (with tests) and Compose:
+  - **Settings**: control mode, visibility, link name, requests, autoplay, requests-only room, audio-only, guests and more, as the web groups them, with `adjusted` shown.
+  - **Members**: roles, adding by username, hand over, remove.
+  - **Bans**: list and Unban.
+  - **Outputs**: URLs with Copy and Share, rotating the private token, the plain-HTTP warning, and an RTMP target.
+  - Deleting the room.
+- [ ] Manage Room, SwiftUI: the same screens, on the shared view models from the Compose step.
+- [ ] *(manual)* Room party test: three or more devices (apps and web) in one room, covering requests, votes, vote mode, skips, moderation, a ban taking effect live, the requests-only room, and Move player here between two of the user's devices.
+- [ ] Gate A6.
+
+## A7 — Search, online search and uploads
+
+- [ ] Compose search, with the shared search view models (`searchdrop.ts`, `ytsearch.ts`):
+  - The search waits 1 s after typing stops (2 or more characters) and shows only the newest answer.
+  - `GET /api/search?q&limit=8` for the dropdown; the full results with an **Online results** section (from `GET /api/youtube/search`).
+  - **Search online** for users who may use it, and the online rows' actions (Add to Queue, Add to library…, **Open in browser**). The app's own strings name no services and show no logos (CLAUDE.md); the server's error messages (e.g. the hourly limit) are shown as they come.
+  - The hourly limit message.
+  - Tests.
+  - Compose: wide, the header field with a results dropdown (↑/↓/Enter/Escape on desktop, double-click adds to the room) and the full results screen. Narrow, the Search tab.
+- [ ] SwiftUI search: `.searchable` (the toolbar field on macOS and iPad with suggestions, the Search tab on iPhone) and the results screen with its Online results section. "Open in browser" opens the watch page in the system browser.
+- [ ] Shared chunked uploader (`uploads.ts`, `contentid.ts`):
+  - The `sha256c8m` content id pre-check (https servers only), 8 MiB chunks (the server's `chunkSize` wins), retries after 1 / 2 / 5 / 10 / 30 s, resume with `GET /api/uploads/{id}`, and the upload ids kept for 7 days in local storage.
+  - `complete` with the type.
+  - Room uploads (`roomId`, `addToLibrary:false`, then `queue.add {uploadId}`).
+  - Tests and an integration test.
+- [ ] Uploading on each platform:
+  - File pickers: `fileImporter` / the document picker on Apple, the Storage Access Framework on Android, the native file dialog on desktop.
+  - The type dialog for videos (one, or one type for several).
+  - Progress in the UI, and the upload keeps going while the app is in the background where the platform allows it (iOS background `URLSession` upload of chunks, an Android foreground worker).
+- [ ] Drag and drop, Compose, with the shared rules (`dragdrop.ts`), on desktop and on Android tablets where supported:
+  - Files and links dropped onto playlists, the library views and the queue.
+  - Rows dragged to playlists, the queue and other apps (as links).
+  - Multi-select drags, and dragging out of Recents and the queue without queue rights.
+- [ ] Drag and drop, SwiftUI, on macOS and iPad (`onDrag` / `onDrop`, `Transferable` where available): the same as the Compose step, on the shared rules.
+- [ ] Gate A7.
+
+## A8 — Account and settings
+
+- [ ] Compose settings, with the shared settings view models (`account.ts`, `prefsclient.ts`, `accountdelete.ts`, `invites.ts`):
+  - Preferences: the double-tap/double-click action, Appearance (Match System / Light / Dark, applied in the app), and debug mode with Send diagnostics.
+  - Account: display name, the profile picture (upload a square crop, remove), change password, linked logins, delete account.
+  - Sessions: the list (this device marked), Revoke, Log out everywhere else.
+  - Invites: create (Valid for, note), the link shown once with Copy / Share, the list, Revoke.
+  - Tests.
+  - Compose screens (Account menu when wide, Account tab when narrow), including a square crop for the profile picture with a circle preview, and profile pictures everywhere they show (below).
+- [ ] SwiftUI settings screens (a Settings scene on macOS as well), including the square crop with a circle preview, and profile pictures everywhere they show (below).
+  - **Profile pictures everywhere** (both settings steps): the account button, the people lists and the Account tab, as a circle with the letter-avatar fallback (`avatar.ts avatarPlaceholder`), following light and dark mode.
+- [ ] Servers and accounts: add, switch and remove servers, see who is signed in on each, and switch without restarting the app. Administration and Encodes in the account menu open the web UI in the system browser (open question 2).
+- [ ] Gate A8.
+
+## A9 — Platform integration
+
+- [ ] System media controls (`mediasession.ts` rules: title, artist, album or the room's name, and artwork; play/pause is the listener's own mute; next only with `canSkip`; no previous or seek in rooms; only the player that has the sound fills them):
+  - Apple: `MPNowPlayingInfoCenter` and `MPRemoteCommandCenter`, plus the AirPlay route picker.
+  - Android: the Media3 `MediaSession` notification and lock screen.
+- [ ] Desktop media controls: MPRIS on Linux and SMTC on Windows (see open question 6; ask before adding a dependency), and a tray/dock menu with play/pause and next.
+- [ ] Lifecycle:
+  - Background playback on iOS and Android (audio continues, the socket stays connected or reconnects, and sync is redone when the app returns).
+  - Network changes (Wi-Fi ↔ mobile data), sleep and wake on desktop, and audio route changes (Bluetooth connect and disconnect, with the latency compensation updated).
+  - Tests where the platform allows; manual instructions otherwise.
+- [ ] Links into the app: `togethertunes://` links for rooms and items (and the `/rooms/{ref}` paths of a known server), "Open link" in the Rooms tab to paste a room or item URL, and Share / Copy link everywhere the web has Copy link.
+- [ ] Accessibility: VoiceOver and TalkBack labels for every icon button, Dynamic Type and font scaling, keyboard navigation on desktop, macOS and iPad (the web's keyboard shortcuts where they make sense), and reduced motion.
+- [ ] *(manual)* Platform integration check on real devices: the lock screen and notification controls, background playback for an hour, switching to Bluetooth mid-song, AirPlay, network changes, and a desktop sleep/wake cycle.
+- [ ] Gate A9.
+
+## A10 — Offline use and media cache
+
+Siggi, 2026-11-29: the app keeps working without a connection to the server. Playlists can be made **available offline**, and **alone mode** (always local, A2) plays from what is on the device. Tracks are **cached** as they play, and upcoming queue entries are **pre-cached**. There are two stores:
+
+- **Pinned:** items made available offline. The OS never deletes them, and the app deletes them only when the user unpins them or signs out.
+- **Cache:** everything else. The OS may delete it when the device runs low on space, wherever the OS can do that.
+
+The design:
+
+- **Two stores per server and account.** A file is in exactly one of them, never duplicated:
+  - **iOS / iPadOS:** pinned in `Application Support/Media/` (excluded from backup); cache in `Library/Caches/Media/`, which iOS clears when space runs low.
+  - **macOS:** the same folders. macOS doesn't reliably clear `Caches` by itself, so the app enforces the cache limit and a free-space floor.
+  - **Android:** pinned in `noBackupFilesDir/media/`; cache in `cacheDir/media/`, which the system clears when storage runs low. The app also keeps the cache under `StorageManager.getCacheQuotaBytes`.
+  - **Windows / Linux:** pinned in the app's data folder (`%APPDATA%` / `$XDG_DATA_HOME`); cache in the OS cache folder (`%LOCALAPPDATA%\…\Cache` / `$XDG_CACHE_HOME`). Nothing clears these by itself, so the app enforces the cache limit and a free-space floor.
+- **Moving files between the stores:**
+  - Pinning an item that is already cached moves the file into the pinned store (a rename on the same volume, falling back to a copy). Nothing is downloaded again.
+  - Unpinning moves the file back into the cache, so it becomes purgeable instead of being deleted.
+- **The file system is the truth.** The database is only an index.
+  - Before using a file, check that it exists and has the right size. A cache file the OS deleted just counts as not cached: stream it, and cache it again.
+  - Files are named by item, `mediaVersion` and file name.
+  - Downloads go to a partial file in the cache store and are renamed into place only when complete, so a half-written file is never used.
+- **Which files:**
+  - Offline playlists store `audio.m4a`, plus `mezz.mp4` when the playlist's video option is on (open question 5).
+  - The cache and pre-cache store whatever the player will play: the video in video mode, the audio in Audio Only and for audio items, `audio-only.m4a` in audio-only rooms, the original with its gain for audio uploads.
+  - Covers go in the cache, or are pinned along with their items.
+- **Playing:** a complete local copy of any version plays from the device, in rooms too, since all versions share one timeline. Otherwise the player streams (signed URL or bearer) while a background download fills the cache. The two downloads are never doubled up on the same file.
+- **Pre-caching:** the next entries of the queue (room or alone), as many as the setting says.
+  - **Two settings** (Siggi, 2026-11-29): how many on unmetered networks (default 3) and how many on metered ones (default 1); 0 turns it off.
+  - The current entry is cached as it plays.
+  - The cache settings are the maximum size and the free-space floor; when the cache is over its limit, the least recently played files are deleted first.
+- **Losing the connection in a room** (Siggi, 2026-11-29): the app stays in the room and goes back to it by itself when the connection returns, without asking. Only an explicit exit by the user leaves the room.
+  - While the connection is lost, the app plays a **read-only fork** of the room: the current entry continues on the last known timeline, then the queue entries follow in the order last received (Requests, then From Playlist, with the room's gap between items), from local copies.
+  - Entries without a local copy are skipped. The fork doesn't autoplay: a local pick wouldn't match what the server will choose.
+  - Nothing can be changed in the fork: no queue edits, votes, skips or likes into the room. The room screens show the last known state, marked as reconnecting.
+  - The fork ends in one of three ways:
+    - **The connection comes back:** the app rejoins the room silently and follows the server's timeline again, jumping to whatever the room plays now. The usual sync seek is enough; nothing is asked.
+    - **The user chooses "Switch to alone mode"**, the explicit exit: the app leaves the room and plays local alone mode, starting with the fork's current song and the rest of its queue. Back online, it tells the server it left the room.
+    - **The fork's queue runs out:** playback stops with "Waiting for the connection…" and the "Switch to alone mode" button. It goes on waiting for the room.
+  - Pre-caching the next entries (above) is what keeps a fork playing.
+  - **Alone mode never needs the server** (Siggi, 2026-11-29): it's local (A2), so losing the connection there changes nothing but what can play. Songs without a local copy are skipped, and autoplay picks only local songs.
+- **Signed in only** (Siggi, 2026-11-29: the app can't be used signed out):
+  - Offline use needs an account that has signed in on this device. The token isn't checked while offline, but the app warns when its 30-day idle expiry gets close ("Connect to the server to stay signed in").
+  - A `401` once back online ends offline use until the user signs in again. The same account on the same server keeps its pinned and cached files.
+  - **Signing out** (or removing the server) deletes that account's pinned files, cached files and offline data.
+
+Steps:
+
+- [ ] Check the server's offline pieces (requested on 2026-11-29 with exact shapes, see the notes log; the server builds them during A1–A9): what's live, and any differences from the request. Adjust the steps below to what the server built, and record it here:
+  - **Incremental sync** for the library and playlists: a version per playlist, or a "changed since" query (`apps.md` "What the server must keep providing").
+  - **Reporting plays made offline** later, with the time they happened (like `POST /api/items/{id}/view`, but batched and with a time), so that history and play counts stay right.
+  - Any answers to open question 5 that need the server.
+- [ ] Shared offline database (SQLDelight), one per server and account:
+  - The library and **every** playlist with its entries (not only the offline ones), items with `mediaVersion`, and settings, so the app can be browsed offline.
+  - The media index: item, version, file, store, size, last played, pinned by which playlist.
+  - The cache settings, and the queue of offline plays to report.
+  - Kept up to date whenever the app is online (incremental when the server supports it, else a refetch). Includes migrations and tests.
+- [ ] Shared media store, with `expect`/`actual` folder locations per platform as listed above:
+  - The two stores, moving between them, partial files and the atomic rename, and the size and existence checks.
+  - Cache eviction (LRU, size limit, free-space floor, Android's cache quota).
+  - **Sign-in-only rules:** there is no way into the app without an account (the first screen is add server + sign in). Signing out or removing a server deletes that account's stores and offline database. A `401` blocks offline use until the user signs in again (the same account keeps its data; a different account starts empty).
+  - Tests with a fake file system, including files deleted behind the app's back, and the sign-out deletion.
+- [ ] Shared download manager:
+  - Downloads from `/media/{id}/v/{N}/…` with the bearer header, resuming with Range; a few downloads at a time.
+  - A metered/unmetered network check per platform, with a "Download on mobile data" setting for offline playlists.
+  - Survives app restarts; background downloads where the platform allows it (iOS background `URLSession`, Android WorkManager, desktop while running).
+  - Never logs URLs with `sig`.
+  - Tests.
+- [ ] Available offline:
+  - The "Available offline" toggle per playlist (and Liked Songs), with the video option.
+  - Pins the playlist's items, downloads what's missing, follows changes to the playlist when online (new entries downloaded; removed entries unpinned unless another offline playlist holds them), and replaces outdated versions by the policy in open question 5.
+  - Tests.
+- [ ] Cache and pre-cache during playback: cache the playing entry, and pre-cache the next entries of the room or alone queue (the unmetered or metered count). The player uses a complete local copy whenever there is one; the debug overlay shows "local" or "stream" per entry. Tests with the fake player and the fake file system.
+- [ ] Offline detection and the room fork while the connection is lost, in `shared/`:
+  - **Detection:** the app is offline when the server can't be reached (the socket can't connect and requests fail), and online again on the first successful request.
+    - Shows a banner ("You're offline. Playing what's on this device.").
+    - In a room, losing the connection starts the room fork (below). In alone mode it only changes what can play.
+    - Short blips don't flicker the banner: it shows after a few seconds without a connection. The fork itself starts at once, since playback just continues.
+  - **The room fork** (the design above):
+    - A read-only local timeline continuing the last room state (current entry, then the queue in the last received order with the room's gap), playing local copies and skipping entries without one. No autoplay.
+    - The room's view models show the last state, marked as reconnecting, with every action disabled.
+    - The fork ends on reconnect (rejoin silently and sync to the server's timeline), on "Switch to alone mode" (the explicit exit: becomes local alone mode, and the room is left on the server once back online), or when it runs out ("Waiting for the connection…").
+    - Tests with the fake player, a fake clock and a fake socket: drop and restore the connection at points mid-song, between songs, and after the fork has run out; also the user switching to alone mode and later coming online.
+- [ ] Alone mode offline, in `shared/` (the local alone mode from A2, on the offline database):
+  - Browse the library and playlists from the offline database; items without a local copy are greyed out and can't be played or queued; queued ones without a copy are skipped.
+  - Autoplay picks only local items.
+  - **No edits offline** (Siggi, 2026-11-29; queued edits may come later): likes, playlist edits and adding media are disabled with "You're offline".
+  - Plays are queued for reporting.
+  - Tests.
+- [ ] Back online: report the queued plays (`POST /api/me/plays`, in pages of 500, retried safely by their ids), tell the server about a room left while offline, and resync the offline database. Nothing is asked. Tests and an integration test against the test server.
+- [ ] Offline UI, Compose:
+  - The "Available offline" toggle and video option, download progress per playlist and item, and offline / cached badges on rows.
+  - Settings → **Storage**: pinned and cached sizes, the cache limit, the two pre-cache counts (unmetered and metered), "Download on mobile data", and **Clear cache** (never touches pinned items).
+  - The offline banner and greyed-out rows.
+- [ ] Offline UI, SwiftUI: the same as the Compose step.
+- [ ] *(manual)* Offline check on real devices:
+  - Make a playlist available offline, switch to airplane mode, restart the app, and play and shuffle it.
+  - Come back online and check that the plays made offline show in Recents and on the web.
+  - In a room, cut the connection mid-song: the room's queue keeps playing from pre-cached songs; restore it and the app rejoins the room without asking. Repeat with "Switch to alone mode", and with the fork running out.
+  - Join a room whose next songs are pre-cached (check the data used).
+  - Fill the device's storage (or the simulator's) and see the cache cleared while pinned items stay.
+  - Sign out and check that the files are gone.
+- [ ] Gate A10.
+
+## A11 — Packaging and release
+
+- [ ] App identity: the icon (from the web logo), names, bundle/application IDs (open question 3), version numbers in one place (Gradle, passed to Xcode), and an About screen with the server and app versions.
+- [ ] Desktop packaging: `jpackage` installers (MSI or EXE for Windows; DEB and RPM, or AppImage, for Linux) with a trimmed runtime (`jlink`) and **libmpv bundled** for each OS, plus the `togethertunes://` scheme registered on each OS. Built by CI or on each OS.
+- [ ] *(manual)* Desktop check on real Windows and Linux machines: install, sign in (loopback login), play in sync next to a web client, video, the media controls and the credential store.
+- [ ] Mobile release builds (open question 4):
+  - **Apple:** signing, the iOS archive for TestFlight, and a notarized macOS build (DMG). Needs Siggi's Apple Developer account.
+  - **Android:** release signing, an AAB for the Play Store and/or an APK for sideloading, and R8 rules checked with kotlinx.serialization and JNA.
+- [ ] Gate A11. Once it is ticked, tell Siggi and the `TogetherTunes` session that the app is ready for iOS users, so the web client's iOS 15 baseline can be dropped (`apps.md` "When the app ships"). The server session does that work, not this repository.
+
+---
+
+## Notes / decisions log
+
+Each step's notes go under the step (indented): `Commit abc1234.`, the tests run, decisions and deviations. Decisions that affect later steps are also listed here, with the date.
+
+- 2026-11-28 (Siggi): the stack is a shared KMP module + SwiftUI (iOS, iPadOS, macOS) + Jetpack Compose (Android) + Compose Desktop with libmpv (Windows, Linux). No Chromium or web views.
+- 2026-11-29 (Siggi): the apps look native but are laid out like the web UI. Where they differ, follow the web UI as implemented over the drawings.
+- 2026-11-29: the server's app login (PKCE, device code), signed media URLs and `/api/server-info` are designed in `../plan/docs/auth.md#app-login` and `apps.md`. The `TogetherTunes` session reports when each one goes live.
+- 2026-11-29: **live on the server** (server main `bbcefd0`): `GET /api/server-info`, `/authorize` and `POST /api/oauth/token` (authorization code + PKCE). The token response is `{access_token, token_type, expires_in: 2592000, user}`, where `user` is the same as `GET /api/me`. Exact requests: the "Logging in" section of `../plan/docs/apps.md`. 
+- 2026-11-29: **live on the server** (server main `95f238f`): the device code flow, `POST /api/oauth/device` → `{device_code, user_code, verification_uri, verification_uri_complete, expires_in: 600, interval: 5}`, polled at `POST /api/oauth/token`. Exact requests: the end of the "Logging in" section of `../plan/docs/apps.md`.
+- 2026-11-29: **live on the server** (server main `ada75ca`): signed media URLs. `POST /api/items/{id}/media-urls` → `{expiresAt, mediaVersion, files: {name: relative URL with ?sig=}}`, which covers every file of that item version. Docs: the "Signed media URLs" section of `../plan/docs/apps.md`.
+- 2026-11-29: all three app pieces (PKCE login, device code, signed media URLs) also run on Siggi's test server **https://mbp.siggi.io** (`server-info`: `apiVersion: 1`, `scheme: "togethertunes"`, `tokenIdleSeconds: 2592000`). Use it for manual checks on real devices; automated tests use the local test server (A0). Details that matter for the app: a request with `sig` is decided by the signature alone (headers and cookies are ignored); using a signed URL **doesn't extend the session**, so the token only slides with API and socket use; guests get `401` from `media-urls`; wrong device codes are limited to 10 per user and per IP in a sliding 10 minutes.
+- 2026-11-29 (Siggi): **offline use** is in. Playlists can be made available offline; the app plays in alone mode without a connection, caches what plays and pre-caches upcoming queue entries. There are two stores: **pinned** (never deleted by the OS) and **cache** (the OS may delete it when space runs low, where the OS supports that). Design and steps in A10.
+- 2026-11-29 (Siggi): **the app can't be used signed out**. There are no guests or anonymous use in the app; offline use needs an account that signed in on the device; signing out deletes that account's downloads.
+- 2026-11-29 (Siggi): **losing the connection in a room** never leaves the room. The app plays a read-only fork of the room's queue from local copies (no local autoplay) and rejoins the room without asking when the connection returns. Only the user's explicit "Switch to alone mode" leaves it. Design and step in A10.
+- 2026-11-29 (Siggi): the Android app may be sideloaded onto VR headsets (Meta Quest in developer mode). On headsets and TVs the sign-in screen leads with the device code flow, so no credentials are typed on the device. Step in A1.
+- 2026-11-29 (Siggi): steps combined where a small step belonged with a neighbour (A0 setup and the Compose skeletons, the login launchers, the code login with headsets, requests-only with one player with sound, navigation with frame state, the player bar into the layouts, profile pictures into settings, offline detection into the room fork, the sign-in rules into the media store, the release builds). Room view, Now Playing and Manage Room were split into Compose and SwiftUI steps.
+- 2026-11-29 (Siggi): the app's UI names **no online services** (YouTube, Spotify, TIDAL, …): generic terms such as "Search online", "Online results", "Open in browser", "A link to a song or video." The rule covers the app's own strings that may reach the UI; text from the server isn't filtered, and code that never reaches the UI isn't affected. This is stricter than the web UI. Rule in CLAUDE.md.
+- 2026-11-29 (Siggi): plan made more efficient.
+  - *(manual)* steps no longer block gates; Siggi checks them in batches.
+  - The offline server pieces were requested now instead of at A10.
+  - A sync spike in A0 proves the native players early.
+  - The A2 ports replay traces recorded from the web modules.
+  - The shared view model steps were folded into their Compose steps.
+  - iOS stays at 15 (Siggi keeps the iPhone X on iOS 15).
+- 2026-11-29: requested from the `TogetherTunes` session (exact shapes sent):
+  - Incremental sync: `libraryVersion` in `GET /api/me`; `version` per playlist in `GET /api/playlists`; an ETag on `GET /api/playlists/{id}` (`304`); `GET /api/library/changes?since=` → `{libraryVersion, full, upserted, removed}`.
+  - Offline plays: `POST /api/me/plays {plays: [{id, itemId, playedAt, playedMs, source: "offline"}]}` → `{accepted, ignored}`, idempotent by `id`, at most 500 per request, shown in `/api/me/history`.
+  - The server may change names; A10's first step records what was built.
+- 2026-11-29: the server planned both offline pieces as its own steps (server plan `aece3c5`) and is building them, keeping the requested shapes with these additions:
+  - **Sync:**
+    - Removals are kept about 90 days. A `since` that is older, unknown or in the future gets `full: true`.
+    - `upserted` is paged (cursor; default 200, max 1000). Every page carries the `libraryVersion` the first page was computed at, so the app stores it only after the last page.
+    - Each playlist object also carries `version`.
+  - **Plays:**
+    - `playedAt` may be up to about 5 minutes in the future (clock skew). Plays older than 90 days are ignored.
+    - Plays show in history with `offline: true`.
+    - They count as views, but only move `last_viewed_at` forward.
+    - The alone room's weighting may stay as it is (it counts songs, not time).
+  - The server session messages TTApp with the final names once each step is done.
+- 2026-11-29 (Siggi):
+  - **Pre-caching** has two settings (unmetered, default 3; metered, default 1).
+  - **No edits offline** (maybe later).
+  - **Alone mode doesn't use the server**: it is local on each device, with local autoplay, and plays are reported for history. Joining and leaving rooms is checked with the server session (A2).
+  - The web UI keeps its service names (only the app is stricter).
+  - A **UI strings check** is added in A0.
+  - Add from link, Item page, Drag and drop and Offline UI are split into Compose and SwiftUI steps.
+  - The plan was committed before the first run.
