@@ -24,7 +24,7 @@ Each milestone ends with a **gate** step (see CLAUDE.md "Gates").
 These aren't steps. Steps assume the default given here until Siggi answers. Record the answers here and in the notes log.
 
 1. **Platform minimums:** iOS/iPadOS 15 (**confirmed by Siggi, 2026-11-29**: the iPhone X stays on iOS 15), macOS 13, Android 8.0 (API 26), Windows 10, current Linux x64.
-2. **Admin pages and the item page's advanced tools** (trim, Find a music video, look up details online, custom cover) **stay in the web UI**; the app opens them in the system browser. **Encodes are in the app** (Siggi, 2026-11-29; A8). The app's item page covers details, editing, processing status, retry, pin and delete.
+2. **Everything is in the app** (Siggi, 2026-11-29): the item page's advanced tools (trim and audio trim, Find a music video, look up details online, replace artwork; A5), Encodes (A8) and the admin pages (Administration; A8). Nothing opens the web UI in the browser except "Open in browser" for an online result.
 3. **IDs:** `io.siggi.togethertunes` (Apple and Android), app name "TogetherTunes" (**confirmed by Siggi, 2026-11-29**).
 4. **Distribution** (Siggi, 2026-11-29): Siggi has an **Apple Developer account** (TestFlight, App Store, notarized macOS builds). There is **no Google Play developer account**: Android is distributed as a signed **APK** at first.
 5. **Offline rules** (**confirmed by Siggi, 2026-11-29**): stored copies keep playing after the server purges an item or the user loses access; downloading needs no extra permission; video in offline playlists is per playlist, off by default; outdated copies are replaced on Wi-Fi.
@@ -411,8 +411,18 @@ Every step here ports a DOM-free web module (`../web/src/*.ts`) so the app behav
 - [ ] SwiftUI playlist sidebar and playlist screen: the header, Add All, reordering (`onMove`, drag on macOS and iPad), the autoplay dots and gestures, and the rename/delete menus.
 - [ ] Add from link, Compose, with its shared view model: the dialog with the generic hint "A link to a song or video." (never naming services; CLAUDE.md), the NDJSON progress, the classify dialog (media type, show, "leave uncategorized") for `needs_classification` and for new videos, adding to a playlist at a position, and the "already on the server" case.
 - [ ] Add from link, SwiftUI: the same dialogs, on the shared view model.
-- [ ] Item page, Compose, with its shared view model: cover, details with Edit details (open by default), media type and show, the Processing status (polling `GET /api/items/{id}/job`) with Retry, pin, purge and delete as allowed by `you.*`, and the playlists it's in. Trim, Find a music video, the details lookup and the custom cover link to the web UI for now (open question 2).
+- [ ] Item page, Compose, with its shared view model: cover, details with Edit details (open by default), media type and show, the Processing status (polling `GET /api/items/{id}/job`) with Retry, pin, purge and delete as allowed by `you.*`, and the playlists it's in.
 - [ ] Item page, SwiftUI: the same page, on the shared view model.
+- [ ] Item tools, Compose, with their shared view models (ported from `trim.ts`, `lookup.ts`, `videosearch.ts` and the item page's parts of `item.ts`, with their tests; Siggi, 2026-11-29: in the app, not the browser). Each tool is shown as `you.*` and `trim` allow, with the server's errors as they come:
+  - **Trim** ([library-and-ingest.md#trim](../plan/docs/library-and-ingest.md#trim)): the video trim (start and end on the original's timeline, the first GOP estimate from `firstGopFrames`) and the **audio trim** (#audio-trim). It has a preview that plays the original around the cut points through the platform player, and the Processing status after saving.
+  - **Undo** of a media change while `undo` is there, and the still-image warning (`stillImage.videoDeletedAt`).
+  - **Find a music video:** `POST /api/items/{id}/video-search` with its candidates (thumbnail, title, channel, length and type), linking the picked video as a music video or lyric video. The linked media list has add, remove and external links. Rate-limit and feature errors come from the server.
+    - The candidate thumbnails are video stills, never a service logo. App strings stay generic ("Online results"; CLAUDE.md).
+  - **Look up details online:** the own album or an album picked from the list, a review of the found details field by field, the found cover's review (`…/lookup/{token}/cover`), applying the details, and the cover (`PUT …/cover {lookupToken}`).
+  - **Replace artwork:** pick an image (a file picker on desktop, the photo picker or files on Android), with the server's checks (JPEG, PNG or WebP, at most 20 MB).
+  - **Delete record** for admins (`DELETE /api/admin/items/{id}`), with the web's typed confirmation.
+  - Tests for the view models (fake API) and Compose UI tests for each tool.
+- [ ] Item tools, SwiftUI: the same tools on the shared view models, with the trim preview through `AVPlayer`, `PhotosPicker` (with a `UIImagePickerController` fallback on iOS 15) and `fileImporter` for artwork, and native sheets for the review steps.
 - [ ] Gate A5.
 
 ## A6 — Rooms
@@ -494,7 +504,25 @@ Every step here ports a DOM-free web module (`../web/src/*.ts`) so the app behav
   - Refreshes while jobs are running.
   - Tests.
 - [ ] Encodes, SwiftUI: the same screen, on the shared view model.
-- [ ] Servers and accounts: add, switch and remove servers, see who is signed in on each, and switch without restarting the app. Administration in the account menu opens the web UI in the system browser (open question 2).
+- [ ] Servers and accounts: add, switch and remove servers, see who is signed in on each, and switch without restarting the app.
+- [ ] Administration, people, Compose, with shared view models (ported from `admin.ts`, `accountdelete.ts`, `audit.ts`, `providers.ts` and `libimportui.ts`'s logic, with tests; Siggi, 2026-11-29). **Administration** is in the account menu (wide) or the Account tab (narrow), shown only to users with an admin permission. Each section is shown by permission, and the API's `403` otherwise.
+  - **Users** (*admin.users*): the table with profile pictures, and a user's panel with roles, disable, change or remove the picture, purge, delete and delete-and-purge (typed confirmations as on the web).
+    - **Import a music library:** the `Library.xml` upload in chunks, its progress, cancel and the result.
+    - IP sessions only with *ip.view* (`/api/admin/ip/sessions/{userId}`). Never show IPs otherwise.
+  - **Guests:** the list and search.
+  - **Roles** (*admin.roles*): the list, create, edit permissions, default role, delete.
+  - **Login providers** (*admin.providers*): OIDC and OAuth 2.0 providers, add, edit and delete.
+  - **Audit log:** filter by action and actor, and load more.
+  - Tests (fake API) and Compose UI tests.
+- [ ] Administration, server, Compose, with shared view models (ported from `admin.ts`'s settings, `storage.ts`, `fonts.ts`, `customcards.ts`, `youtubeservice.ts`, `roomsettings.ts`'s coupled settings, and `jobs.ts`):
+  - **Settings** (*admin.settings*): every server setting from `GET /api/admin/settings` by group and type (secrets set and removed, never shown), reset to default, the coupled-change notices, and the login and register messages.
+  - **Storage, encoding:** storage status, the encoding preview (`/api/admin/encoding`).
+  - **The online video service box** (`/api/admin/youtube-service`: status, update, update log, test), with **generic app wording** (e.g. "Online video service"; CLAUDE.md). The server's texts are shown as they come.
+  - **Fonts:** the card font, script font downloads, uploads, and uncovered characters.
+  - **Custom cards:** the per-screen cards (`/api/admin/cards`).
+  - **Jobs** (*admin.jobs*): every encode job with its log, Retry and Cancel, reusing the Encodes screen's parts.
+  - Tests (fake API) and Compose UI tests.
+- [ ] Administration, SwiftUI: both Administration parts on the shared view models: a `NavigationSplitView` (stack on iPhone and iOS 15), `Table` on macOS and iPad where it fits, `Form` for settings, and `fileImporter` for uploads.
 - [ ] Gate A8.
 
 ## A9 — Platform integration
@@ -727,7 +755,8 @@ Each step's notes go under the step (indented): `Commit abc1234.`, the tests run
   - Room plays are recorded by the server, so the app reports only its own alone plays (`source: "app"`) and offline plays (`source: "offline"`). History rows carry `source`.
   - A stable per-install `windowId` makes the app part of "one window with sound per person".
 - 2026-11-29 (Siggi):
-  - **Encodes are in the app** (A8); the admin pages and the item page's advanced tools stay in the web UI.
+  - **Encodes are in the app** (A8).
+  - **The admin pages and the item page's advanced tools are in the app too** (Siggi, later that day; it replaces "they stay in the web UI"): item tools in A5, Administration in A8.
   - **IDs** `io.siggi.togethertunes` confirmed.
   - **Distribution:** Apple Developer account (TestFlight, notarized macOS); Android as a signed APK (no Play account).
   - The **offline rules'** defaults are confirmed.
