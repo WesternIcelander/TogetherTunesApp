@@ -89,7 +89,7 @@ class RoomClient(
     private val mutableKicked = MutableStateFlow<RoomKick?>(null)
     private val mutableRequests = MutableSharedFlow<NewRequest>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
-    /** The room state (full `state` with the deltas applied); null until the first after a join, and after a kick. */
+    /** The room state (full `state` with the deltas applied); null until the first after a join, and after a kick. See also [store]. */
     val state: StateFlow<RoomState?> = mutableState.asStateFlow()
 
     /** Connected and joined. */
@@ -110,6 +110,13 @@ class RoomClient(
     /** `request.new` (owner and moderators). */
     val requests: SharedFlow<NewRequest> = mutableRequests.asSharedFlow()
 
+    /**
+     * The room state for the view models: the timeline and position, the current entry, the queue's
+     * sections, suggestions, history, skip votes, presence, outputs and `you.*`, each as a `StateFlow`;
+     * positions on the server clock as [clock] estimates it.
+     */
+    val store: RoomStore = RoomStore(serverNow = { clock.serverNow() })
+
     private val scheduler = CoroutineScheduler(scope)
 
     private val connection: RoomConnection = RoomConnection(
@@ -118,6 +125,7 @@ class RoomClient(
         events = object : RoomEvents {
             override fun state(state: RoomState) {
                 mutableState.value = state
+                store.update(state)
             }
 
             override fun connection(connected: Boolean) {
@@ -128,6 +136,7 @@ class RoomClient(
             override fun kicked(reason: String, final: Boolean) {
                 mutableConnected.value = false
                 mutableState.value = null
+                store.update(null)
                 clock.stop()
                 mutableKicked.value = RoomKick(reason)
                 if (reason == RoomConnection.SESSION_ENDED) {

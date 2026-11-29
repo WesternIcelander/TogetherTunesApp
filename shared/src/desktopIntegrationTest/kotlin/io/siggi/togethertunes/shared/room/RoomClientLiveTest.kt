@@ -76,6 +76,16 @@ class RoomClientLiveTest {
             }
             assertTrue(withEntry.version > state.version)
 
+            // The store follows the same state: its view, the queue's sections and a position on the synced clock.
+            val view = withTimeout(15_000) { client.store.view.filterNotNull().first { it.version >= withEntry.version } }
+            assertEquals(roomId, client.store.room.value?.id)
+            assertTrue(client.store.you.value?.identified == true)
+            assertEquals(view.queue.all.size, view.queue.requests.size + view.queue.fromPlaylist.size)
+            assertTrue(view.current?.entryId == entryId || view.queue.all.any { it.entryId == entryId } || view.suggestions.any { it.entryId == entryId })
+            val position = assertNotNull(client.store.position())
+            assertEquals(view.timeline.state, position.state)
+            assertTrue(position.shownMs >= 0.0)
+
             // The server's errors come back as ApiExceptions.
             val e = assertFailsWith<ApiException> {
                 client.request(buildJsonObject { put("type", "queue.remove"); put("entryId", "nope") })

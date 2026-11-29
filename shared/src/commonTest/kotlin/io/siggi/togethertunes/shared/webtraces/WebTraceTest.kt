@@ -37,22 +37,7 @@ class WebTraceTest {
         }
     }
 
-    // --- end to end on real traces, with a one-line reference for what isn't ported yet (the ports have their own trace tests) ---------
-
-    @Test
-    fun replaysPositionAtFromTheRoomclientTrace() {
-        val compared = WebTrace.load("roomclient").replay(scenarios = { it.name == "positionAt" }) {
-            StepRunner { step ->
-                val t = step.input.obj("timeline")!!
-                val now = step.input.requireNum("serverNowMs")
-                val anchorPos = t.requireNum("anchorPositionMs")
-                JsonPrimitive(
-                    if (t.str("state") == "playing") maxOf(0.0, anchorPos + (now - t.requireNum("anchorServerMs"))) else anchorPos,
-                )
-            }
-        }
-        assertEquals(20, compared)
-    }
+    // --- end to end on a real trace (the ports have their own trace tests) ---------------------------
 
     @Test
     fun reportsTheFirstDifferenceWithScenarioStepAndPath() {
