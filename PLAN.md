@@ -24,16 +24,10 @@ Each milestone ends with a **gate** step (see CLAUDE.md "Gates").
 These aren't steps. Steps assume the default given here until Siggi answers. Record the answers here and in the notes log.
 
 1. **Platform minimums:** iOS/iPadOS 15 (**confirmed by Siggi, 2026-11-29**: the iPhone X stays on iOS 15), macOS 13, Android 8.0 (API 26), Windows 10, current Linux x64.
-2. **Admin pages, Encodes and the item page's advanced tools** (trim, Find a music video, look up details online, custom cover): default is that they **stay in the web UI**. The app's account menu opens them in the system browser. The app's item page covers details, editing, processing status, retry, pin and delete.
-3. **Bundle and application IDs:** default `io.siggi.togethertunes` (Apple), `io.siggi.togethertunes` (Android), app name "TogetherTunes".
-4. **Distribution:** TestFlight / App Store and the Play Store, or sideloaded and ad-hoc builds only? Is there an Apple Developer account for signing and notarization?
-5. **Offline playlists** (`apps.md` open questions; offline use itself is decided, see A10):
-   - May a device keep playing a copy of an item that the server has purged, or that the user has lost access to?
-   - Does offline downloading need its own permission?
-   - Video in offline playlists: per playlist, per item, or never?
-   - What happens to outdated copies?
-
-   Default until answered: keep and play copies; no extra permission; video per playlist (off by default); replace outdated copies on Wi-Fi.
+2. **Admin pages and the item page's advanced tools** (trim, Find a music video, look up details online, custom cover) **stay in the web UI**; the app opens them in the system browser. **Encodes are in the app** (Siggi, 2026-11-29; A8). The app's item page covers details, editing, processing status, retry, pin and delete.
+3. **IDs:** `io.siggi.togethertunes` (Apple and Android), app name "TogetherTunes" (**confirmed by Siggi, 2026-11-29**).
+4. **Distribution** (Siggi, 2026-11-29): Siggi has an **Apple Developer account** (TestFlight, App Store, notarized macOS builds). There is **no Google Play developer account**: Android is distributed as a signed **APK** at first.
+5. **Offline rules** (**confirmed by Siggi, 2026-11-29**): stored copies keep playing after the server purges an item or the user loses access; downloading needs no extra permission; video in offline playlists is per playlist, off by default; outdated copies are replaced on Wi-Fi.
 6. **Desktop system media controls:** these need a D-Bus library on Linux (MPRIS) and WinRT access on Windows (SMTC). Each one is a new dependency to approve, or is done by hand through JNA.
 
 ---
@@ -160,7 +154,7 @@ Every step here ports a DOM-free web module (`../web/src/*.ts`) so the app behav
   - **Local autoplay:** the user picks playlists for alone autoplay on the device (the sidebar's dots while alone). It follows the server's autoplay rules: always shuffled, the upcoming count, and recently played songs weighted 0 and ramping up to full over X % of the available songs. Port them from the server's autoplay code (`../src/main/java/…/rooms/`), with traces or tests from it.
   - Double-tap plays now or queues by `doubleClickAlone`; Add to Queue; Add All In Order / Shuffled; previous, next, seek, pause.
   - Media come from local copies, otherwise streamed (signed URLs or bearer). The player follows the local timeline; the room sync engine isn't involved.
-  - Alone plays are reported to the server for history and play counts: `POST /api/me/plays` with `source: "app"` (`"offline"` for plays made offline), or `POST /api/items/{id}/view` until the plays endpoint is live. **Room plays are never reported**: the server records them itself for everyone present.
+  - Alone plays are reported to the server for history and play counts: `POST /api/me/plays` with `source: "app"` (`"offline"` for plays made offline). Each play has its own UUIDv7 `id`, so a batch can be resent safely. Plays are sent in batches of at most 500, and a `200` clears what was sent. **Room plays are never reported**: the server records them itself for everyone present.
   - **Joining a room** sets the local alone state aside (saved) and joins with the socket's `join {room, mode, windowId}` only. **Never call `/api/me/play-session*`**: that would pause and save the user's server alone room and move their web tabs. The `windowId` is stable per install, so "one window with sound per person" includes the app (server answer, 2026-11-29; `../plan/docs/apps.md` "Rooms in the app").
   - **Leaving** is a socket `leave` or closing the socket; there's no other server state to clean up.
   - **Leaving a room** asks, as on the web, but locally: **fork** (the room's current song, position and queue become the local alone state) or **restore** (the saved local alone state).
@@ -266,7 +260,7 @@ Every step here ports a DOM-free web module (`../web/src/*.ts`) so the app behav
   - Suggestions: above the queue with Accept / Reject for editors, below it for everyone else.
   - Pin to top, vote to skip, Next episode, and not-ready entries (status line, **Failed** + Retry).
   - "Autoplay stopped…" with Resume autoplay, and queue moves by control mode.
-  - Recents: room history, or while alone the device's local play history (room plays included, with "in <room>").
+  - Recents: room history in a room. While alone (Siggi, 2026-11-29): the server's history (`GET /api/me/history`: rooms, web, this and other devices, with "in <room>" for room plays) when online, and the device's own play history when offline.
   - The people list with avatars or letter avatars, and the moderation menu (`panels.ts personActions`: moderator, Timeout with `parseDurationInput`, Ban, Ban from server).
   - Read-only state for banned and timed-out users.
   - Tests.
@@ -330,7 +324,13 @@ Every step here ports a DOM-free web module (`../web/src/*.ts`) so the app behav
   - Compose screens (Account menu when wide, Account tab when narrow), including a square crop for the profile picture with a circle preview, and profile pictures everywhere they show (below).
 - [ ] SwiftUI settings screens (a Settings scene on macOS as well), including the square crop with a circle preview, and profile pictures everywhere they show (below).
   - **Profile pictures everywhere** (both settings steps): the account button, the people lists and the Account tab, as a circle with the letter-avatar fallback (`avatar.ts avatarPlaceholder`), following light and dark mode.
-- [ ] Servers and accounts: add, switch and remove servers, see who is signed in on each, and switch without restarting the app. Administration and Encodes in the account menu open the web UI in the system browser (open question 2).
+- [ ] Encodes, Compose, with its shared view model (`jobs.ts`, `jobtext.ts`; Siggi, 2026-11-29): **Encodes** in the account menu (wide) or the Account tab (narrow).
+  - Lists the encode jobs of the user's library items (`GET /api/jobs?state&cursor&limit`), newest first, with the web's state filter and texts.
+  - Each job shows its progress, links to its item, and offers Retry where the item allows it.
+  - Refreshes while jobs are running.
+  - Tests.
+- [ ] Encodes, SwiftUI: the same screen, on the shared view model.
+- [ ] Servers and accounts: add, switch and remove servers, see who is signed in on each, and switch without restarting the app. Administration in the account menu opens the web UI in the system browser (open question 2).
 - [ ] Gate A8.
 
 ## A9 — Platform integration
@@ -338,7 +338,7 @@ Every step here ports a DOM-free web module (`../web/src/*.ts`) so the app behav
 - [ ] System media controls (`mediasession.ts` rules: title, artist, album or the room's name, and artwork; play/pause is the listener's own mute; next only with `canSkip`; no previous or seek in rooms; only the player that has the sound fills them):
   - Apple: `MPNowPlayingInfoCenter` and `MPRemoteCommandCenter`, plus the AirPlay route picker.
   - Android: the Media3 `MediaSession` notification and lock screen.
-- [ ] Desktop media controls: MPRIS on Linux and SMTC on Windows (see open question 6; ask before adding a dependency), and a tray/dock menu with play/pause and next.
+- [ ] Desktop media controls: MPRIS on Linux and SMTC on Windows (see open question 6), and a tray/dock menu with play/pause and next.
 - [ ] Lifecycle:
   - Background playback on iOS and Android (audio continues, the socket stays connected or reconnects, and sync is redone when the app returns).
   - Network changes (Wi-Fi ↔ mobile data), sleep and wake on desktop, and audio route changes (Bluetooth connect and disconnect, with the latency compensation updated).
@@ -463,8 +463,11 @@ Steps:
 - [ ] Desktop packaging: `jpackage` installers (MSI or EXE for Windows; DEB and RPM, or AppImage, for Linux) with a trimmed runtime (`jlink`) and **libmpv bundled** for each OS, plus the `togethertunes://` scheme registered on each OS. Built by CI or on each OS.
 - [ ] *(manual)* Desktop check on real Windows and Linux machines: install, sign in (loopback login), play in sync next to a web client, video, the media controls and the credential store.
 - [ ] Mobile release builds (open question 4):
-  - **Apple:** signing, the iOS archive for TestFlight, and a notarized macOS build (DMG). Needs Siggi's Apple Developer account.
-  - **Android:** release signing, an AAB for the Play Store and/or an APK for sideloading, and R8 rules checked with kotlinx.serialization and JNA.
+  - **Apple** (Siggi's Apple Developer account): signing with the team, the iOS/iPadOS archive uploaded to TestFlight, and a notarized macOS build (DMG). App Store submission only when Siggi decides.
+  - **Android** (no Play developer account: a signed **APK**):
+    - A release signing key, kept outside the repository (Siggi keeps it; losing it means users can't update in place).
+    - A universal or per-ABI APK, R8 rules checked with kotlinx.serialization and JNA.
+    - `versionCode` rising with every release, and install notes for phones and for headsets in developer mode.
 - [ ] Gate A11. Once it is ticked, tell Siggi and the `TogetherTunes` session that the app is ready for iOS users, so the web client's iOS 15 baseline can be dropped (`apps.md` "When the app ships"). The server session does that work, not this repository.
 
 ---
@@ -526,3 +529,15 @@ Each step's notes go under the step (indented): `Commit abc1234.`, the tests run
   - The app joins rooms with the socket's `join` only and never calls `/api/me/play-session*`. Leaving is a socket `leave` or close.
   - Room plays are recorded by the server, so the app reports only its own alone plays (`source: "app"`) and offline plays (`source: "offline"`). History rows carry `source`.
   - A stable per-install `windowId` makes the app part of "one window with sound per person".
+- 2026-11-29 (Siggi):
+  - **Encodes are in the app** (A8); the admin pages and the item page's advanced tools stay in the web UI.
+  - **IDs** `io.siggi.togethertunes` confirmed.
+  - **Distribution:** Apple Developer account (TestFlight, notarized macOS); Android as a signed APK (no Play account).
+  - The **offline rules'** defaults are confirmed.
+  - **Recents while alone** shows the server's history online and the device's own history offline.
+  - **Alone autoplay playlists** stay per device.
+- 2026-11-29: **live on the server** (server main `418e51f`): `POST /api/me/plays`.
+  - Body `{plays: [{id (UUIDv7), itemId, playedAt, playedMs, source: "offline" | "app"}]}` → `{accepted, ignored}`.
+  - At most 500 per request (`413 too_many_plays`). A malformed play gets `400 invalid_plays` and nothing in the batch is recorded.
+  - Duplicates, unknown items and out-of-range times are ignored.
+  - `GET /api/me/history` items carry `source: room | alone | offline | app`.
