@@ -3,6 +3,7 @@ package io.siggi.togethertunes.shared.room
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.websocket.WebSockets
+import io.siggi.togethertunes.shared.alone.JoinedRoom
 import io.siggi.togethertunes.shared.api.ApiException
 import io.siggi.togethertunes.shared.api.BearerTokenSource
 import io.siggi.togethertunes.shared.api.model.Actor
@@ -69,7 +70,7 @@ class RoomClient(
     private val tokens: BearerTokenSource,
     engine: HttpClientEngine? = null,
     private val onSessionEnded: suspend (token: String?) -> Unit = {},
-) : AutoCloseable {
+) : JoinedRoom {
     private val dispatcher = Dispatchers.Default.limitedParallelism(1)
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
 
@@ -94,7 +95,7 @@ class RoomClient(
     private val mutableRequests = MutableSharedFlow<NewRequest>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
     /** The room state (full `state` with the deltas applied); null until the first after a join, and after a kick. See also [store]. */
-    val state: StateFlow<RoomState?> = mutableState.asStateFlow()
+    override val state: StateFlow<RoomState?> = mutableState.asStateFlow()
 
     /** Connected and joined. */
     val connected: StateFlow<Boolean> = mutableConnected.asStateFlow()
@@ -119,7 +120,7 @@ class RoomClient(
     val mode: StateFlow<RoomMode> = mutableMode.asStateFlow()
 
     /** Set when the connection stopped for good. */
-    val kicked: StateFlow<RoomKick?> = mutableKicked.asStateFlow()
+    override val kicked: StateFlow<RoomKick?> = mutableKicked.asStateFlow()
 
     /** `request.new` (owner and moderators). */
     val requests: SharedFlow<NewRequest> = mutableRequests.asSharedFlow()
@@ -191,7 +192,7 @@ class RoomClient(
     val clock: ClockSync = ClockSync(send = { t0 -> connection.sendTime(t0) }, scheduler = scheduler)
 
     /** Opens the socket and joins the room. */
-    fun connect() {
+    override fun connect() {
         scope.launch { connection.connect() }
     }
 
@@ -247,7 +248,7 @@ class RoomClient(
      * Throws the server's `error` as an [ApiException]. Cancelling the caller doesn't take back the request.
      */
     @Throws(ApiException::class, CancellationException::class)
-    suspend fun request(msg: JsonObject, progress: RequestProgress? = null): JsonObject = withContext(dispatcher) {
+    suspend fun request(msg: JsonObject, progress: RequestProgress?): JsonObject = withContext(dispatcher) {
         suspendCancellableCoroutine { cont ->
             connection.request(msg, progress?.let { p -> { stage, text -> p.progress(stage, text) } }) { result ->
                 if (cont.isActive) {
@@ -256,6 +257,12 @@ class RoomClient(
             }
         }
     }
+
+    @Throws(ApiException::class, CancellationException::class)
+    override suspend fun request(msg: JsonObject): JsonObject = request(msg, null)
+
+    /** Now on the server clock, as [clock] estimates it. */
+    override fun serverNow(): Double = clock.serverNow()
 
     /** Leaves the room and closes the socket for good. */
     override fun close() {
