@@ -22,7 +22,12 @@ All from the repository root:
 - **Shared module tests:** `./gradlew :shared:jvmTest` (fast), `./gradlew :shared:allTests` (every target, including the iOS simulator).
 - **Android:** `./gradlew :androidApp:assembleDebug`, install with `./gradlew :androidApp:installDebug` on a running emulator.
 - **Desktop:** `./gradlew :desktopApp:run`; installers with `./gradlew :desktopApp:packageDistributionForCurrentOS`.
-- **Apple:** `cd apple && xcodegen generate`, then `xcodebuild -project apple/TogetherTunes.xcodeproj -scheme TogetherTunes-iOS …` / `-scheme TogetherTunes-macOS …`. The Xcode build runs the Gradle task that builds the `shared` framework.
+- **Apple:** `cd apple && xcodegen generate` (XcodeGen: `brew install xcodegen`), then
+  `xcodebuild -project apple/TogetherTunes.xcodeproj -scheme TogetherTunes-iOS -destination 'platform=iOS Simulator,name=iPhone 17' build` /
+  `-scheme TogetherTunes-macOS -destination 'platform=macOS' build` (`test` runs the XCTest targets). A build phase
+  (`apple/scripts/build-shared.sh`) runs `./gradlew :shared:embedAndSignAppleFrameworkForXcode`, which builds the `shared`
+  framework for Xcode's current SDK, architectures and configuration; it finds JDK 21 with `/usr/libexec/java_home` when
+  `JAVA_HOME` isn't set.
 - **UI strings check:** `./gradlew checkUiStrings` (also part of `check`).
 - **Everything:** `./gradlew check` plus `xcodebuild test` for both Apple schemes.
 

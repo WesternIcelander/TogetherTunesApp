@@ -1,0 +1,125 @@
+# The Xcode project for the iOS / iPadOS and macOS apps. Generate it with `xcodegen generate` in this folder;
+# the generated TogetherTunes.xcodeproj is not committed.
+name: TogetherTunes
+
+options:
+  bundleIdPrefix: io.siggi.togethertunes
+  deploymentTarget:
+    iOS: "15.0"
+    macOS: "13.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+
+settings:
+  base:
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+    # The Gradle build phase reads and writes outside the sandboxed inputs/outputs.
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    # `shared` comes in as a static framework built by Gradle (:shared:embedAndSignAppleFrameworkForXcode)
+    # into shared/build/xcode-frameworks/<configuration>/<sdk>.
+    FRAMEWORK_SEARCH_PATHS:
+      - "$(inherited)"
+      - "$(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"
+    OTHER_LDFLAGS:
+      - "$(inherited)"
+      - "-framework"
+      - "Shared"
+
+targetTemplates:
+  App:
+    type: application
+    sources:
+      - path: App
+    preBuildScripts:
+      - name: Build shared (Gradle)
+        script: '"$SRCROOT/scripts/build-shared.sh"'
+        basedOnDependencyAnalysis: false
+    settings:
+      base:
+        PRODUCT_NAME: TogetherTunes
+        PRODUCT_BUNDLE_IDENTIFIER: io.siggi.togethertunes
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: TogetherTunes
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.music
+  Tests:
+    type: bundle.unit-test
+    sources:
+      - path: Tests
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+
+targets:
+  TogetherTunes-iOS:
+    templates: [App]
+    platform: iOS
+    settings:
+      base:
+        TARGETED_DEVICE_FAMILY: "1,2"
+        # shared has no iosX64 target: the simulator build is arm64 only (Apple silicon Macs).
+        "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+
+  TogetherTunes-macOS:
+    templates: [App]
+    platform: macOS
+    settings:
+      base:
+        # Ad-hoc signing for local builds; real signing and notarization come with the release builds.
+        CODE_SIGN_IDENTITY: "-"
+        ENABLE_HARDENED_RUNTIME: YES
+
+  TogetherTunesTests-iOS:
+    templates: [Tests]
+    platform: iOS
+    dependencies:
+      - target: TogetherTunes-iOS
+    settings:
+      base:
+        "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/TogetherTunes.app/TogetherTunes"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        PRODUCT_BUNDLE_IDENTIFIER: io.siggi.togethertunes.tests
+
+  TogetherTunesTests-macOS:
+    templates: [Tests]
+    platform: macOS
+    dependencies:
+      - target: TogetherTunes-macOS
+    settings:
+      base:
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/TogetherTunes.app/Contents/MacOS/TogetherTunes"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        PRODUCT_BUNDLE_IDENTIFIER: io.siggi.togethertunes.tests
+        CODE_SIGN_IDENTITY: "-"
+
+schemes:
+  TogetherTunes-iOS:
+    build:
+      targets:
+        TogetherTunes-iOS: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - TogetherTunesTests-iOS
+    archive:
+      config: Release
+  TogetherTunes-macOS:
+    build:
+      targets:
+        TogetherTunes-macOS: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - TogetherTunesTests-macOS
+    archive:
+      config: Release
