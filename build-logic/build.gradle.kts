@@ -14,6 +14,10 @@ gradlePlugin {
             id = "togethertunes.ui-strings"
             implementationClass = "io.siggi.togethertunes.buildlogic.uistrings.UiStringsPlugin"
         }
+        create("testServer") {
+            id = "togethertunes.test-server"
+            implementationClass = "io.siggi.togethertunes.buildlogic.testserver.TestServerPlugin"
+        }
     }
 }
 

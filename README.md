@@ -11,7 +11,8 @@ All logic lives in one Kotlin Multiplatform module, `shared/`.
 | `androidApp/` | The Android app (Compose, Media3 / ExoPlayer). |
 | `desktopApp/` | The Windows / Linux desktop app (Compose Desktop, libmpv). |
 | `apple/` | The iOS and macOS apps (SwiftUI, AVFoundation); the Xcode project is generated from `apple/project.yml`. |
-| `build-logic/` | Gradle build logic (the UI strings check). |
+| `build-logic/` | Gradle build logic (the UI strings check, the test server service). |
+| `tools/` | `testserver.sh`, a throwaway server for tests. |
 
 Requires **JDK 21**. Versions of every dependency are in `gradle/libs.versions.toml`.
 
@@ -33,6 +34,16 @@ All from the repository root:
   (`apple/scripts/build-shared.sh`) runs `./gradlew :shared:embedAndSignAppleFrameworkForXcode`, which builds the `shared`
   framework for Xcode's current SDK, architectures and configuration; it finds JDK 21 with `/usr/libexec/java_home` when
   `JAVA_HOME` isn't set.
+- **Test server:** `tools/testserver.sh` runs a throwaway TogetherTunes server for tests: it builds the server jar in
+  `../` when it is missing or older than the server's sources, builds the server's test fixture
+  (`../tools/testenv/fixture.mjs`: users `alice` / `bob`, a room, playlists, likes, media of every type), copies its
+  data dir and manifest into a temp dir and starts the server there on a free port. It prints the base URL and the
+  manifest path and runs until Ctrl-C; `tools/testserver.sh -- <command>` instead runs the command with
+  `TOGETHERTUNES_TEST_BASE_URL` / `TOGETHERTUNES_TEST_MANIFEST` and then stops. It never touches `../config.json`,
+  `../data/` or `../.testenv/` itself. `--help` lists the options. Needs JDK 21, Maven, ffmpeg and curl.
+- **Integration tests:** `./gradlew :shared:desktopIntegrationTest` (source set `shared/src/desktopIntegrationTest/`)
+  runs against one test server per build (build plugin `togethertunes.test-server`, which starts
+  `tools/testserver.sh`; tests read it through `TestServer`). Not part of `jvmTest` or `check`.
 - **UI strings check:** `./gradlew checkUiStrings` (also part of `check`).
 - **Everything:** `./gradlew check` plus `xcodebuild test` for both Apple schemes.
 
