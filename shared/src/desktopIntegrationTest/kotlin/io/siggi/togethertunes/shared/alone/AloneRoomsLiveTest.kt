@@ -49,15 +49,7 @@ class AloneRoomsLiveTest {
     private val manifest = TestServer.manifest
     private fun itemId(key: String) = manifest.getValue("items").jsonObject.getValue(key).jsonObject.getValue("id").jsonPrimitive.content
 
-    private suspend fun token(user: String): String = HttpClient(OkHttp).use { http ->
-        val (username, password) = TestServer.user(user)
-        val r = http.post("$base/api/auth/token") {
-            contentType(ContentType.Application.Json)
-            setBody(buildJsonObject { put("username", username); put("password", password) }.toString())
-        }
-        assertEquals(201, r.status.value, r.bodyAsText())
-        Json.parseToJsonElement(r.bodyAsText()).jsonObject.getValue("token").jsonPrimitive.content
-    }
+    private suspend fun token(user: String): String = TestServer.token(user)
 
     private suspend fun item(api: ApiClient, id: String): RoomItem {
         val d = api.get<ItemDetails>("/api/items/$id")

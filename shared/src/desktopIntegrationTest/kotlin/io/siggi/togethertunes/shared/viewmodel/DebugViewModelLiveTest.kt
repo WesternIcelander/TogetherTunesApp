@@ -105,15 +105,7 @@ class DebugViewModelLiveTest {
         }
     }
 
-    private suspend fun token(user: String): String = HttpClient(OkHttp).use { http ->
-        val (username, password) = TestServer.user(user)
-        val r = http.post("$base/api/auth/token") {
-            contentType(ContentType.Application.Json)
-            setBody(buildJsonObject { put("username", username); put("password", password) }.toString())
-        }
-        assertEquals(201, r.status.value, r.bodyAsText())
-        Json.parseToJsonElement(r.bodyAsText()).jsonObject.getValue("token").jsonPrimitive.content
-    }
+    private suspend fun token(user: String): String = TestServer.token(user)
 
     private suspend inline fun <reified T : DebugScreen> DebugViewModel.await(crossinline ok: (T) -> Boolean = { true }): T =
         withTimeout(20_000) { state.first { it is T && ok(it) } as T }

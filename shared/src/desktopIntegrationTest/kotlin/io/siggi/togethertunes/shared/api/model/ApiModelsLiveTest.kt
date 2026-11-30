@@ -42,15 +42,7 @@ class ApiModelsLiveTest {
     private val itemIds = manifest.getValue("items").jsonObject.values.map { it.jsonObject.getValue("id").jsonPrimitive.content }
     private val playlistId = manifest.getValue("playlist").jsonObject.getValue("id").jsonPrimitive.content
 
-    private suspend fun HttpClient.token(): String {
-        val (username, password) = TestServer.user("A")
-        val r = post("$base/api/auth/token") {
-            contentType(ContentType.Application.Json)
-            setBody(buildJsonObject { put("username", username); put("password", password) }.toString())
-        }
-        assertEquals(201, r.status.value, r.bodyAsText())
-        return Json.parseToJsonElement(r.bodyAsText()).jsonObject.getValue("token").jsonPrimitive.content
-    }
+    private suspend fun token(): String = TestServer.token("A")
 
     private suspend inline fun <reified T> HttpClient.fetch(token: String, path: String, status: Int = 200): T {
         val r = get("$base$path") { header(HttpHeaders.Authorization, "Bearer $token") }
@@ -62,7 +54,7 @@ class ApiModelsLiveTest {
     @Test
     fun restResponsesParse() = runBlocking {
         HttpClient(OkHttp).use { http ->
-            val token = http.token()
+            val token = token()
 
             val library = http.fetch<CursorPage<LibraryEntry>>(token, "/api/library?limit=200")
             assertTrue(itemIds.all { id -> library.items.any { it.item.id == id } }, "every fixture item is in A's library")
@@ -109,7 +101,7 @@ class ApiModelsLiveTest {
     @Test
     fun roomSocketMessagesParse() = runBlocking {
         HttpClient(OkHttp) { install(WebSockets) }.use { http ->
-            val token = http.token()
+            val token = token()
             val seen = mutableListOf<ServerMessage>()
             http.webSocket(base.replaceFirst("http", "ws") + "/ws") {
                 suspend fun next(): ServerMessage {
