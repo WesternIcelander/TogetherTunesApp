@@ -24,6 +24,8 @@ struct WideFrameView: View {
         }
         .playlistDialogs(model)
         .addLinkDialogs(model)
+        .leaveDialog(model)
+        .personDialogs(model)
         .onChange(of: searchRouteQuery) { q in
             // The field shows the search shown (and empties when another screen is chosen).
             searchText = q
@@ -155,11 +157,8 @@ private struct SidebarView: View {
                     }
                     PlaylistSections(model: model, narrow: false)
                 case .rooms:
-                    if let status = sidebar.roomsStatus {
-                        Text(status).font(.caption).foregroundColor(.secondary)
-                    }
-                    ForEach(sidebar.rooms, id: \.id) { r in
-                        row(r.name, tag: Self.roomTag(r), badge: r.listeners?.intValue)
+                    RoomListRows(model: model, prefix: "sidebar.rooms") { r in
+                        row(r.name, tag: Self.roomTag(r.id), badge: Int(r.listeners), bold: r.current)
                     }
                 }
             }
@@ -168,15 +167,16 @@ private struct SidebarView: View {
         }
     }
 
-    private func row(_ label: String, tag: String, badge: Int?) -> some View {
+    private func row(_ label: String, tag: String, badge: Int?, bold: Bool = false) -> some View {
         Text(label)
+            .fontWeight(bold ? .semibold : .regular)
             .lineLimit(1)
             .badge(badge ?? 0)
             .tag(tag)
             .accessibilityIdentifier("sidebar." + tag)
     }
 
-    private static func roomTag(_ r: SidebarRoom) -> String { "room:" + r.id }
+    private static func roomTag(_ id: String) -> String { "room:" + id }
 
     /// The list's selection is the entry the shared state marks; choosing one navigates there.
     private func selection(_ sidebar: SidebarState) -> Binding<String?> {
@@ -187,14 +187,14 @@ private struct SidebarView: View {
                     return sidebar.library.first(where: { $0.selected })?.route.path
                         ?? sidebar.playlists.first(where: { $0.selected })?.route.path
                 case .rooms:
-                    return sidebar.rooms.first(where: { $0.current }).map(Self.roomTag)
+                    return model.rooms.rows.first(where: { $0.current }).map { Self.roomTag($0.id) }
                 }
             },
             set: { tag in
                 guard let tag else { return }
                 let routes: [(String, Route)] = sidebar.library.map { ($0.route.path, $0.route) }
                     + sidebar.playlists.map { ($0.route.path, $0.route) }
-                    + sidebar.rooms.map { (Self.roomTag($0), $0.route) }
+                    + model.rooms.rows.map { (Self.roomTag($0.id), $0.route) }
                 if let route = routes.first(where: { $0.0 == tag })?.1 { model.viewModel.navigate(route: route) }
             }
         )
@@ -204,8 +204,8 @@ private struct SidebarView: View {
 // ---- Middle ----
 
 /// The middle: the screen shown. The library lists are `LibraryListScreen`, an item `ItemPageScreen`; the other
-/// screens come with A6 (rooms), A7 (search) and A8 (account): for now their title, the room list, and Join on a
-/// room's view that isn't open here.
+/// screens: the Rooms screen (`RoomsScreen`); the room view (A6), search (A7) and account (A8) come later: for now
+/// their title, and Join on a room's view that isn't open here.
 private struct MiddleView: View {
     @ObservedObject var model: FrameModel
 
@@ -217,12 +217,14 @@ private struct MiddleView: View {
         } else if let items = model.viewModel.items, route is Route.Item {
             ItemPageScreen(frame: model, pages: items, route: route, wide: true)
                 .id(route.path)
+        } else if route is Route.Rooms {
+            RoomsScreen(model: model)
         } else {
             screen(route)
         }
     }
 
-    /// The screens that aren't built yet: their titles, the room list and Join.
+    /// The screens that aren't built yet: their titles and Join.
     private func screen(_ route: Route) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -236,11 +238,6 @@ private struct MiddleView: View {
                     Button(FT.JOIN) { model.viewModel.join(ref: room.ref) }
                         .buttonStyle(.borderedProminent)
                         .accessibilityIdentifier("middle.join")
-                } else if route is Route.Rooms {
-                    ForEach(model.state.sidebar.rooms, id: \.id) { r in
-                        Button(r.name) { model.viewModel.navigate(route: r.route) }
-                            .buttonStyle(.borderless)
-                    }
                 }
                 if model.state.panel == nil, let error = model.state.error {
                     Text(error).font(.callout).foregroundColor(.red).accessibilityIdentifier("middle.error")
@@ -271,6 +268,8 @@ struct RightPanelView: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
+            // A double-click (double tap) on a tab heading opens the room view (ui.md); the tab still switches.
+            .simultaneousGesture(TapGesture(count: 2).onEnded { model.viewModel.openRoomView() })
             .padding(.horizontal, 12)
             .padding(.top, 8)
             .accessibilityIdentifier("panel.tabs")
@@ -310,69 +309,5 @@ struct RightPanelView: View {
                     .accessibilityIdentifier("panel.video")
             }
         }
-    }
-}
-
-/// The rows of the panel's `tab` (the wide right panel; the narrow layout's Now Playing and This Room use them too).
-struct PanelRowsView: View {
-    let panel: PanelState
-    let tab: PanelTab
-    @ObservedObject var model: FrameModel
-
-    var body: some View {
-        if let status = panel.status {
-            muted(status)
-        }
-        switch tab {
-        case .queue:
-            if let now = panel.nowPlaying {
-                Section(FT.NOW_PLAYING) { entry(now) }
-            }
-            if !panel.requests.isEmpty {
-                Section(FT.REQUESTS) { ForEach(panel.requests, id: \.key) { entry($0) } }
-            }
-            if !panel.fromPlaylist.isEmpty {
-                Section(FT.FROM_PLAYLIST) { ForEach(panel.fromPlaylist, id: \.key) { entry($0) } }
-            }
-            if panel.status == nil && panel.requests.isEmpty && panel.fromPlaylist.isEmpty {
-                muted(FT.NOTHING_QUEUED)
-            }
-        case .recents:
-            if let now = panel.nowPlaying {
-                Section(FT.NOW_PLAYING) { entry(now) }
-            }
-            if !panel.earlier.isEmpty {
-                Section(FT.EARLIER) { ForEach(panel.earlier, id: \.key) { entry($0) } }
-            }
-        case .room:
-            if !panel.presence.isEmpty { muted(panel.presence) }
-            ForEach(panel.people, id: \.key) { p in
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(p.name)
-                    Text(p.modeText).font(.caption).foregroundColor(.secondary)
-                }
-            }
-        }
-    }
-
-    private func muted(_ text: String) -> some View {
-        Text(text).font(.caption).foregroundColor(.secondary)
-    }
-
-    private func entry(_ row: PanelRow) -> some View {
-        Button { model.viewModel.navigate(route: Route.Item(id: row.itemId)) } label: {
-            HStack(spacing: 10) {
-                CoverView(url: row.coverUrl, size: 36, headers: model.imageHeaders)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(row.title).lineLimit(1).foregroundColor(row.skipped ? .secondary : .primary)
-                    if !row.artist.isEmpty {
-                        Text(row.artist).font(.caption).foregroundColor(.secondary).lineLimit(1)
-                    }
-                }
-                Spacer(minLength: 0)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 }

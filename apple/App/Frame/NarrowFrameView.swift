@@ -18,6 +18,8 @@ struct NarrowFrameView: View {
         tabs
             .playlistDialogs(model)
             .addLinkDialogs(model)
+            .leaveDialog(model)
+            .personDialogs(model)
             .sheet(isPresented: $menuShown) {
                 PlayerMenuSheet(model: model) { menuShown = false }
             }
@@ -217,15 +219,11 @@ private struct NarrowScreenView: View {
         errorRow
     }
 
-    @ViewBuilder
+    /// The Rooms pane: New Room +, the search, the rooms with their listener counts.
     private var roomRows: some View {
-        let sidebar = model.state.sidebar
         Section {
-            if let status = sidebar.roomsStatus {
-                Text(status).font(.callout).foregroundColor(.secondary)
-            }
-            ForEach(sidebar.rooms, id: \.id) { r in
-                LinkRow(label: r.name, badge: r.listeners?.intValue, id: "narrow.room." + r.id) {
+            RoomListRows(model: model, prefix: "narrow.rooms") { r in
+                LinkRow(label: r.name, badge: Int(r.listeners), id: "narrow.room." + r.id, bold: r.current) {
                     model.viewModel.navigate(route: r.route)
                 }
             }
@@ -233,11 +231,11 @@ private struct NarrowScreenView: View {
     }
 
     /// A route's screen. The screens themselves come with A5 (library), A6 (rooms), A7 (search) and A8 (account);
-    /// for now the room list, Join, and This Room's Leave and people.
+    /// for now the Rooms screen, Join, and This Room (Leave, the queue and the people) until the room view's step.
     @ViewBuilder
     private func routeRows(_ route: Route) -> some View {
         if route is Route.Rooms {
-            roomRows
+            RoomsScreenSections(model: model)
         } else if let room = route as? Route.Room {
             if let panel = model.state.panel, model.viewModel.isThisRoom(ref: room.ref) {
                 if panel.canLeave {
@@ -246,7 +244,8 @@ private struct NarrowScreenView: View {
                             .accessibilityIdentifier("narrow.leave")
                     }
                 }
-                Section { PanelRowsView(panel: panel, tab: .room, model: model) }
+                PanelRowsView(panel: panel, tab: .queue, model: model)
+                Section(PanelTab.room.label) { PanelRowsView(panel: panel, tab: .room, model: model, header: false) }
             } else {
                 Section {
                     Button(FT.JOIN) { model.viewModel.join(ref: room.ref) }
@@ -270,12 +269,13 @@ private struct LinkRow: View {
     let label: String
     let badge: Int?
     let id: String
+    var bold = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack {
-                Text(label).foregroundColor(.primary).lineLimit(1)
+                Text(label).fontWeight(bold ? .semibold : .regular).foregroundColor(.primary).lineLimit(1)
                 Spacer(minLength: 8)
                 if let badge {
                     Text("\(badge)").font(.callout).foregroundColor(.secondary)

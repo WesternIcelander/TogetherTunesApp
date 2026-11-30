@@ -86,6 +86,10 @@ final class FrameModel: ObservableObject {
     @Published private(set) var state: FrameState
     @Published private(set) var progress: PlayerProgress
     @Published private(set) var nav: NavState
+    /// The room list and New Room's form (the shared `RoomsViewModel`).
+    @Published private(set) var rooms: RoomsState
+    /// The last New Room focus request (`RoomsState.focusCreate`) the Rooms screen acted on.
+    var handledFocusCreate: Int32 = 0
     /// The account's bearer header for covers (nil until known).
     @Published private(set) var imageHeaders: [String: String]?
     /// The Add from link dialog (nil when the frame has none).
@@ -100,8 +104,15 @@ final class FrameModel: ObservableObject {
         state = viewModel.state.value
         progress = viewModel.progress.value
         nav = viewModel.nav.state.value
+        rooms = viewModel.roomsList.state.value
+        handledFocusCreate = rooms.focusCreate
         tasks.append(Task { [weak self, viewModel] in
-            for await s in viewModel.state { self?.state = s }
+            // The newest state, not the one emitted: `roomsRun` may already have taken a newer one (a typed
+            // character must not be undone by an older emission arriving late).
+            for await _ in viewModel.roomsList.state { self?.rooms = viewModel.roomsList.state.value }
+        })
+        tasks.append(Task { [weak self, viewModel] in
+            for await _ in viewModel.state { self?.state = viewModel.state.value }
         })
         tasks.append(Task { [weak self, viewModel] in
             for await p in viewModel.progress { self?.progress = p }
@@ -119,6 +130,18 @@ final class FrameModel: ObservableObject {
     var route: Route { nav.route }
 
     func title(_ route: Route) -> String { viewModel.title(route: route) }
+
+    /// Calls `action` on the room list and takes its state at once (a typed field keeps its text and cursor).
+    func roomsRun(_ action: (RoomsViewModel) -> Void) {
+        action(viewModel.roomsList)
+        rooms = viewModel.roomsList.state.value
+    }
+
+    /// Calls `action` on the frame and takes its state at once.
+    func run(_ action: (FrameViewModel) -> Void) {
+        action(viewModel)
+        state = viewModel.state.value
+    }
 
     deinit {
         for t in tasks { t.cancel() }
