@@ -187,8 +187,8 @@ private struct ClassifySheet: View {
     }
 }
 
-/// One media type: a checkmark row on iOS, a radio button on the Mac (none chosen is the web's "Choose…").
-private struct TypeRow: View {
+/// One media type: a checkmark row on iOS, a radio button on the Mac (none chosen is the web's "Choose…"). Also the item page's classify sheet.
+struct TypeRow: View {
     let label: String
     let selected: Bool
     let action: () -> Void
@@ -217,7 +217,7 @@ private struct TypeRow: View {
 }
 
 /// Show name, season ("none" when empty) and episode.
-private struct ShowFieldsSection: View {
+struct ShowFieldsSection: View {
     let prefix: String
     let name: Binding<String>
     let season: Binding<String>
@@ -245,7 +245,7 @@ private struct ShowFieldsSection: View {
 
 /// A sheet's frame: iOS a navigation bar with the title, Cancel and the OK button; the Mac the title above the form
 /// and the buttons under it (Escape cancels, Return presses OK).
-private struct DialogContainer<Content: View>: View {
+struct DialogContainer<Content: View>: View {
     let title: String
     let okLabel: String
     let okEnabled: Bool

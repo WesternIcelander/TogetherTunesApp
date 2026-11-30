@@ -203,9 +203,9 @@ private struct SidebarView: View {
 
 // ---- Middle ----
 
-/// The middle: the screen shown. The library lists are `LibraryListScreen`; the other screens come with A5 (the
-/// item page), A6 (rooms), A7 (search) and A8 (account): for now their title, the room list, and Join on a room's
-/// view that isn't open here.
+/// The middle: the screen shown. The library lists are `LibraryListScreen`, an item `ItemPageScreen`; the other
+/// screens come with A6 (rooms), A7 (search) and A8 (account): for now their title, the room list, and Join on a
+/// room's view that isn't open here.
 private struct MiddleView: View {
     @ObservedObject var model: FrameModel
 
@@ -213,6 +213,9 @@ private struct MiddleView: View {
         let route = model.route
         if let lists = model.viewModel.library, isLibraryList(route: route) {
             LibraryListScreen(frame: model, lists: lists, route: route, wide: true)
+                .id(route.path)
+        } else if let items = model.viewModel.items, route is Route.Item {
+            ItemPageScreen(frame: model, pages: items, route: route, wide: true)
                 .id(route.path)
         } else {
             screen(route)

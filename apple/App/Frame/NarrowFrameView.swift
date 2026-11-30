@@ -151,6 +151,8 @@ private struct NarrowScreenView: View {
         case .screen(let s):
             if let lists = model.viewModel.library, isLibraryList(route: s.route) {
                 LibraryListScreen(frame: model, lists: lists, route: s.route, wide: false)
+            } else if let items = model.viewModel.items, s.route is Route.Item {
+                ItemPageScreen(frame: model, pages: items, route: s.route, wide: false)
             } else if let search = s.route as? Route.Search {
                 list { errorRow }
                     .navigationTitle(model.title(s.route))
