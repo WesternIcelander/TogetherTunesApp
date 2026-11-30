@@ -314,7 +314,7 @@ private fun NarrowScreen(
     itemVm: ItemPageViewModel? = null,
 ) {
     if (top is NavEntry.Pane && top.pane == MobilePane.NOW) {
-        NowPlayingScreen(state, progress, list, actions, video, cover)
+        NowPlayingScreen(state, progress, actions, video, cover)
         return
     }
     val songState = listVm?.songs?.state?.collectAsState()?.value ?: SongInteractionState()
@@ -467,95 +467,6 @@ private fun Link(label: String, badge: String? = null, tag: String, onClick: () 
     )
 }
 
-/**
- * Now Playing: the player's picture (or the cover for audio), the song, then Up Next | Recents. A6 turns it
- * into the full-screen player (`ui.md`, the Now Playing tab); until then the queue is reached here.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun NowPlayingScreen(
-    state: FrameState,
-    progress: PlayerProgress,
-    list: LazyListState,
-    actions: FrameActions,
-    video: @Composable (Modifier) -> Unit,
-    cover: CoverImage,
-) {
-    val panel = state.panel
-    val player = state.player
-    Column(Modifier.fillMaxSize().testTag("narrow.now")) {
-        // The picture stays at the top (outside the list, so the same player surface moves here from the wide
-        // layout's right panel); the cover for audio.
-        if (panel?.video == true) {
-            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).testTag("narrow.video").semantics { contentDescription = T.VIDEO }) {
-                video(Modifier.fillMaxSize())
-            }
-        }
-        NowPlayingList(state, panel, player, progress, list, actions, cover, Modifier.weight(1f))
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun NowPlayingList(
-    state: FrameState,
-    panel: PanelState?,
-    player: PlayerBarState,
-    progress: PlayerProgress,
-    list: LazyListState,
-    actions: FrameActions,
-    cover: CoverImage,
-    modifier: Modifier,
-) {
-    val drag = rememberPanelDrag(panel, actions.panel, list)
-    LazyColumn(modifier.fillMaxWidth().panelDragContainer(drag), state = list) {
-        if (panel?.video != true) {
-            item(key = "cover") {
-                BoxWithConstraints(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                    cover(player.coverUrl, minOf(maxWidth, 320.dp))
-                }
-            }
-        }
-        item(key = "song") {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                Text(player.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("narrow.np.title"))
-                Text(player.artist, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (player.hasRoom) {
-                    Text("${progress.position} / ${progress.duration}", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
-                }
-            }
-        }
-        if (panel != null) {
-            val tab = if (panel.tab == PanelTab.ROOM) PanelTab.QUEUE else panel.tab
-            item(key = "tabs") {
-                PrimaryTabRow(selectedTabIndex = NOW_TABS.indexOf(tab)) {
-                    for (t in NOW_TABS) {
-                        Tab(
-                            selected = tab == t,
-                            onClick = { actions.selectPanelTab(t) },
-                            text = { Text(t.narrowLabel) },
-                            modifier = Modifier.testTag("narrow.np.tab." + t.name),
-                        )
-                    }
-                }
-            }
-            panelItems(panel, tab, cover, actions, drag)
-        }
-        state.error?.let { e ->
-            item(key = "error") {
-                Text(e, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(16.dp).testTag("narrow.error"))
-            }
-        }
-    }
-}
-
-/** Now Playing's tabs (the people are on This Room, as on the web). */
-private val NOW_TABS = listOf(PanelTab.QUEUE, PanelTab.RECENTS)
-
 // ---- Mini player ----
 
 /**
@@ -612,7 +523,7 @@ fun MiniPlayer(player: PlayerBarState, actions: FrameActions, cover: CoverImage,
 
 /** The ⋯ menu's items in the sheet: the player bar's, then Mute player and Mute only until end of song. */
 @Composable
-private fun PlayerSheet(player: PlayerBarState, actions: FrameActions, close: () -> Unit) {
+internal fun PlayerSheet(player: PlayerBarState, actions: FrameActions, close: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
         for (item in player.menu) {
             val checked = item.checked

@@ -80,6 +80,7 @@ class WideFrameTest {
         override fun up() { calls += "up" }
         override fun selectRoomSubTab(sub: RoomSubTab) { calls += "subTab $sub" }
         override fun openNowPlaying() { calls += "openNowPlaying" }
+        override fun exitNowPlaying() { calls += "exitNowPlaying" }
         override fun title(route: Route): String = if (route is Route.Room) "Lounge" else screenTitle(route)
         override fun isThisRoom(ref: String): Boolean = ref == "lounge"
     }

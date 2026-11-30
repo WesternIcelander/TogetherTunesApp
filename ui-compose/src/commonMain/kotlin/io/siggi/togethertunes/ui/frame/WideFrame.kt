@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -172,6 +173,9 @@ interface FrameActions {
 
     /** The room view's Request Link and quick output buttons (null: they only show). */
     val roomView: RoomViewModel? get() = null
+
+    /** The Now Playing View's Close button or Escape. */
+    fun exitNowPlaying() {}
 }
 
 /** [vm]'s actions. */
@@ -208,6 +212,7 @@ fun frameActions(vm: FrameViewModel): FrameActions = object : FrameActions {
     override fun toggleLikeOf(itemId: String) = vm.toggleLike(itemId)
     override fun openRoomView() = vm.openRoomView()
     override val roomView: RoomViewModel get() = vm.roomView
+    override fun exitNowPlaying() = vm.exitNowPlaying()
 }
 
 /** Draws a cover ([url] absolute, null: none) in a [size] square. */
@@ -243,7 +248,11 @@ fun WideFrame(
     lists: LibraryLists? = null,
     items: ItemPages? = null,
 ) {
-    Surface(modifier.fillMaxSize()) {
+    val now = state.nowView
+    if (now != null) {
+        // The Now Playing View fills the window (no header, sidebars or panel); the picture moves into it.
+        NowPlayingView(state, now, progress, actions, video, cover, modifier.fillMaxSize())
+    } else Surface(modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val wide = maxWidth >= NARROW_MAX_WIDTH.dp
             val windowHeight = maxHeight
@@ -536,7 +545,15 @@ internal fun Muted(text: String) {
 // ---- Player bar ----
 
 @Composable
-fun PlayerBar(player: PlayerBarState, progress: PlayerProgress, actions: FrameActions, cover: CoverImage, modifier: Modifier = Modifier) {
+fun PlayerBar(
+    player: PlayerBarState,
+    progress: PlayerProgress,
+    actions: FrameActions,
+    cover: CoverImage,
+    modifier: Modifier = Modifier,
+    /** One of its menus (⋯, mute) opened or closed (the Now Playing View keeps the bar shown meanwhile). */
+    onMenuOpen: (Boolean) -> Unit = {},
+) {
     Row(
         modifier.testTag("frame.player").fillMaxWidth().heightIn(min = 80.dp).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -587,7 +604,7 @@ fun PlayerBar(player: PlayerBarState, progress: PlayerProgress, actions: FrameAc
         }
         // The right: mute (with its context menu), volume, the ⋯ menu.
         Row(Modifier.weight(0.3f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
-            MuteButton(player, actions)
+            MuteButton(player, actions, onMenuOpen)
             Slider(
                 value = player.volume.toFloat(),
                 onValueChange = { actions.setVolume(it.toInt()) },
@@ -595,7 +612,7 @@ fun PlayerBar(player: PlayerBarState, progress: PlayerProgress, actions: FrameAc
                 modifier = Modifier.widthIn(max = 140.dp).weight(1f, fill = false).testTag("pb.volume")
                     .semantics { contentDescription = T.VOLUME },
             )
-            PlayerMenu(player, actions)
+            PlayerMenu(player, actions, onMenuOpen)
         }
     }
 }
@@ -622,8 +639,9 @@ private fun SeekBar(player: PlayerBarState, progress: PlayerProgress, actions: F
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun MuteButton(player: PlayerBarState, actions: FrameActions) {
+internal fun MuteButton(player: PlayerBarState, actions: FrameActions, onMenuOpen: (Boolean) -> Unit = {}) {
     var menu by remember { mutableStateOf(false) }
+    LaunchedEffect(menu) { onMenuOpen(menu) }
     Box {
         // A click mutes or unmutes; right-click (long press on touch) opens Mute player / Mute only until end of song.
         Box(
@@ -656,8 +674,9 @@ internal fun MuteButton(player: PlayerBarState, actions: FrameActions) {
 }
 
 @Composable
-private fun PlayerMenu(player: PlayerBarState, actions: FrameActions) {
+private fun PlayerMenu(player: PlayerBarState, actions: FrameActions, onMenuOpen: (Boolean) -> Unit) {
     var open by remember { mutableStateOf(false) }
+    LaunchedEffect(open) { onMenuOpen(open) }
     Box {
         IconButton(onClick = { open = true }, modifier = Modifier.testTag("pb.menu")) {
             Icon(FrameIcons.MoreHoriz, contentDescription = T.MORE)

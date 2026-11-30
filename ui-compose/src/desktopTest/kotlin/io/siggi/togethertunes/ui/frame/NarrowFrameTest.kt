@@ -175,19 +175,47 @@ class NarrowFrameTest {
         onNodeWithTag("narrow.subtab.ROOMS").performClick()
         assertEquals("subTab ROOMS", r.calls.last())
 
-        // Now Playing: the video, the song, Up Next | Recents; no mini player
+        // Now Playing: the full-screen player (the video above, the controls at the bottom); no mini player, no queue
         nav.selectTab(MobileTab.NOW)
         navState = nav.state.value
         waitForIdle()
         onNodeWithTag("narrow.video").assertIsDisplayed()
         onNodeWithTag("narrow.np.title").assertIsDisplayed()
-        onNodeWithTag("narrow.np.tab.QUEUE").assertIsDisplayed()
-        assertEquals(0, onAllNodesWithTag("narrow.np.tab.ROOM").fetchSemanticsNodes().size)
+        onNodeWithTag("narrow.np.artist").assertIsDisplayed()
+        onNodeWithTag("narrow.np.pos").assertIsDisplayed()
+        onNodeWithTag("narrow.np.dur").assertIsDisplayed()
+        assertEquals(0, onAllNodesWithTag("narrow.np.tab.QUEUE").fetchSemanticsNodes().size, "the queue is in the Room tab")
         assertEquals(0, onAllNodesWithTag("mini.player").fetchSemanticsNodes().size)
         assertTitleAlpha(1f)
-        screenshot("a4-narrow-now.png")
-        onNodeWithTag("narrow.np.tab.RECENTS").performClick()
-        assertEquals("panel RECENTS", r.calls.last())
+        screenshot("a6-narrow-now-video.png")
+        val npVideo = onNodeWithTag("narrow.video").getBoundsInRoot()
+        val controls = onNodeWithTag("narrow.np.controls").getBoundsInRoot()
+        val npTabs = onNodeWithTag("narrow.tabs").getBoundsInRoot()
+        assertEquals(400.dp, npVideo.right - npVideo.left, "the video reaches the screen's edges")
+        assertEquals(225.dp, npVideo.bottom - npVideo.top, "16:9")
+        assertTrue(npVideo.bottom <= controls.top, "the video above the controls")
+        assertTrue(controls.bottom <= npTabs.top, "the controls above the tabs")
+        val pos = onNodeWithTag("narrow.np.pos").getBoundsInRoot()
+        val dur = onNodeWithTag("narrow.np.dur").getBoundsInRoot()
+        val seek = onNodeWithTag("narrow.np.seek").getBoundsInRoot()
+        assertTrue(pos.top >= seek.bottom - 8.dp && dur.top >= seek.bottom - 8.dp, "the times under the seek bar")
+        assertTrue(pos.left < dur.left)
+        onNodeWithTag("narrow.np.prev").performClick()
+        onNodeWithTag("narrow.np.play").performClick()
+        onNodeWithTag("narrow.np.next").performClick()
+        onNodeWithTag("narrow.np.heart").performClick()
+        onNodeWithTag("narrow.np.title").performClick()
+        assertEquals(listOf("previous", "playPause", "next", "like", "navigate /items/i1"), r.calls.takeLast(5))
+        // the ⋯ menu as a sheet
+        onNodeWithTag("narrow.np.more").performClick()
+        waitForIdle()
+        onNodeWithTag("narrow.np.sheet").assertIsDisplayed()
+        onNodeWithTag("sheet.mute.MUTE_PLAYER").assertIsDisplayed()
+        screenshot("a6-narrow-now-sheet.png")
+        onNodeWithTag("sheet.FULLSCREEN").performClick()
+        waitForIdle()
+        assertEquals("menu FULLSCREEN null", r.calls.last())
+        assertEquals(0, onAllNodesWithTag("narrow.np.sheet").fetchSemanticsNodes().size)
 
         // Search: the bar holds the search field
         nav.selectTab(MobileTab.SEARCH)
@@ -217,6 +245,34 @@ class NarrowFrameTest {
         waitForIdle()
         onNodeWithTag("narrow.subtab.THIS_ROOM").assertIsNotEnabled()
         assertEquals(0, onAllNodesWithTag("mini.heart").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun nowPlayingWithoutControlAndForAnAudioItem() = runDesktopComposeUiTest(width = 400, height = 800) {
+        val r = WideFrameTest.Recorder()
+        val nav = Navigator(Route.Songs)
+        nav.setNarrow(true)
+        nav.selectTab(MobileTab.NOW)
+        setContent {
+            TogetherTunesTheme {
+                NarrowFrame(state(panel = panel.copy(video = false), player = player(PlayerControls.LISTENER)), progress, nav.state.value, r,
+                    video = { m -> Box(m.background(Color.Black).testTag("video")) })
+            }
+        }
+        // the artwork: a square with margins, no video
+        assertEquals(0, onAllNodesWithTag("narrow.video").fetchSemanticsNodes().size)
+        val art = onNodeWithTag("narrow.np.artwork").getBoundsInRoot()
+        assertEquals(400.dp - 48.dp, art.right - art.left)
+        assertEquals(art.right - art.left, art.bottom - art.top)
+        assertTrue(art.bottom <= onNodeWithTag("narrow.np.controls").getBoundsInRoot().top)
+        screenshot("a6-narrow-now-audio.png")
+        // without control: previous and next greyed out, the middle button mutes, the seek bar can't move
+        onNodeWithTag("narrow.np.prev").assertIsNotEnabled()
+        onNodeWithTag("narrow.np.next").assertIsNotEnabled()
+        onNodeWithTag("narrow.np.seek").assertIsNotEnabled()
+        assertEquals(0, onAllNodesWithTag("narrow.np.play").fetchSemanticsNodes().size)
+        onNodeWithTag("narrow.np.mute").performClick()
+        assertEquals(listOf("mute"), r.calls)
     }
 
     @Test

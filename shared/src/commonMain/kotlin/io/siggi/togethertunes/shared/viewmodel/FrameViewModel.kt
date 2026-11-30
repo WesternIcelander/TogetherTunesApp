@@ -16,6 +16,8 @@ import io.siggi.togethertunes.shared.frame.FrameRoom
 import io.siggi.togethertunes.shared.frame.FrameRoomOpener
 import io.siggi.togethertunes.shared.frame.FrameRooms
 import io.siggi.togethertunes.shared.frame.LocalAutoplay
+import io.siggi.togethertunes.shared.frame.OverlayLayoutApi
+import io.siggi.togethertunes.shared.api.model.OverlayLayout
 import io.siggi.togethertunes.shared.frame.RoomOutputsApi
 import io.siggi.togethertunes.shared.frame.RoomPanelApi
 import io.siggi.togethertunes.shared.alone.roomItemOf
@@ -214,7 +216,22 @@ data class FrameState(
     val leave: LeaveOffer? = null,
     /** The room view's own parts while a room is open here (its queue, people and Earlier are [panel]'s). */
     val roomView: RoomViewState? = null,
+    /** The wide Now Playing View of the room open here, while it shows; null otherwise (and on the narrow layout). */
+    val nowView: NowViewState? = null,
 )
+
+/**
+ * The Now Playing View (ui.md): the window filled with the video (letterboxed) or the card for audio ([stage], the
+ * room view's), the player bar over it hiding itself ([AutoHide]), and the QR overlay where the stream shows it.
+ */
+data class NowViewState(
+    val stage: RoomStage,
+    /** The QR overlay to draw over the video or card (Show QR code on and the stream shows it now), or null. */
+    val qr: OverlayLayout? = null,
+) {
+    /** The Close button's label. */
+    val closeLabel: String get() = FrameViewModel.EXIT_NOW_PLAYING_VIEW
+}
 
 /**
  * The frame's state ([state], [progress], [nav]) and actions, for one signed-in account.
@@ -274,6 +291,8 @@ class FrameViewModel(
     panelApi: RoomPanelApi? = null,
     /** The room view's output calls: the quick output buttons (null: none). */
     outputsApi: RoomOutputsApi? = null,
+    /** The room's QR overlay layout for the Now Playing View's Show QR code (null: offered by the room's mode alone, never drawn). */
+    private val overlayApi: OverlayLayoutApi? = null,
 ) {
     private val libraryApi: LibraryApi? = libraryApi
 
@@ -310,6 +329,11 @@ class FrameViewModel(
     private val mute = MuteState()
     private var volume = parseVolume(prefs?.get(VOLUME_KEY))
     private var showQr = prefs?.get(SHOW_QR_KEY) == "1"
+
+    /** The room's overlay layout and the [overlayLayoutKey] it was loaded for (fetched when the Now Playing View opens and the key changes). */
+    private var overlayLayout: OverlayLayout? = null
+    private var overlayKey: String? = null
+    private var overlayJob: Job? = null
 
     /** The item page's player plays: the room is silent meanwhile (not the listener's mute). */
     private var previewDucked = false
@@ -611,6 +635,14 @@ class FrameViewModel(
             PlayerMenuKind.NOW_PLAYING_VIEW -> toggleNowPlayingView()
             PlayerMenuKind.FULLSCREEN -> onFullscreen()
         }
+        redraw()
+    }
+
+    /** The Now Playing View's Close button or Escape: back to where it was opened from, else the room view. */
+    fun exitNowPlaying() {
+        val route = nav.state.value.route
+        if (route !is Route.NowPlaying || nav.state.value.narrow) return
+        nav.exitNowPlaying(route.ref)
         redraw()
     }
 
@@ -938,6 +970,10 @@ class FrameViewModel(
         autoplayLoaded.clear()
         panel.roomChanged()
         roomView.roomChanged()
+        overlayJob?.cancel()
+        overlayJob = null
+        overlayLayout = null
+        overlayKey = null
         room?.close()
         room = null
         snap = null
@@ -1068,6 +1104,7 @@ class FrameViewModel(
         mutableState.value = s
         // The room view's outputs load after drawing (an answer draws again).
         room?.let { roomView.afterDraw(it, snap?.state) }
+        loadOverlayLayout()
         // The panel's hearts: whether each song is liked is asked once (a redraw follows the answer).
         val p = s.panel ?: return
         if (!canHeartNow()) return
@@ -1079,6 +1116,7 @@ class FrameViewModel(
         val s = snap
         val r = room
         val panelState = if (r != null) buildPanel(r, s) else null
+        val roomViewState = if (r != null) roomView.build(r, s?.state, panelState?.video == true) else null
         return FrameState(
             user = user,
             accountMenu = accountMenu(me, debugMenu),
@@ -1087,7 +1125,13 @@ class FrameViewModel(
             player = buildPlayer(r, s, route),
             error = error,
             leave = leaveQuestion,
-            roomView = if (r != null) roomView.build(r, s?.state, panelState?.video == true) else null,
+            roomView = roomViewState,
+            nowView = if (roomViewState != null && isNowView(route)) {
+                val layout = overlayLayout?.takeIf { showQr && qrAvailable(s?.state) && overlayShown(s?.state, it) }
+                NowViewState(roomViewState.stage, layout)
+            } else {
+                null
+            },
         )
     }
 
@@ -1137,7 +1181,7 @@ class FrameViewModel(
         val you = st?.room?.you
         val controls = playerControls(you)
         // The wide Now Playing View (a phone's Now Playing pane has no Exit and no QR code, as on the web).
-        val nowView = !nav.state.value.narrow && route is Route.NowPlaying && r != null && isThisRoom(route.ref)
+        val nowView = r != null && isNowView(route)
         val remote = s?.mode == RoomMode.REMOTE
         val menu = buildList {
             val toggle = s?.toggle
@@ -1151,8 +1195,7 @@ class FrameViewModel(
                     hint = if (s?.forced == true) REQUESTS_ONLY_FORCED_HINT else REQUESTS_ONLY_HINT,
                 ),
             )
-            val qrAvailable = st != null && !st.room.alone && st.room.settings.overlay.mode != "off"
-            if (nowView && qrAvailable) add(PlayerMenuItem(PlayerMenuKind.SHOW_QR, SHOW_QR, checked = showQr))
+            if (nowView && qrAvailable(st)) add(PlayerMenuItem(PlayerMenuKind.SHOW_QR, SHOW_QR, checked = showQr))
             add(PlayerMenuItem(PlayerMenuKind.NOW_PLAYING_VIEW, if (nowView) EXIT_NOW_PLAYING_VIEW else NOW_PLAYING_VIEW, enabled = r != null))
             add(PlayerMenuItem(PlayerMenuKind.FULLSCREEN, FULLSCREEN))
         }
@@ -1186,6 +1229,52 @@ class FrameViewModel(
             mutedUntilEndOfSong = mute.untilEndOfSong,
             menu = menu,
         )
+    }
+
+    /** [route] is the wide Now Playing View of the room open here. */
+    private fun isNowView(route: Route): Boolean =
+        !nav.state.value.narrow && route is Route.NowPlaying && room != null && isThisRoom(route.ref)
+
+    /**
+     * Show QR code is offered (`available` in the room's layout: the server's switch on, the mode not `off`, not an
+     * alone room); the room state's mode answers at once when it changes. Without an [overlayApi], by the mode alone.
+     */
+    private fun qrAvailable(st: RoomState?): Boolean {
+        if (st == null || st.room.alone || st.room.settings.overlay.mode == "off") return false
+        if (overlayApi == null) return true
+        return overlayLayout?.available == true
+    }
+
+    /**
+     * The overlay layout for the Now Playing View: loaded when the view opens and again when the room's slug or
+     * overlay settings change (`GET /api/rooms/{id}/overlay/layout`); after a failure the earlier layout (if any) stays.
+     */
+    private fun loadOverlayLayout() {
+        val api = overlayApi ?: return
+        val r = room
+        val info = snap?.state?.room
+        if (r == null || info == null || r.isAlone() || !isNowView(nav.state.value.route)) {
+            // Loaded again the next time the view opens.
+            overlayKey = null
+            return
+        }
+        val key = overlayLayoutKey(info.id, info.slug, info.settings.overlay)
+        if (key == overlayKey) return
+        overlayKey = key
+        overlayJob?.cancel()
+        overlayJob = scope.launch {
+            val layout = try {
+                api.layout(info.id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // The layout loaded before stays; a later change of the room's overlay settings tries again (as the web).
+                return@launch
+            }
+            if (room !== r || overlayKey != key) return@launch
+            overlayLayout = layout
+            redraw()
+        }
     }
 
     private fun message(e: Exception): String = (e as? ApiException)?.message ?: e.message ?: ERROR

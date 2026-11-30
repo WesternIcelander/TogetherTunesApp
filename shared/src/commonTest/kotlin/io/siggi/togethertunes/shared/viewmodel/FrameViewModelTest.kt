@@ -5,6 +5,7 @@ import io.siggi.togethertunes.shared.api.model.Actor
 import io.siggi.togethertunes.shared.api.model.CurrentEntry
 import io.siggi.togethertunes.shared.api.model.Me
 import io.siggi.togethertunes.shared.api.model.OverlaySettings
+import io.siggi.togethertunes.shared.api.model.OverlayLayout
 import io.siggi.togethertunes.shared.api.model.Playlist
 import io.siggi.togethertunes.shared.api.model.Presence
 import io.siggi.togethertunes.shared.api.model.PresentPerson
@@ -21,6 +22,7 @@ import io.siggi.togethertunes.shared.api.model.TimelineState
 import io.siggi.togethertunes.shared.api.model.WaitingEntry
 import io.siggi.togethertunes.shared.frame.FrameApi
 import io.siggi.togethertunes.shared.frame.FrameRoom
+import io.siggi.togethertunes.shared.frame.OverlayLayoutApi
 import io.siggi.togethertunes.shared.nav.Route
 import io.siggi.togethertunes.shared.prefs.MemoryKeyValueStore
 import io.siggi.togethertunes.shared.room.RoomMode
@@ -130,8 +132,10 @@ class FrameViewModelTest {
         var logOuts = 0
         var debugs = 0
         var fullscreens = 0
+        val layouts = mutableListOf<String>()
+        var layout: OverlayLayout? = null
 
-        fun vm(start: Route = Route.Songs, tickMs: Long = 0) = FrameViewModel(
+        fun vm(start: Route = Route.Songs, tickMs: Long = 0, overlay: Boolean = false) = FrameViewModel(
             api = api,
             rooms = { ref -> FakeRoom(ref).also { opened += it } },
             scope = scope,
@@ -142,6 +146,7 @@ class FrameViewModelTest {
             onLogOut = { logOuts++ },
             onDebug = { debugs++ },
             onFullscreen = { fullscreens++ },
+            overlayApi = if (overlay) OverlayLayoutApi { id -> layouts += id; layout ?: throw ApiException(404, "room_not_found", "Not found") } else null,
         )
     }
 
@@ -495,6 +500,86 @@ class FrameViewModelTest {
         assertNull(item(), "the room's overlay is off")
         room.state.value = state(settings = qr, alone = true)
         assertNull(item(), "never alone")
+        env.scope.cancel()
+    }
+
+    @Test
+    fun theNowPlayingViewHasTheStageAndExitsBackOrToTheRoomView() = runTest {
+        val env = Env(this)
+        val vm = env.vm(start = Route.Room("lounge"))
+        vm.start()
+        val room = env.opened[0]
+        room.state.value = state()
+        assertNull(vm.state.value.nowView, "not on the room view")
+        vm.menu(PlayerMenuKind.NOW_PLAYING_VIEW)
+        assertEquals(Route.NowPlaying("lounge"), vm.nav.state.value.route)
+        val now = assertNotNull(vm.state.value.nowView)
+        assertFalse(now.stage.video, "an audio item: the card")
+        assertEquals("Song i1", now.stage.cardTitle)
+        assertNull(now.qr)
+        assertEquals("Exit Now Playing View", now.closeLabel)
+        assertEquals(FrameViewModel.EXIT_NOW_PLAYING_VIEW, vm.state.value.player.menu.first { it.kind == PlayerMenuKind.NOW_PLAYING_VIEW }.label)
+        // a video shows in the view
+        room.state.value = state(current = CurrentEntry("e1", item = item("v1", kind = "video")))
+        assertTrue(vm.state.value.nowView!!.stage.video)
+        // Close: back to the room view it was opened from
+        vm.exitNowPlaying()
+        assertEquals(Route.Room("lounge"), vm.nav.state.value.route)
+        assertNull(vm.state.value.nowView)
+        // opened directly (a link): Close shows the room view
+        val direct = env.vm(start = Route.NowPlaying("lounge"))
+        direct.start()
+        env.opened.last().state.value = state()
+        assertNotNull(direct.state.value.nowView)
+        direct.exitNowPlaying()
+        assertEquals(Route.Room("lounge"), direct.nav.state.value.route)
+        // the narrow layout has no Now Playing View (the Now Playing tab instead)
+        direct.navigate(Route.NowPlaying("lounge"))
+        direct.setNarrow(true)
+        assertNull(direct.state.value.nowView)
+        env.scope.cancel()
+    }
+
+    @Test
+    fun showQrCodeFollowsTheLayoutAndDrawsWhenTheStreamShowsIt() = runTest {
+        val env = Env(this)
+        val vm = env.vm(start = Route.Room("lounge"), overlay = true)
+        vm.start()
+        val room = env.opened[0]
+        val always = RoomSettings(overlay = OverlaySettings(mode = "always"))
+        val playingCard = CurrentEntry("e1", item = item("i1"), overlay = "cards")
+        room.state.value = state(settings = always, current = playingCard)
+        fun item() = vm.state.value.player.menu.firstOrNull { it.kind == PlayerMenuKind.SHOW_QR }
+        assertEquals(emptyList(), env.layouts, "not loaded outside the Now Playing View")
+        // the server's switch is off: not offered
+        env.layout = OverlayLayout(mode = "always", enabled = false, available = false)
+        vm.navigate(Route.NowPlaying("lounge"))
+        assertEquals(listOf("r1"), env.layouts)
+        assertNull(item())
+        // the overlay settings change: loaded again, now available
+        env.layout = OverlayLayout(mode = "always", enabled = true, available = true, url = "https://tunes.example/r/lounge")
+        room.state.value = state(settings = RoomSettings(overlay = OverlaySettings(mode = "always", corner = "tl")), current = playingCard)
+        assertEquals(listOf("r1", "r1"), env.layouts)
+        assertEquals(false, item()?.checked)
+        assertNull(vm.state.value.nowView!!.qr, "Show QR code is off")
+        vm.menu(PlayerMenuKind.SHOW_QR, true)
+        assertEquals("https://tunes.example/r/lounge", vm.state.value.nowView!!.qr?.url)
+        // a song whose recorded decision is off: the stream doesn't show it now
+        room.state.value = state(settings = RoomSettings(overlay = OverlaySettings(mode = "always", corner = "tl")), current = CurrentEntry("e1", item = item("i1"), overlay = "off"))
+        assertNull(vm.state.value.nowView!!.qr)
+        // nothing playing: the queue-empty card has it
+        room.state.value = state(settings = RoomSettings(overlay = OverlaySettings(mode = "always", corner = "tl")), current = null, timeline = Timeline(TimelineState.IDLE))
+        assertNotNull(vm.state.value.nowView!!.qr)
+        assertEquals(2, env.layouts.size, "the same key: not loaded again")
+        // leaving the view and coming back loads it again
+        vm.exitNowPlaying()
+        vm.menu(PlayerMenuKind.NOW_PLAYING_VIEW)
+        assertEquals(3, env.layouts.size)
+        // a failed load keeps the earlier layout
+        env.layout = null
+        room.state.value = state(settings = always, current = null, timeline = Timeline(TimelineState.IDLE))
+        assertEquals(4, env.layouts.size)
+        assertNotNull(item(), "the earlier layout stays")
         env.scope.cancel()
     }
 
