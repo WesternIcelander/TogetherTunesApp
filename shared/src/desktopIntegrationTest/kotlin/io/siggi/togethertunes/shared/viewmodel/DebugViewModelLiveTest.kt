@@ -155,19 +155,25 @@ class DebugViewModelLiveTest {
             assertTrue(listening.canControl, listening.toString())
             assertTrue(listening.debugLines.first().startsWith("Connected"), listening.debugLines.toString())
             assertTrue(listening.debugLines.none { token in it })
+            // An earlier live test's alice window may still hold the sound (the server keeps it for 10 s
+            // after that window closes), and then this window loads nothing until it takes the sound.
+            if (listening.soundElsewhere) {
+                withContext(dispatcher) { vm.moveSoundHere() }
+                vm.await<DebugScreen.Listening> { !it.soundElsewhere }
+            }
 
             if (listening.timelineState != TimelineState.PLAYING) {
                 withContext(dispatcher) { vm.play() }
                 vm.await<DebugScreen.Listening> { it.timelineState == TimelineState.PLAYING }
             }
-            val url = withTimeout(20_000) {
+            val url = kotlinx.coroutines.withTimeoutOrNull(20_000) {
                 var s: MediaSource? = null
                 while (s == null) {
                     s = synchronized(players) { players.firstNotNullOfOrNull { it.source } }
                     if (s == null) kotlinx.coroutines.delay(50)
                 }
                 s as MediaSource.Url
-            }
+            } ?: error("no media loaded: ${vm.state.value}")
             assertTrue(url.url.startsWith("$base/media/"), url.url)
             assertEquals("Bearer $token", url.headers["Authorization"])
             withContext(dispatcher) { vm.pause() }
