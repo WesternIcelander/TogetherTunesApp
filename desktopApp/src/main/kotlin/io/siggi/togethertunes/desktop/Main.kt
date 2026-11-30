@@ -3,6 +3,7 @@ package io.siggi.togethertunes.desktop
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.Window
@@ -13,6 +14,7 @@ import io.siggi.togethertunes.desktop.player.MpvPlatformPlayerFactory
 import io.siggi.togethertunes.desktop.player.PlayerVideo
 import io.siggi.togethertunes.shared.auth.DesktopTokenStore
 import io.siggi.togethertunes.shared.auth.LoopbackLoginLauncher
+import io.siggi.togethertunes.shared.player.PlatformPreviewPlayer
 import io.siggi.togethertunes.shared.prefs.FileKeyValueStore
 import io.siggi.togethertunes.shared.servers.FileServerListStorage
 import io.siggi.togethertunes.shared.servers.ServerList
@@ -22,6 +24,7 @@ import io.siggi.togethertunes.shared.viewmodel.DebugPlayback
 import io.siggi.togethertunes.shared.viewmodel.DebugViewModel
 import io.siggi.togethertunes.ui.AppRoot
 import io.siggi.togethertunes.ui.TogetherTunesTheme
+import io.siggi.togethertunes.ui.library.ItemToolsEnv
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -47,6 +50,8 @@ fun main() {
     val tokens = opened.store
     val serverList = ServerList(FileServerListStorage(File(dataDir, "servers.json").path), tokens) // not-ui
     val players = MpvPlatformPlayerFactory(loaded.lib)
+    // The item page's own player (the trim preview): its own factory, so its picture is apart from the room's.
+    val previews = MpvPlatformPlayerFactory(loaded.lib)
     val sessions = SessionManager(serverList, tokens)
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Swing)
     val playback = DebugPlayback(
@@ -64,16 +69,22 @@ fun main() {
         scope = scope,
         newDebug = { DebugViewModel(serverList, tokens, sessions, playback, scope, deviceName()) },
         onFullscreen = { fullscreen.value = !fullscreen.value },
+        previewPlayers = { PlatformPreviewPlayer(previews, previews.dispatcher) },
     )
     app.start()
-    desktopApp(app, players, fullscreen)
+    desktopApp(app, players, previews, fullscreen)
 }
 
 /**
  * The app's window: the frame (A4; the debug screen stays in the account menu), or signing in. Fullscreen
  * (the player bar's ⋯ menu) puts the window in fullscreen and back.
  */
-private fun desktopApp(app: AppViewModel, players: MpvPlatformPlayerFactory, fullscreen: MutableStateFlow<Boolean>) = application {
+private fun desktopApp(
+    app: AppViewModel,
+    players: MpvPlatformPlayerFactory,
+    previews: MpvPlatformPlayerFactory,
+    fullscreen: MutableStateFlow<Boolean>,
+) = application {
     val windowState = rememberWindowState(width = 1280.dp, height = 820.dp)
     val full by fullscreen.collectAsState()
     LaunchedEffect(full) {
@@ -83,6 +94,7 @@ private fun desktopApp(app: AppViewModel, players: MpvPlatformPlayerFactory, ful
         onCloseRequest = {
             app.close()
             players.execute { players.release() }
+            previews.execute { previews.release() }
             exitApplication()
         },
         title = "TogetherTunes",
@@ -90,7 +102,10 @@ private fun desktopApp(app: AppViewModel, players: MpvPlatformPlayerFactory, ful
     ) {
         window.minimumSize = java.awt.Dimension(640, 480)
         TogetherTunesTheme {
-            AppRoot(app, LoopbackLoginLauncher(), video = { m -> PlayerVideo(players, m) })
+            val itemTools = remember {
+                ItemToolsEnv(previewVideo = { m -> PlayerVideo(previews, m) }, imagePicker = DesktopImagePicker())
+            }
+            AppRoot(app, LoopbackLoginLauncher(), video = { m -> PlayerVideo(players, m) }, itemTools = itemTools)
         }
     }
 }

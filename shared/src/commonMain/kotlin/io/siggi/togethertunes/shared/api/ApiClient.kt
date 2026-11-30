@@ -15,6 +15,8 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.URLBuilder
 import io.ktor.http.takeFrom
+import io.ktor.http.content.ByteArrayContent
+import io.ktor.http.content.OutgoingContent
 import io.ktor.http.content.TextContent
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
@@ -124,10 +126,37 @@ class ApiClient(
     @Throws(ApiException::class, CancellationException::class)
     suspend fun delete(path: String) = send(HttpMethod.Delete, path)
 
-    private suspend fun requestText(method: HttpMethod, path: String, body: JsonElement?, authenticated: Boolean): String {
+    /**
+     * Sends [bytes] as the body with [contentType] (an uploaded file, e.g. Replace artwork's image) and decodes the
+     * JSON answer with [deserializer].
+     */
+    @Throws(ApiException::class, CancellationException::class)
+    suspend fun <T> requestBytes(
+        method: HttpMethod,
+        path: String,
+        deserializer: DeserializationStrategy<T>,
+        bytes: ByteArray,
+        contentType: String,
+    ): T {
+        val type = try {
+            ContentType.parse(contentType)
+        } catch (_: Exception) {
+            ContentType.Application.OctetStream
+        }
+        val text = requestText(method, path, ByteArrayContent(bytes, type), true)
+        return decode(deserializer, text, 200)
+    }
+
+    private suspend fun requestText(method: HttpMethod, path: String, body: JsonElement?, authenticated: Boolean): String =
+        requestText(method, path, body?.let { TextContent(ApiJson.encodeToString(JsonElement.serializer(), it), ContentType.Application.Json) }, authenticated)
+
+    private suspend fun requestText(method: HttpMethod, path: String, content: OutgoingContent?, authenticated: Boolean): String {
         val token = if (authenticated) tokens.bearerToken() else null
         val (response, text) = network {
-            val response = http.request { prepare(method, path, body, token, ContentType.Application.Json) }
+            val response = http.request {
+                prepare(method, path, null, token, ContentType.Application.Json)
+                if (content != null) setBody(content)
+            }
             response to response.bodyAsText()
         }
         observer?.onAnswer(response.status.value, token)

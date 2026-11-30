@@ -16,11 +16,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import io.siggi.togethertunes.android.device.DeviceProfile
 import io.siggi.togethertunes.android.login.CustomTabsLoginLauncher
+import io.siggi.togethertunes.android.media.rememberAndroidImagePicker
 import io.siggi.togethertunes.android.player.AndroidPlayback
 import io.siggi.togethertunes.android.player.NowPlaying
 import io.siggi.togethertunes.android.player.PlaybackControls
 import io.siggi.togethertunes.android.player.PlayerVideo
 import io.siggi.togethertunes.shared.auth.AndroidTokenStore
+import io.siggi.togethertunes.shared.player.PlatformPreviewPlayer
+import io.siggi.togethertunes.ui.library.ItemToolsEnv
 import io.siggi.togethertunes.shared.prefs.FileKeyValueStore
 import io.siggi.togethertunes.shared.servers.FileServerListStorage
 import io.siggi.togethertunes.shared.servers.ServerList
@@ -54,6 +57,7 @@ class MainActivity : ComponentActivity() {
         val serverList = ServerList(FileServerListStorage(File(filesDir, "servers.json").path), tokens) // not-ui
         val sessions = SessionManager(serverList, tokens)
         val players = AndroidPlayback.factory(this)
+        val previews = AndroidPlayback.previewFactory(this)
         val playback = DebugPlayback(players = players, prefs = FileKeyValueStore(File(filesDir, "prefs").path)) // not-ui
         val scope = MainScope()
         val model = AppViewModel(
@@ -66,6 +70,7 @@ class MainActivity : ComponentActivity() {
                 DebugViewModel(serverList, tokens, sessions, playback, scope, profile.name, profile.signInChoices)
             },
             onFullscreen = { toggleFullscreen() },
+            previewPlayers = { PlatformPreviewPlayer(previews) },
         )
         app = model
         model.start()
@@ -75,7 +80,9 @@ class MainActivity : ComponentActivity() {
                 val screen by model.screen.collectAsState()
                 Back(model, screen)
                 MediaSession(screen)
-                AppRoot(model, remember { launcher }, video = { m -> PlayerVideo(players, m) })
+                val picker = rememberAndroidImagePicker()
+                val itemTools = remember(picker) { ItemToolsEnv(previewVideo = { m -> PlayerVideo(previews, m) }, imagePicker = picker) }
+                AppRoot(model, remember { launcher }, video = { m -> PlayerVideo(players, m) }, itemTools = itemTools)
             }
         }
     }

@@ -280,6 +280,8 @@ class FrameViewModel(
     linkImportApi: LinkImportApi? = null,
     /** The item page's server calls (null: the item page shows only its title). */
     itemApi: ItemApi? = null,
+    /** Makes the item page's player (the trim preview; null: no player on the page). */
+    private val previewPlayers: (() -> io.siggi.togethertunes.shared.player.PreviewPlayer)? = null,
     nowMs: () -> Double = MonotonicClock::nowMs,
 ) {
     /** The library lists in the middle ([LibraryLists.list] for a list route), or null without [libraryApi]. */
@@ -306,6 +308,9 @@ class FrameViewModel(
     private val mute = MuteState()
     private var volume = parseVolume(prefs?.get(VOLUME_KEY))
     private var showQr = prefs?.get(SHOW_QR_KEY) == "1"
+
+    /** The item page's player plays: the room is silent meanwhile (not the listener's mute). */
+    private var previewDucked = false
     private var error: String? = null
 
     private var room: FrameRoom? = null
@@ -619,6 +624,10 @@ class FrameViewModel(
         override fun addFromLink(options: AddLinkOptions) {
             addLink?.open(options)
         }
+
+        override fun findVideo(itemId: String) {
+            items?.findVideoNext(itemId)
+        }
     }
 
     /** The item page's view of the frame: the user's playlists, and the sidebar's refresh. */
@@ -626,6 +635,20 @@ class FrameViewModel(
         override val playlists get() = playlistManager.playlists
 
         override fun libraryChanged() = refreshLibrary()
+
+        override val canImportLinks: Boolean get() = me?.permissions?.contains(IMPORT_LINKS_PERMISSION) == true
+
+        override val canPreview: Boolean get() = previewPlayers != null
+
+        override fun previewPlayer() = previewPlayers?.invoke()
+
+        override val previewGain: Double get() = if (mute.muted) 0.0 else volumeGain(volume.toDouble())
+
+        override fun duckRoom(on: Boolean) {
+            if (previewDucked == on) return
+            previewDucked = on
+            applyVolume()
+        }
     }
 
     /** A link was added: the list shown loads again with the notice, and the sidebar's counts follow. */
@@ -747,7 +770,7 @@ class FrameViewModel(
     }
 
     private fun applyVolume() {
-        room?.setVolume(volumeGain(volume.toDouble()), mute.muted)
+        room?.setVolume(volumeGain(volume.toDouble()), mute.muted || previewDucked)
     }
 
     private fun canHeartNow(): Boolean = canHeart(me?.kind?.ifEmpty { null } ?: ActorKind.USER)

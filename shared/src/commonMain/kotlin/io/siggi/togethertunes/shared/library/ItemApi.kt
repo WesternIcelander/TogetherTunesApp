@@ -8,6 +8,14 @@ import io.siggi.togethertunes.shared.api.ApiException
 import io.siggi.togethertunes.shared.api.model.ApiJson
 import io.siggi.togethertunes.shared.api.model.ItemDetails
 import io.siggi.togethertunes.shared.api.model.JobView
+import io.siggi.togethertunes.shared.api.model.LibraryEntry
+import io.siggi.togethertunes.shared.api.model.LinkedItem
+import io.siggi.togethertunes.shared.api.model.LookupResult
+import io.siggi.togethertunes.shared.api.model.MediaUrls
+import io.siggi.togethertunes.shared.api.model.VideoCandidate
+import io.siggi.togethertunes.shared.api.model.VideoPickResult
+import io.siggi.togethertunes.shared.api.model.VideoSearchResult
+import io.siggi.togethertunes.shared.listen.mediaUrls
 import io.siggi.togethertunes.shared.api.model.Playlist
 import io.siggi.togethertunes.shared.api.model.ShowInfo
 import io.siggi.togethertunes.shared.session.AccountSession
@@ -50,7 +58,44 @@ interface ItemApi {
 
     /** The absolute URL of a server path (the cover, Copy link). */
     fun absoluteUrl(path: String): String
+
+    // ---- The item tools (each defaults to "not available" so fakes only implement what they test) ----
+
+    /** `POST /api/items/{id}/trim` with [body] (the video and / or audio trim) → the item. */
+    suspend fun trim(id: String, body: JsonObject): ItemDetails = unsupported()
+
+    /** `POST /api/items/{id}/undo`: back to the previous media version → the item. */
+    suspend fun undo(id: String): ItemDetails = unsupported()
+
+    /** `DELETE /api/admin/items/{id}`: Delete record (admins). */
+    suspend fun deleteRecord(id: String): Unit = unsupported()
+
+    /** `PUT /api/items/{id}/links` with [body] (`{links: [...]}`) → the item. */
+    suspend fun setLinks(id: String, body: JsonObject): ItemDetails = unsupported()
+
+    /** `GET /api/library?q=…&limit=10`: the user's library items matching [query], for the linked media editor. */
+    suspend fun searchLibrary(query: String): List<LinkedItem> = unsupported()
+
+    /** `POST /api/items/{id}/video-search`: Find a music video's candidates. */
+    suspend fun videoSearch(id: String): List<VideoCandidate> = unsupported()
+
+    /** `POST /api/items/{id}/video-search/pick {videoId}`: imports and links the picked video. */
+    suspend fun videoPick(id: String, videoId: String): VideoPickResult = unsupported()
+
+    /** `POST /api/items/{id}/lookup` with [body] (`{}` or a picked album). */
+    suspend fun lookup(id: String, body: JsonObject): LookupResult = unsupported()
+
+    /** `PUT /api/items/{id}/cover {lookupToken}`: the lookup's cover becomes the item's → the item. */
+    suspend fun applyLookupCover(id: String, lookupToken: String): ItemDetails = unsupported()
+
+    /** `PUT /api/items/{id}/cover` with an image (JPEG, PNG or WebP) → the item. */
+    suspend fun uploadCover(id: String, bytes: ByteArray, contentType: String): ItemDetails = unsupported()
+
+    /** `POST /api/items/{id}/media-urls`: signed URLs of the current version (the preview player needs no headers). */
+    suspend fun mediaUrls(id: String): MediaUrls = unsupported()
 }
+
+private fun unsupported(): Nothing = throw UnsupportedOperationException("not available") // not-ui
 
 /** [ItemApi] over an account's API client ([AccountSession.api]). */
 class SessionItemApi(private val api: ApiClient) : ItemApi {
@@ -93,6 +138,48 @@ class SessionItemApi(private val api: ApiClient) : ItemApi {
     )
 
     override fun absoluteUrl(path: String): String = api.absoluteUrl(path)
+
+    private fun itemPath(id: String): String = ITEMS_PATH + id.encodeURLPathPart()
+
+    override suspend fun trim(id: String, body: JsonObject): ItemDetails =
+        api.request(HttpMethod.Post, itemPath(id) + "/trim", ItemDetails.serializer(), body)
+
+    override suspend fun undo(id: String): ItemDetails = api.request(HttpMethod.Post, itemPath(id) + "/undo", ItemDetails.serializer())
+
+    override suspend fun deleteRecord(id: String) = api.delete("/api/admin/items/" + id.encodeURLPathPart())
+
+    override suspend fun setLinks(id: String, body: JsonObject): ItemDetails =
+        api.request(HttpMethod.Put, itemPath(id) + "/links", ItemDetails.serializer(), body)
+
+    override suspend fun searchLibrary(query: String): List<LinkedItem> =
+        api.page(LIBRARY_PATH.trimEnd('/') + "?q=" + query.encodeURLParameter(), LibraryEntry.serializer(), limit = 10).items.map { e ->
+            LinkedItem(e.item.id, e.item.title, e.item.artist, status = e.item.status, mediaType = e.item.mediaType)
+        }
+
+    override suspend fun videoSearch(id: String): List<VideoCandidate> =
+        api.request(HttpMethod.Post, itemPath(id) + "/video-search", VideoSearchResult.serializer()).candidates
+
+    override suspend fun videoPick(id: String, videoId: String): VideoPickResult = api.request(
+        HttpMethod.Post,
+        itemPath(id) + "/video-search/pick",
+        VideoPickResult.serializer(),
+        JsonObject(mapOf("videoId" to JsonPrimitive(videoId))),
+    )
+
+    override suspend fun lookup(id: String, body: JsonObject): LookupResult =
+        api.request(HttpMethod.Post, itemPath(id) + "/lookup", LookupResult.serializer(), body)
+
+    override suspend fun applyLookupCover(id: String, lookupToken: String): ItemDetails = api.request(
+        HttpMethod.Put,
+        itemPath(id) + "/cover",
+        ItemDetails.serializer(),
+        JsonObject(mapOf("lookupToken" to JsonPrimitive(lookupToken))),
+    )
+
+    override suspend fun uploadCover(id: String, bytes: ByteArray, contentType: String): ItemDetails =
+        api.requestBytes(HttpMethod.Put, itemPath(id) + "/cover", ItemDetails.serializer(), bytes, contentType.ifEmpty { "application/octet-stream" }) // not-ui
+
+    override suspend fun mediaUrls(id: String): MediaUrls = api.mediaUrls(id)
 
     @Serializable
     private data class Holding(val playlists: List<Playlist> = emptyList())

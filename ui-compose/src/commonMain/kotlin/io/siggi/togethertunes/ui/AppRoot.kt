@@ -39,11 +39,13 @@ import io.siggi.togethertunes.ui.frame.CoverImage
 import io.siggi.togethertunes.ui.frame.CoverPlaceholder
 import io.siggi.togethertunes.ui.frame.Frame
 import io.siggi.togethertunes.ui.frame.frameActions
+import io.siggi.togethertunes.ui.library.ItemToolsEnv
+import io.siggi.togethertunes.ui.library.ProvideItemToolsEnv
 
 /**
  * The app's window on [app]: signing in (the debug screen's server and sign-in screens for now), the frame
  * of the signed-in account, or the debug screen from the account menu. [video] draws the platform's player
- * picture.
+ * picture; [itemTools] are the platform's parts of the item page's tools (its player's picture, the image picker).
  */
 @Composable
 fun AppRoot(
@@ -51,6 +53,7 @@ fun AppRoot(
     launcher: AppLoginLauncher,
     video: @Composable (Modifier) -> Unit,
     modifier: Modifier = Modifier,
+    itemTools: ItemToolsEnv = ItemToolsEnv(),
 ) {
     val screen by app.screen.collectAsState()
     when (val s = screen) {
@@ -66,7 +69,7 @@ fun AppRoot(
                 DebugScreen(s.debug, launcher, video, Modifier.weight(1f))
             }
         }
-        is AppScreen.Frame -> FrameScreen(s.frame, video, modifier.safeDrawingPadding())
+        is AppScreen.Frame -> ProvideItemToolsEnv(itemTools) { FrameScreen(s.frame, video, modifier.safeDrawingPadding()) }
     }
 }
 

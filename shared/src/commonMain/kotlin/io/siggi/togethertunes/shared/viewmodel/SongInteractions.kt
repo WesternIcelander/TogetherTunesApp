@@ -51,6 +51,9 @@ interface SongHost {
 
     /** Opens the Add from link dialog for [options]. */
     fun addFromLink(options: AddLinkOptions) = Unit
+
+    /** Find a music video… for [itemId]: its item page opens next with the search started. */
+    fun findVideo(itemId: String) = Unit
 }
 
 /** A song row's open menu: the row, its title (the menu's heading) and the entries. */
@@ -370,8 +373,11 @@ class SongInteractions(
             is SongMenuEntry.PlayNow -> scope.launch { addOne(target(entry.itemId), DoubleClickAction.PLAY_NOW, OPEN_ROOM_FIRST_DOUBLE) }
             is SongMenuEntry.Queue -> scope.launch { addOne(target(entry.itemId), DoubleClickAction.QUEUE, OPEN_ROOM_FIRST_DOUBLE) }
             is SongMenuEntry.OpenUrl -> return SongEffect.OpenUrl(entry.url)
-            // The search itself comes with the item tools (A5): until then the item page.
-            SongMenuEntry.FindVideo -> open(row.route)
+            // The search runs on the song's item page (its dialog there; ItemTools).
+            SongMenuEntry.FindVideo -> {
+                host?.findVideo(row.itemId)
+                open(row.route)
+            }
             is SongMenuEntry.Song -> when (entry.action) {
                 SongAction.REQUEST -> scope.launch { addToQueue(listOf(item)) }
                 SongAction.PLAY_NOW -> scope.launch { addOne(item, DoubleClickAction.PLAY_NOW, OPEN_ROOM_FIRST_DOUBLE) }

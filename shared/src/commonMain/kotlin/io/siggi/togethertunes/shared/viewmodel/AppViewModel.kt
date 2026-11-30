@@ -77,6 +77,8 @@ class AppViewModel(
     private val linkImportApi: (AccountSession) -> LinkImportApi = { SessionLinkImportApi(it) },
     /** The item page's server calls (tests pass fakes). */
     private val itemApi: (AccountSession) -> ItemApi = { SessionItemApi(it) },
+    /** Makes the item page's own player (the trim preview, apart from the room's players); null: none. */
+    private val previewPlayers: (() -> io.siggi.togethertunes.shared.player.PreviewPlayer)? = null,
 ) {
     private var ownsScope = false
 
@@ -207,6 +209,7 @@ class AppViewModel(
             playlistApi = playlistApi(session),
             linkImportApi = linkImportApi(session),
             itemApi = itemApi(session),
+            previewPlayers = previewPlayers,
         )
         mutableScreen.value = AppScreen.Frame(frame, server?.name.orEmpty())
         frame.start()

@@ -15,6 +15,7 @@ import io.siggi.togethertunes.shared.api.model.ShowInfo
 import io.siggi.togethertunes.shared.library.ItemApi
 import io.siggi.togethertunes.shared.library.sourcePageUrl
 import io.siggi.togethertunes.shared.nav.Route
+import io.siggi.togethertunes.shared.player.PreviewPlayer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -33,8 +34,9 @@ import kotlinx.serialization.json.JsonPrimitive
 // `media.ts` `watchItem`; first while a job is queued or running, else at the bottom), the actions the
 // server allows (`you.*`: Add to / Remove from my library, Retry, Pin / Unpin, Purge media; Copy link and Add to
 // playlist for everyone signed in), the playlists of the user's that hold it, and Edit details (open by default):
-// title, artists, album and the song details (`songdetails.ts`), media type and show. The item tools (trim, undo,
-// linked media, find a music video, look up details, replace artwork, delete record) are their own step.
+// title, artists, album and the song details (`songdetails.ts`), media type and show. The item tools (the player and
+// trim, linked media, find a music video, look up details, replace artwork) are [ItemTools] ([tools]); Undo and
+// Delete record are actions here.
 // UI-free: every platform draws [ItemPageState]. The server enforces every rule.
 
 /** A label and value of the details list. */
@@ -66,6 +68,15 @@ enum class ItemAction(val label: String) {
     PIN("Pin"),
     UNPIN("Unpin"),
     PURGE("Purge media"),
+
+    /** Undo the last media change (labelled with its time: [ItemPageState.undoLabel]). */
+    UNDO("Undo"),
+
+    /** Find a music video… (no linked video yet; may import links). */
+    FIND_VIDEO("Find a music video…"),
+
+    /** Delete record (admins). */
+    DELETE_RECORD("Delete record"),
 }
 
 /** One of the user's playlists holding the item (it opens there). */
@@ -88,7 +99,7 @@ sealed class ItemQuestion {
         val showFields: Boolean get() = fields.mediaType == MediaType.SHOW
     }
 
-    enum class ConfirmKind { PURGE, REMOVE_FROM_LIBRARY }
+    enum class ConfirmKind { PURGE, REMOVE_FROM_LIBRARY, DELETE_RECORD }
 }
 
 /** Edit details: the form's values as typed, its problems, and whether it is open. */
@@ -149,9 +160,14 @@ data class ItemPageState(
     val notice: String? = null,
     val error: String? = null,
     val question: ItemQuestion? = null,
-    /** The record is gone (it was deleted elsewhere). */
+    /** The record is gone (Delete record, or it was deleted elsewhere). */
     val deleted: Boolean = false,
-)
+    /** Undo's label, "Undo the change from 14:32", while a media change can be undone. */
+    val undoLabel: String? = null,
+) {
+    /** The label of action [a] (Undo's names the change's time). */
+    fun labelOf(a: ItemAction): String = if (a == ItemAction.UNDO) undoLabel ?: a.label else a.label
+}
 
 /** The frame's side of the item page. */
 interface ItemHost {
@@ -160,6 +176,21 @@ interface ItemHost {
 
     /** The library changed (an add, a removal): the sidebar's counts load again. */
     fun libraryChanged()
+
+    /** May import links (`library.youtube`): Find a music video…. */
+    val canImportLinks: Boolean get() = false
+
+    /** This platform has a player for the page (the trim preview). */
+    val canPreview: Boolean get() = false
+
+    /** A new player for the page (released when the page goes); null: none. */
+    fun previewPlayer(): PreviewPlayer? = null
+
+    /** The listener's volume as a gain (0 when muted): the page's player follows it. */
+    val previewGain: Double get() = 1.0
+
+    /** While the page's player plays, the room is silent ([on]); never the listener's own mute. */
+    fun duckRoom(on: Boolean) = Unit
 }
 
 /**
@@ -173,8 +204,15 @@ class ItemPageViewModel(
     private val host: ItemHost? = null,
     private val timeText: (Long) -> String = ::dateTimeText,
     private val pollMs: Long = POLL_MS,
+    /** Undo's time ("14:32" today, else "Nov 3 14:32"). */
+    private val undoTimeText: (Long) -> String = ::undoTimeNow,
+    toolsTickMs: Long = ItemTools.TICK_MS,
+    toolsSearchDelayMs: Long = ItemTools.SEARCH_DELAY_MS,
 ) {
     private val mutableState = MutableStateFlow(ItemPageState(id))
+
+    /** The item tools (the player and trim, linked media, find a music video, look up details, replace artwork). */
+    val tools: ItemTools = ItemTools(api, scope, host, toolsPage(), toolsTickMs, toolsSearchDelayMs)
 
     /** What the page shows. */
     val state: StateFlow<ItemPageState> = mutableState.asStateFlow()
@@ -203,6 +241,13 @@ class ItemPageViewModel(
         refresh()
     }
 
+    private var findVideoOnLoad = false
+
+    /** Find a music video… as soon as the item has loaded (the song menu's entry opened this page). */
+    fun findVideoOnLoad() {
+        if (item != null) tools.findVideo() else findVideoOnLoad = true
+    }
+
     /** Try again after the page couldn't be loaded. */
     fun retryLoad() {
         if (closed) return
@@ -215,6 +260,7 @@ class ItemPageViewModel(
         closed = true
         pollJob?.cancel()
         holdingJob?.cancel()
+        tools.close()
     }
 
     // ---- Actions ----
@@ -235,6 +281,10 @@ class ItemPageViewModel(
             ItemAction.PIN -> run(PINNED) { api.setPinned(it.id, true) }
             ItemAction.UNPIN -> run(UNPINNED) { api.setPinned(it.id, false) }
             ItemAction.PURGE -> ask(ItemQuestion.Confirm(ItemQuestion.ConfirmKind.PURGE, PURGE_QUESTION, DELETE, danger = true))
+            ItemAction.UNDO -> run(UNDONE) { api.undo(it.id) }
+            ItemAction.FIND_VIDEO -> tools.findVideo()
+            ItemAction.DELETE_RECORD ->
+                ask(ItemQuestion.Confirm(ItemQuestion.ConfirmKind.DELETE_RECORD, DELETE_RECORD_QUESTION, DELETE, danger = true))
         }
         return null
     }
@@ -272,6 +322,7 @@ class ItemPageViewModel(
             ItemQuestion.ConfirmKind.PURGE -> run(PURGED) { api.purge(it.id) }
             ItemQuestion.ConfirmKind.REMOVE_FROM_LIBRARY ->
                 run(REMOVED_FROM_LIBRARY, libraryChanged = true) { api.removeFromLibrary(it.id) }
+            ItemQuestion.ConfirmKind.DELETE_RECORD -> deleteRecord(it.id)
         }
     }
 
@@ -354,26 +405,71 @@ class ItemPageViewModel(
         }
         updateEdit { x -> x.copy(fieldErrors = emptyMap(), error = null, saving = true) }
         update { s -> s.copy(notice = null, error = null) }
+        // the details, then the linked media when they changed (the whole list)
+        val links = tools.editedLinks()
         scope.launch {
             try {
-                val updated = api.update(it.id, JsonObject(body))
+                var updated = api.update(it.id, JsonObject(body))
                 if (closed) return@launch
+                if (links != null && !sameLinks(links, it.links.map(EditLink::of))) {
+                    // a refused list keeps the form as it is (the details are saved), with the reason below
+                    update { s -> s.copy(notice = ItemTools.DETAILS_SAVED) }
+                    updated = api.setLinks(it.id, linksBody(links))
+                    if (closed) return@launch
+                }
                 show(updated, job, resetForms = true)
                 update { s -> s.copy(notice = SAVED) }
                 restartPolling()
             } catch (ex: CancellationException) {
                 throw ex
             } catch (ex: Exception) {
-                val code = (ex as? ApiException)?.code
-                val field = code?.let { c -> fieldOfError(c) }
+                val api = ex as? ApiException
+                val field = api?.code?.let { c -> fieldOfError(c) }
+                val text = if (api?.code == INVALID_LINK) invalidLinkText(api.error?.reason) else message(ex)
+                if (api?.code == INVALID_LINK) tools.linksRefused(text)
                 updateEdit { x ->
-                    x.copy(saving = false, fieldErrors = if (field != null) mapOf(field to message(ex)) else emptyMap(), error = message(ex))
+                    x.copy(saving = false, fieldErrors = if (field != null) mapOf(field to message(ex)) else emptyMap(), error = text)
                 }
             }
         }
     }
 
     // ---- Internals ----
+
+    private fun deleteRecord(itemId: String) {
+        update { it.copy(working = true, notice = null, error = null) }
+        scope.launch {
+            try {
+                api.deleteRecord(itemId)
+                if (closed) return@launch
+                pollJob?.cancel()
+                holdingJob?.cancel()
+                tools.deleted()
+                update { it.copy(working = false, deleted = true, notice = DELETED, actions = emptyList(), edit = null, processing = null) }
+                host?.libraryChanged()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                update { it.copy(working = false, error = message(e)) }
+            }
+        }
+    }
+
+    private fun toolsPage(): ToolsPage = object : ToolsPage {
+        override val item: ItemDetails? get() = this@ItemPageViewModel.item
+
+        override fun notice(text: String) = update { it.copy(notice = text, error = null) }
+
+        override fun error(text: String) = update { it.copy(error = text, notice = null) }
+
+        override fun saved(updated: ItemDetails) {
+            if (closed) return
+            show(updated, job, resetForms = true)
+            restartPolling()
+        }
+
+        override fun reload() = restartPolling()
+    }
 
     private fun removeFromLibrary() {
         val it = item ?: return
@@ -500,7 +596,13 @@ class ItemPageViewModel(
                 reset || s.edit == null -> editFrom(i)
                 else -> s.edit
             },
+            undoLabel = i.undo?.let { u -> undoLabel(undoTimeText(u.changedAt)) },
         )
+        tools.itemChanged(i, j, reset)
+        if (findVideoOnLoad) {
+            findVideoOnLoad = false
+            tools.findVideo()
+        }
         if (i.you.inLibrary && (wasInLibrary != true || reset || s.inPlaylists == null)) loadHolding(i.id)
     }
 
@@ -592,7 +694,10 @@ class ItemPageViewModel(
         add(ItemAction.COPY_LINK)
         if (i.you.canRetry) add(ItemAction.RETRY)
         if (i.you.canPin) add(if (i.pinned != null) ItemAction.UNPIN else ItemAction.PIN)
+        if (i.undo != null) add(ItemAction.UNDO)
+        if (host?.canImportLinks == true && i.links.none { l -> l.type != LinkType.EXTERNAL && l.item != null }) add(ItemAction.FIND_VIDEO)
         if (i.you.canPurge && i.status != ItemStatus.PURGED) add(ItemAction.PURGE)
+        if (i.you.canDeleteRecord) add(ItemAction.DELETE_RECORD)
     }
 
     private fun update(f: (ItemPageState) -> ItemPageState) {
@@ -636,6 +741,12 @@ class ItemPageViewModel(
         const val UNPINNED = "Unpinned."
         const val PURGED = "Purged."
         const val SAVED = "Saved."
+        const val UNDONE = "Undone."
+        const val DELETED = "Deleted."
+        const val RECORD_DELETED = "The item's record was deleted."
+        const val DELETE_RECORD_QUESTION = "Delete this item entirely, as if it had never existed? Its media, its entries in every library," +
+            " playlist and room history, and its jobs go. This can't be undone."
+        private const val INVALID_LINK = "invalid_link" // not-ui
         const val LINK_COPIED = "Link copied."
         const val COPY_FAILED = "Couldn't copy the link."
         const val CHECK_FIELDS = "Check the fields marked above."
@@ -675,6 +786,9 @@ class ItemPageViewModel(
         fun removeQuestion(names: List<String>): String =
             "This also removes it from " + names.joinToString(", ") { "\"" + it + "\"" } + ". Remove it from your library?"
 
+        /** "Undo the change from 14:32". */
+        fun undoLabel(time: String): String = "Undo the change from $time"
+
         /** "Added to <playlist> (and your library)." */
         fun addedTo(name: String): String = "Added to $name (and your library)."
 
@@ -705,15 +819,28 @@ class ItemPages(
 ) {
     private var current: ItemPageViewModel? = null
 
+    private var findVideoFor: String? = null
+
     /** The view model of [route], started; null when [route] isn't an item page. */
     fun page(route: Route): ItemPageViewModel? {
         if (route !is Route.Item) return null
-        current?.let { if (it.id == route.id) return it }
-        current?.close()
-        val vm = ItemPageViewModel(route.id, api, scope, host)
-        current = vm
-        vm.start()
+        val vm = current?.takeIf { it.id == route.id } ?: run {
+            current?.close()
+            ItemPageViewModel(route.id, api, scope, host).also {
+                current = it
+                it.start()
+            }
+        }
+        if (findVideoFor == route.id) {
+            findVideoFor = null
+            vm.findVideoOnLoad()
+        }
         return vm
+    }
+
+    /** The song menu's Find a music video…: the search starts when [itemId]'s page shows next. */
+    fun findVideoNext(itemId: String) {
+        findVideoFor = itemId
     }
 
     /** The loaded title of [route] while its page is the one kept, else null. */
@@ -731,3 +858,7 @@ class ItemPages(
         current = null
     }
 }
+
+/** [changeTimeText] against now. */
+@OptIn(kotlin.time.ExperimentalTime::class)
+private fun undoTimeNow(ms: Long): String = changeTimeText(ms, kotlin.time.Clock.System.now().toEpochMilliseconds())

@@ -64,6 +64,8 @@ import io.siggi.togethertunes.shared.viewmodel.ItemPageViewModel
 import io.siggi.togethertunes.shared.viewmodel.ItemPageViewModel.Companion as I
 import io.siggi.togethertunes.shared.viewmodel.ItemProcessing
 import io.siggi.togethertunes.shared.viewmodel.ItemQuestion
+import io.siggi.togethertunes.shared.viewmodel.ItemTools
+import io.siggi.togethertunes.shared.viewmodel.ItemToolsState
 import io.siggi.togethertunes.shared.viewmodel.mediaTypeLabel
 import io.siggi.togethertunes.ui.frame.CoverImage
 import io.siggi.togethertunes.ui.frame.FrameIcons
@@ -72,8 +74,10 @@ import io.siggi.togethertunes.ui.frame.FrameIcons
 // badge), the artist and the details; the warnings and notes; Processing at the top while a job is queued or
 // running (with its bar), else at the bottom; the action buttons the server allows (Add to / Remove from my
 // library, Copy link, Retry, Pin / Unpin, Purge media), Add to playlist… and Open in browser; the user's playlists
-// holding it; and Edit details (open by default). What it shows is the shared ItemPageViewModel's; questions are
-// AlertDialogs, the playlist picker a DropdownMenu, the media type a menu button.
+// holding it; and Edit details (open by default). The item tools (ItemTools.kt): the player, the Linked media section,
+// Look up details, Replace artwork and the linked media editor in Edit details, the Trim section, and Find a music
+// video's dialog. What it shows is the shared ItemPageViewModel's; questions are AlertDialogs, the playlist picker a
+// DropdownMenu, the media type a menu button.
 
 /** The wide layout's item page: its own scrolling column. */
 @Composable
@@ -91,6 +95,7 @@ fun ItemPageScreen(vm: ItemPageViewModel, navigate: (Route) -> Unit, cover: Cove
 @Composable
 fun ItemPageContent(vm: ItemPageViewModel, navigate: (Route) -> Unit, cover: CoverImage, wide: Boolean, showTitle: Boolean) {
     val s by vm.state.collectAsState()
+    val t by vm.tools.state.collectAsState()
     Column(
         Modifier.fillMaxWidth().padding(horizontal = if (wide) 0.dp else 16.dp).testTag("item.page"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -105,15 +110,30 @@ fun ItemPageContent(vm: ItemPageViewModel, navigate: (Route) -> Unit, cover: Cov
                 s.failure?.let { ErrorLine(it, "item.failure") }
                 OutlinedButton(onClick = vm::retryLoad, modifier = Modifier.testTag("item.tryAgain")) { Text(I.TRY_AGAIN) }
             }
-            ItemLoad.READY -> ReadyPage(s, vm, navigate, cover, wide, showTitle)
+            ItemLoad.READY -> ReadyPage(s, t, vm, navigate, cover, wide, showTitle)
         }
     }
     ItemDialogs(s.question, vm)
+    t.videoSearch?.let { VideoSearchDialog(it, vm.tools) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ReadyPage(s: ItemPageState, vm: ItemPageViewModel, navigate: (Route) -> Unit, cover: CoverImage, wide: Boolean, showTitle: Boolean) {
+private fun ReadyPage(
+    s: ItemPageState,
+    t: ItemToolsState,
+    vm: ItemPageViewModel,
+    navigate: (Route) -> Unit,
+    cover: CoverImage,
+    wide: Boolean,
+    showTitle: Boolean,
+) {
+    if (s.deleted) {
+        Text(I.RECORD_DELETED, modifier = Modifier.testTag("item.deleted"))
+        s.notice?.let { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("item.notice")) }
+        s.error?.let { ErrorLine(it, "item.error") }
+        return
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Box(Modifier.semantics { contentDescription = I.COVER }.testTag("item.cover")) { cover(s.coverUrl, if (wide) 160.dp else 96.dp) }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -145,9 +165,12 @@ private fun ReadyPage(s: ItemPageState, vm: ItemPageViewModel, navigate: (Route)
     for ((i, w) in s.warnings.withIndex()) ErrorLine(w, "item.warning.$i")
     for ((i, n) in s.notes.withIndex()) Muted(n, "item.note.$i")
     s.processing?.takeIf { it.first }?.let { Processing(it, vm) }
+    // The player: in the Trim section when it shows, else here.
+    if (!t.trimShown) t.player?.let { ItemPlayer(it, vm.tools, Modifier.widthIn(max = 640.dp)) }
     Actions(s, vm)
     s.notice?.let { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("item.notice")) }
     s.error?.let { ErrorLine(it, "item.error") }
+    LinkedMediaSection(t.links, navigate)
     s.inPlaylists?.let { lists ->
         Column(Modifier.testTag("item.playlists")) {
             SectionHeading(I.IN_PLAYLISTS)
@@ -159,7 +182,8 @@ private fun ReadyPage(s: ItemPageState, vm: ItemPageViewModel, navigate: (Route)
             }
         }
     }
-    s.edit?.let { EditDetails(it, vm) }
+    s.edit?.let { EditDetails(it, t, vm, navigate, cover) }
+    if (t.trimShown) TrimSection(t, vm.tools, wide)
     s.processing?.takeIf { !it.first }?.let { Processing(it, vm) }
 }
 
@@ -175,7 +199,7 @@ private fun Actions(s: ItemPageState, vm: ItemPageViewModel) {
         modifier = Modifier.testTag("item.actions"),
     ) {
         for (a in s.actions) {
-            val danger = a == ItemAction.PURGE
+            val danger = a == ItemAction.PURGE || a == ItemAction.DELETE_RECORD
             OutlinedButton(
                 onClick = {
                     val copy = vm.act(a)
@@ -193,7 +217,7 @@ private fun Actions(s: ItemPageState, vm: ItemPageViewModel) {
                 enabled = !s.working,
                 colors = if (danger) ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error) else ButtonDefaults.outlinedButtonColors(),
                 modifier = Modifier.testTag("item.action." + a.name),
-            ) { Text(a.label) }
+            ) { Text(s.labelOf(a)) }
         }
         if (s.canAddToPlaylist) PlaylistPicker(s, vm)
         s.sourceUrl?.let { url ->
@@ -268,7 +292,7 @@ private fun Processing(p: ItemProcessing, vm: ItemPageViewModel) {
 // ---- Edit details ----
 
 @Composable
-private fun EditDetails(e: ItemEditState, vm: ItemPageViewModel) {
+private fun EditDetails(e: ItemEditState, t: ItemToolsState, vm: ItemPageViewModel, navigate: (Route) -> Unit, cover: CoverImage) {
     Surface(tonalElevation = 1.dp, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().testTag("item.edit")) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
@@ -280,13 +304,17 @@ private fun EditDetails(e: ItemEditState, vm: ItemPageViewModel) {
                 Icon(if (e.open) FrameIcons.ExpandLess else FrameIcons.ExpandMore, contentDescription = null)
                 Text(I.EDIT_DETAILS, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 4.dp))
             }
-            if (e.open) EditForm(e, vm)
+            if (e.open) {
+                t.lookup?.let { LookupPanel(it, vm.tools, cover) }
+                t.artwork?.let { ArtworkButton(it, vm.tools) }
+                EditForm(e, t, vm, navigate)
+            }
         }
     }
 }
 
 @Composable
-private fun EditForm(e: ItemEditState, vm: ItemPageViewModel) {
+private fun EditForm(e: ItemEditState, t: ItemToolsState, vm: ItemPageViewModel, navigate: (Route) -> Unit) {
     val enabled = !e.saving
     Field(I.TITLE, e.title, "title", enabled, onChange = vm::setTitle)
     Artists(e, vm, enabled)
@@ -310,6 +338,7 @@ private fun EditForm(e: ItemEditState, vm: ItemPageViewModel) {
             }
         }
     }
+    t.linkEditor?.let { LinkEditor(it, vm.tools, enabled, navigate) }
     Button(onClick = vm::save, enabled = enabled, modifier = Modifier.testTag("item.edit.save")) { Text(I.SAVE) }
     e.error?.let { ErrorLine(it, "item.edit.error") }
 }

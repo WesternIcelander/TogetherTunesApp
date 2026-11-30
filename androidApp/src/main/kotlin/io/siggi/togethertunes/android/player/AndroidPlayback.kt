@@ -31,6 +31,20 @@ object AndroidPlayback {
         return f
     }
 
+    private var previewFactory: ExoPlatformPlayerFactory? = null
+
+    /**
+     * The item page's own player factory (the trim preview): apart from the room's, so its picture and the media
+     * session stay the room's.
+     */
+    @MainThread
+    fun previewFactory(context: Context): ExoPlatformPlayerFactory {
+        previewFactory?.let { return it }
+        val f = ExoPlatformPlayerFactory(context.applicationContext)
+        previewFactory = f
+        return f
+    }
+
     /** The media session's player (made by [PlaybackService] when it starts). */
     @MainThread
     fun sessionPlayer(context: Context): PlaybackSessionPlayer {
