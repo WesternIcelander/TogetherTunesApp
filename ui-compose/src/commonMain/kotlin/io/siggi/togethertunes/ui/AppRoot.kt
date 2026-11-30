@@ -1,0 +1,104 @@
+package io.siggi.togethertunes.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
+import coil3.network.NetworkHeaders
+import coil3.network.httpHeaders
+import coil3.request.ImageRequest
+import io.siggi.togethertunes.shared.auth.AppLoginLauncher
+import io.siggi.togethertunes.shared.viewmodel.AppScreen
+import io.siggi.togethertunes.shared.viewmodel.AppViewModel
+import io.siggi.togethertunes.shared.viewmodel.FrameViewModel
+import io.siggi.togethertunes.ui.debug.DebugScreen
+import io.siggi.togethertunes.ui.frame.CoverImage
+import io.siggi.togethertunes.ui.frame.CoverPlaceholder
+import io.siggi.togethertunes.ui.frame.WideFrame
+import io.siggi.togethertunes.ui.frame.frameActions
+
+/**
+ * The app's window on [app]: signing in (the debug screen's server and sign-in screens for now), the frame
+ * of the signed-in account, or the debug screen from the account menu. [video] draws the platform's player
+ * picture.
+ */
+@Composable
+fun AppRoot(
+    app: AppViewModel,
+    launcher: AppLoginLauncher,
+    video: @Composable (Modifier) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val screen by app.screen.collectAsState()
+    when (val s = screen) {
+        AppScreen.Loading -> Surface(modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        }
+        is AppScreen.SignIn -> DebugScreen(s.debug, launcher, video, modifier)
+        is AppScreen.Debug -> Surface(modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+                TextButton(onClick = app::closeDebug, modifier = Modifier.padding(horizontal = 8.dp).testTag("app.closeDebug")) {
+                    Text(AppViewModel.CLOSE_DEBUG)
+                }
+                DebugScreen(s.debug, launcher, video, Modifier.weight(1f))
+            }
+        }
+        is AppScreen.Frame -> FrameScreen(s.frame, video, modifier.safeDrawingPadding())
+    }
+}
+
+/** The frame of [frame] (the wide layout; the narrow one follows in its own step). */
+@Composable
+fun FrameScreen(frame: FrameViewModel, video: @Composable (Modifier) -> Unit, modifier: Modifier = Modifier) {
+    val state by frame.state.collectAsState()
+    val progress by frame.progress.collectAsState()
+    val nav by frame.nav.state.collectAsState()
+    val actions = remember(frame) { frameActions(frame) }
+    var headers by remember(frame) { mutableStateOf<Map<String, String>?>(null) }
+    LaunchedEffect(frame) { headers = frame.imageHeaders() }
+    val cover = remember(headers) { coverImage(headers.orEmpty()) }
+    WideFrame(state, progress, nav.route, actions, video, modifier, cover)
+}
+
+/** Covers through Coil with [headers] (the account's bearer header); the placeholder without a picture. */
+fun coverImage(headers: Map<String, String>): CoverImage = { url, size -> Cover(url, size, headers) }
+
+@Composable
+private fun Cover(url: String?, size: Dp, headers: Map<String, String>) {
+    if (url == null) {
+        CoverPlaceholder(size)
+        return
+    }
+    val context = LocalPlatformContext.current
+    val request = remember(url, headers) {
+        val h = NetworkHeaders.Builder().apply { for ((k, v) in headers) set(k, v) }.build()
+        ImageRequest.Builder(context).data(url).httpHeaders(h).build()
+    }
+    Box(Modifier.size(size).clip(RoundedCornerShape(4.dp))) {
+        CoverPlaceholder(size)
+        AsyncImage(model = request, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(size))
+    }
+}

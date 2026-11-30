@@ -1,0 +1,220 @@
+package io.siggi.togethertunes.shared.viewmodel
+
+import io.siggi.togethertunes.shared.alone.UuidV7Generator
+import io.siggi.togethertunes.shared.auth.TokenStore
+import io.siggi.togethertunes.shared.frame.FrameApi
+import io.siggi.togethertunes.shared.frame.FrameRoom
+import io.siggi.togethertunes.shared.frame.ListenFrameRoom
+import io.siggi.togethertunes.shared.frame.SessionFrameApi
+import io.siggi.togethertunes.shared.servers.ServerList
+import io.siggi.togethertunes.shared.session.AccountSession
+import io.siggi.togethertunes.shared.session.SessionManager
+import io.siggi.togethertunes.shared.session.SessionState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+/** What the app's window shows. */
+sealed class AppScreen {
+    /** Starting (the server list is being read). */
+    data object Loading : AppScreen()
+
+    /**
+     * No account is signed in: add a server and sign in, on the A3 debug screen's server and sign-in
+     * screens for now (the app can't be used signed out; A8 builds the real servers and accounts screens).
+     */
+    data class SignIn(val debug: DebugViewModel) : AppScreen()
+
+    /** The app frame of the signed-in account. */
+    data class Frame(val frame: FrameViewModel, val serverName: String) : AppScreen()
+
+    /** The A3 debug screen, opened from the account menu (the frame's room is left while it shows). */
+    data class Debug(val debug: DebugViewModel) : AppScreen()
+}
+
+/**
+ * The app's window ([screen]): the frame of the account in use on the server in use, or signing in when
+ * there is none (or it was signed out: a `401`, Log out), and the debug screen from the account menu.
+ *
+ * [newDebug] makes a fresh debug screen each time one shows (the screen closes its view model when it
+ * goes). The frame's room is joined with this install's [windowId] (one window with sound per person).
+ * Runs on [scope] (the main thread).
+ */
+class AppViewModel(
+    private val serverList: ServerList,
+    private val tokens: TokenStore,
+    private val sessions: SessionManager,
+    private val playback: DebugPlayback,
+    private val scope: CoroutineScope,
+    private val newDebug: () -> DebugViewModel,
+    windowId: String? = null,
+    private val frameApi: (AccountSession) -> FrameApi = { SessionFrameApi(it, tokens, playback.signedUrls) },
+    /** Opens a room for the frame (tests pass fakes); null: [ListenFrameRoom] on [playback]. */
+    private val openRoom: ((AccountSession, String) -> FrameRoom)? = null,
+    private val onFullscreen: () -> Unit = {},
+) {
+    private val windowId: String = windowId ?: stableWindowId()
+    private val mutableScreen = MutableStateFlow<AppScreen>(AppScreen.Loading)
+
+    /** What to show. */
+    val screen: StateFlow<AppScreen> = mutableScreen.asStateFlow()
+
+    private var watchJob: Job? = null
+    private var navigator: Pair<String, Navigator>? = null
+
+    /** Reads the server list and shows the frame or the sign-in. */
+    fun start() {
+        scope.launch {
+            try {
+                serverList.load()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // The sign-in screen shows the list's problem.
+            }
+            showActive()
+        }
+    }
+
+    /** Back from the debug screen to the frame (or the sign-in). */
+    fun closeDebug() {
+        if (mutableScreen.value !is AppScreen.Debug) return
+        scope.launch { showActive() }
+    }
+
+    /** The app came to the foreground. */
+    fun onForeground() {
+        (mutableScreen.value as? AppScreen.Frame)?.frame?.onForeground()
+    }
+
+    /** Stops everything (the window closes). */
+    fun close() {
+        watchJob?.cancel()
+        (mutableScreen.value as? AppScreen.Frame)?.frame?.close()
+    }
+
+    private suspend fun showActive() {
+        watchJob?.cancel()
+        closeFrame()
+        val session = activeSession()
+        if (session == null || !session.isSignedIn) {
+            showSignIn()
+            return
+        }
+        val server = serverList.state.value.server(session.serverId)
+        val account = server?.accounts?.firstOrNull { it.userId == session.userId }
+        val key = session.serverId + "/" + session.userId
+        val nav = navigator?.takeIf { it.first == key }?.second ?: Navigator().also { navigator = key to it }
+        lateinit var frame: FrameViewModel
+        frame = FrameViewModel(
+            api = frameApi(session),
+            rooms = { ref -> openRoom?.invoke(session, ref) ?: defaultRoom(session, ref) },
+            scope = scope,
+            nav = nav,
+            prefs = playback.prefs,
+            initialUser = account?.let { a ->
+                FrameUser(a.userId, a.displayName.ifEmpty { a.username }, a.username, a.avatarUrl)
+            },
+            onLogOut = { logOut(session, frame) },
+            onDebug = { openDebug(frame) },
+            onFullscreen = onFullscreen,
+        )
+        mutableScreen.value = AppScreen.Frame(frame, server?.name.orEmpty())
+        frame.start()
+        watchJob = scope.launch {
+            session.state.collect { st ->
+                if (st is SessionState.SignedOut && (mutableScreen.value as? AppScreen.Frame)?.frame === frame) {
+                    frame.close()
+                    scope.launch { showSignIn() }
+                }
+            }
+        }
+    }
+
+    private fun showSignIn() {
+        val debug = newDebug()
+        mutableScreen.value = AppScreen.SignIn(debug)
+        // Signed in on the debug screen: the frame opens.
+        watchJob?.cancel()
+        watchJob = scope.launch {
+            serverList.state.collect { st ->
+                val account = st.activeServer?.activeAccount
+                if (account != null && account.signedOut == null && (mutableScreen.value as? AppScreen.SignIn)?.debug === debug) {
+                    val session = activeSession()
+                    // Not inside this watcher: showing the frame ends it.
+                    if (session != null && session.isSignedIn) scope.launch { showActive() }
+                }
+            }
+        }
+    }
+
+    private fun openDebug(frame: FrameViewModel) {
+        if ((mutableScreen.value as? AppScreen.Frame)?.frame !== frame) return
+        watchJob?.cancel()
+        frame.close()
+        mutableScreen.value = AppScreen.Debug(newDebug())
+    }
+
+    private fun logOut(session: AccountSession, frame: FrameViewModel) {
+        if ((mutableScreen.value as? AppScreen.Frame)?.frame !== frame) return
+        watchJob?.cancel()
+        frame.close()
+        mutableScreen.value = AppScreen.Loading
+        scope.launch {
+            try {
+                session.signOut()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Removed locally anyway where possible.
+            }
+            navigator = null
+            showSignIn()
+        }
+    }
+
+    private fun closeFrame() {
+        (mutableScreen.value as? AppScreen.Frame)?.frame?.close()
+    }
+
+    private suspend fun activeSession(): AccountSession? = try {
+        sessions.activeSession()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun defaultRoom(session: AccountSession, ref: String): FrameRoom =
+        ListenFrameRoom(session, tokens, ref, windowId, playback, scope).also { it.start() }
+
+    /** This install's window id, kept in the prefs (a new one each start without them). */
+    private fun stableWindowId(): String {
+        val prefs = playback.prefs
+        val saved = try {
+            prefs?.get(WINDOW_ID_KEY)
+        } catch (_: Exception) {
+            null
+        }
+        if (!saved.isNullOrEmpty()) return saved
+        val id = UuidV7Generator().next()
+        try {
+            prefs?.set(WINDOW_ID_KEY, id)
+        } catch (_: Exception) {
+            // A new one next time.
+        }
+        return id
+    }
+
+    companion object {
+        /** Where this install's window id is kept. */
+        const val WINDOW_ID_KEY = "togethertunes.windowId"
+
+        /** The debug screen's way back to the app. */
+        const val CLOSE_DEBUG = "Close debug screen"
+    }
+}

@@ -1,6 +1,10 @@
 package io.siggi.togethertunes.desktop
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
@@ -13,13 +17,15 @@ import io.siggi.togethertunes.shared.prefs.FileKeyValueStore
 import io.siggi.togethertunes.shared.servers.FileServerListStorage
 import io.siggi.togethertunes.shared.servers.ServerList
 import io.siggi.togethertunes.shared.session.SessionManager
+import io.siggi.togethertunes.shared.viewmodel.AppViewModel
 import io.siggi.togethertunes.shared.viewmodel.DebugPlayback
 import io.siggi.togethertunes.shared.viewmodel.DebugViewModel
+import io.siggi.togethertunes.ui.AppRoot
 import io.siggi.togethertunes.ui.TogetherTunesTheme
-import io.siggi.togethertunes.ui.debug.DebugScreen
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.swing.Swing
 import java.io.File
@@ -41,35 +47,50 @@ fun main() {
     val tokens = opened.store
     val serverList = ServerList(FileServerListStorage(File(dataDir, "servers.json").path), tokens) // not-ui
     val players = MpvPlatformPlayerFactory(loaded.lib)
-    val vm = DebugViewModel(
+    val sessions = SessionManager(serverList, tokens)
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Swing)
+    val playback = DebugPlayback(
+        players = players,
+        dispatcher = players.dispatcher,
+        maxGain = 1000.0,
+        prefs = FileKeyValueStore(File(dataDir, "prefs").path), // not-ui
+    )
+    val fullscreen = MutableStateFlow(false)
+    val app = AppViewModel(
         serverList = serverList,
         tokens = tokens,
-        sessions = SessionManager(serverList, tokens),
-        playback = DebugPlayback(
-            players = players,
-            dispatcher = players.dispatcher,
-            maxGain = 1000.0,
-            prefs = FileKeyValueStore(File(dataDir, "prefs").path), // not-ui
-        ),
-        scope = CoroutineScope(SupervisorJob() + Dispatchers.Swing),
-        deviceName = deviceName(),
+        sessions = sessions,
+        playback = playback,
+        scope = scope,
+        newDebug = { DebugViewModel(serverList, tokens, sessions, playback, scope, deviceName()) },
+        onFullscreen = { fullscreen.value = !fullscreen.value },
     )
-    debugApp(vm, players)
+    app.start()
+    desktopApp(app, players, fullscreen)
 }
 
-/** The A3 debug screen as the window's content (A4's frame replaces it and keeps it in a debug menu). */
-private fun debugApp(vm: DebugViewModel, players: MpvPlatformPlayerFactory) = application {
+/**
+ * The app's window: the frame (A4; the debug screen stays in the account menu), or signing in. Fullscreen
+ * (the player bar's ⋯ menu) puts the window in fullscreen and back.
+ */
+private fun desktopApp(app: AppViewModel, players: MpvPlatformPlayerFactory, fullscreen: MutableStateFlow<Boolean>) = application {
+    val windowState = rememberWindowState(width = 1280.dp, height = 820.dp)
+    val full by fullscreen.collectAsState()
+    LaunchedEffect(full) {
+        windowState.placement = if (full) WindowPlacement.Fullscreen else WindowPlacement.Floating
+    }
     Window(
         onCloseRequest = {
-            vm.close()
+            app.close()
             players.execute { players.release() }
             exitApplication()
         },
         title = "TogetherTunes",
-        state = rememberWindowState(width = 1000.dp, height = 760.dp),
+        state = windowState,
     ) {
+        window.minimumSize = java.awt.Dimension(640, 480)
         TogetherTunesTheme {
-            DebugScreen(vm, LoopbackLoginLauncher(), video = { m -> PlayerVideo(players, m) })
+            AppRoot(app, LoopbackLoginLauncher(), video = { m -> PlayerVideo(players, m) })
         }
     }
 }

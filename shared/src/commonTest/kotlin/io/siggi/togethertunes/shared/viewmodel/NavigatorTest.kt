@@ -1,0 +1,200 @@
+package io.siggi.togethertunes.shared.viewmodel
+
+import io.siggi.togethertunes.shared.nav.Route
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** The narrow tabs' rules (`mobile.test.mjs`) and the back stacks of both layouts. */
+class NavigatorTest {
+    private fun screen(r: Route) = NavEntry.Screen(r)
+    private fun pane(p: MobilePane) = NavEntry.Pane(p)
+
+    @Test
+    fun theLayoutSwitchesBelow800() {
+        assertEquals(800, NARROW_MAX_WIDTH)
+        assertTrue(isNarrow(799.9f))
+        assertFalse(isNarrow(800f))
+    }
+
+    @Test
+    fun fiveBottomTabsInTheDrawingsOrder() {
+        assertEquals(listOf("Library", "Now Playing", "Room", "Search", "Account"), MobileTab.entries.map { it.label })
+        assertEquals(listOf("Library", "Now Playing", "Room", "Account"), MobilePane.entries.map { it.title })
+    }
+
+    @Test
+    fun eachScreenBelongsToATab() {
+        assertEquals(MobileTab.LIBRARY, mobileTab(Route.Songs))
+        assertEquals(MobileTab.LIBRARY, mobileTab(Route.Playlist("p")))
+        assertEquals(MobileTab.SEARCH, mobileTab(Route.Search("x")))
+        assertEquals(MobileTab.LIBRARY, mobileTab(Route.Item("i")))
+        assertEquals(MobileTab.ROOM, mobileTab(Route.Room("a")))
+        assertEquals(MobileTab.ROOM, mobileTab(Route.Rooms))
+        assertEquals(MobileTab.ROOM, mobileTab(Route.RoomManage("a")))
+        assertEquals(MobileTab.NOW, mobileTab(Route.NowPlaying("a")))
+        for (r in listOf(Route.Account(), Route.Admin, Route.Encodes)) assertEquals(MobileTab.ACCOUNT, mobileTab(r), r.toString())
+        assertEquals(MobileTab.ROOM, mobileTab(MobilePane.ROOMS))
+        assertEquals(MobileTab.NOW, mobileTab(MobilePane.NOW))
+    }
+
+    @Test
+    fun theBackButtonListsToTheLibraryRoomsToTheRoomListAccountPagesToTheAccountMenu() {
+        assertEquals(BackTarget("Library", pane = MobilePane.LIBRARY), mobileBack(screen(Route.Playlist("p"))))
+        assertNull(mobileBack(screen(Route.Search("x"))))
+        assertEquals(BackTarget("Rooms", pane = MobilePane.ROOMS), mobileBack(screen(Route.Room("a"))))
+        assertEquals(BackTarget("Account", pane = MobilePane.ACCOUNT), mobileBack(screen(Route.Admin)))
+        assertEquals(BackTarget("Back", history = true), mobileBack(screen(Route.Item("i"))))
+        assertEquals(BackTarget("Back", history = true), mobileBack(screen(Route.RoomManage("a"))))
+        assertEquals(BackTarget("Back", history = true), mobileBack(screen(Route.NotFound("/nope"))))
+        for (p in MobilePane.entries) assertNull(mobileBack(pane(p)), p.name)
+    }
+
+    @Test
+    fun theRoomTabsSubTabs() {
+        assertEquals(RoomSubTab.THIS_ROOM, roomSubTab(screen(Route.Room("a"))))
+        assertEquals(RoomSubTab.THIS_ROOM, roomSubTab(screen(Route.RoomManage("a"))))
+        assertEquals(RoomSubTab.ROOMS, roomSubTab(screen(Route.Rooms)))
+        assertEquals(RoomSubTab.ROOMS, roomSubTab(pane(MobilePane.ROOMS)))
+        assertNull(roomSubTab(screen(Route.Songs)))
+        assertNull(roomSubTab(pane(MobilePane.NOW)))
+        assertEquals(listOf("Rooms", "This Room"), RoomSubTab.entries.map { it.label })
+    }
+
+    @Test
+    fun wideHistoryPushesAndPops() {
+        val n = Navigator()
+        assertEquals(Route.Songs, n.state.value.route)
+        assertFalse(n.back())
+        n.navigate(Route.Liked)
+        n.navigate(Route.Liked) // the screen shown: not pushed again
+        n.navigate(Route.Item("i"))
+        assertEquals(listOf(Route.Songs, Route.Liked, Route.Item("i")), n.state.value.history)
+        assertTrue(n.back())
+        assertEquals(Route.Liked, n.state.value.route)
+        assertTrue(n.back())
+        assertFalse(n.back())
+    }
+
+    @Test
+    fun exitNowPlayingGoesBackOrShowsTheRoomViewWhenOpenedDirectly() {
+        val n = Navigator()
+        n.navigate(Route.Room("a"))
+        n.navigate(Route.NowPlaying("a"))
+        n.exitNowPlaying("a")
+        assertEquals(Route.Room("a"), n.state.value.route)
+        val direct = Navigator(Route.NowPlaying("a"))
+        direct.exitNowPlaying("a")
+        assertEquals(listOf(Route.NowPlaying("a"), Route.Room("a")), direct.state.value.history)
+        // not on the view: nothing happens
+        direct.exitNowPlaying("a")
+        assertEquals(Route.Room("a"), direct.state.value.route)
+    }
+
+    @Test
+    fun narrowTabsKeepAStackEach() {
+        val n = Navigator()
+        val s0 = n.state.value
+        assertEquals(MobileTab.LIBRARY, s0.tab)
+        assertEquals(listOf(pane(MobilePane.LIBRARY), screen(Route.Songs)), s0.stack(MobileTab.LIBRARY))
+        n.navigate(Route.Playlist("p"))
+        n.navigate(Route.Item("i"))
+        assertEquals(listOf(pane(MobilePane.LIBRARY), screen(Route.Songs), screen(Route.Playlist("p")), screen(Route.Item("i"))),
+            n.state.value.stack(MobileTab.LIBRARY))
+        assertEquals(BackTarget("Back", history = true), n.state.value.back)
+        // another tab: its own stack; the library's stays
+        n.navigate(Route.Room("a"))
+        assertEquals(MobileTab.ROOM, n.state.value.tab)
+        assertEquals(listOf(pane(MobilePane.ROOMS), screen(Route.Room("a"))), n.state.value.stack(MobileTab.ROOM))
+        assertEquals(RoomSubTab.THIS_ROOM, n.state.value.roomSubTab)
+        // an item page opens in the tab shown
+        n.navigate(Route.Item("j"))
+        assertEquals(MobileTab.ROOM, n.state.value.tab)
+        assertEquals(screen(Route.Item("j")), n.state.value.top)
+        assertTrue(n.back(narrow = true))
+        assertEquals(screen(Route.Room("a")), n.state.value.top)
+        n.selectTab(MobileTab.LIBRARY)
+        assertEquals(screen(Route.Item("i")), n.state.value.top, "kept as it was")
+        // the top bar's back: one screen back, then to the library's pane
+        assertTrue(n.up())
+        assertEquals(screen(Route.Playlist("p")), n.state.value.top)
+        assertTrue(n.up())
+        assertEquals(listOf(pane(MobilePane.LIBRARY)), n.state.value.stack(MobileTab.LIBRARY))
+        assertFalse(n.up(), "a tab's first screen has no back button")
+        assertFalse(n.back(narrow = true))
+    }
+
+    @Test
+    fun choosingTheShownTabAgainGoesToItsFirstScreen() {
+        val n = Navigator()
+        n.navigate(Route.Admin)
+        assertEquals(MobileTab.ACCOUNT, n.state.value.tab)
+        n.selectTab(MobileTab.ACCOUNT)
+        assertEquals(listOf(pane(MobilePane.ACCOUNT)), n.state.value.stack(MobileTab.ACCOUNT))
+        n.selectTab(MobileTab.SEARCH)
+        assertEquals(screen(Route.Search()), n.state.value.top)
+        n.navigate(Route.Search("a"))
+        n.navigate(Route.Search("b")) // the search screen's query changes in place (it has no back button)
+        assertEquals(listOf(screen(Route.Search("b"))), n.state.value.stack(MobileTab.SEARCH))
+        n.navigate(Route.Item("i"))
+        assertEquals(listOf(screen(Route.Search("b")), screen(Route.Item("i"))), n.state.value.stack(MobileTab.SEARCH))
+        n.navigate(Route.Search("c")) // under an item page: pushed, so Back returns to the item
+        assertEquals(screen(Route.Search("c")), n.state.value.top)
+        assertEquals(3, n.state.value.stack(MobileTab.SEARCH).size)
+        n.navigate(Route.Search()) // the search screen itself: back to the tab's first screen
+        assertEquals(listOf(screen(Route.Search())), n.state.value.stack(MobileTab.SEARCH))
+    }
+
+    @Test
+    fun theRoomTabShowsThisRoomWhileARoomIsOpen() {
+        val n = Navigator()
+        // without a room: the room list
+        n.selectTab(MobileTab.ROOM)
+        assertEquals(pane(MobilePane.ROOMS), n.state.value.top)
+        assertEquals(RoomSubTab.ROOMS, n.state.value.roomSubTab)
+        n.selectTab(MobileTab.LIBRARY)
+        // with one: This Room
+        n.selectTab(MobileTab.ROOM, roomRef = "a")
+        assertEquals(screen(Route.Room("a")), n.state.value.top)
+        // chosen again on the room view: the room list
+        n.selectTab(MobileTab.ROOM, roomRef = "a")
+        assertEquals(pane(MobilePane.ROOMS), n.state.value.top)
+        // and again: This Room
+        n.selectTab(MobileTab.ROOM, roomRef = "a")
+        assertEquals(screen(Route.Room("a")), n.state.value.top)
+        // from another tab with something deeper in the Room tab: shown as it was
+        n.navigate(Route.Item("i"))
+        n.selectTab(MobileTab.LIBRARY)
+        n.selectTab(MobileTab.ROOM, roomRef = "a")
+        assertEquals(screen(Route.Item("i")), n.state.value.top)
+    }
+
+    @Test
+    fun nowPlayingIsTheNowTabsPane() {
+        val n = Navigator()
+        n.navigate(Route.NowPlaying("a"))
+        assertEquals(MobileTab.NOW, n.state.value.tab)
+        assertEquals(listOf(pane(MobilePane.NOW)), n.state.value.stack(MobileTab.NOW))
+        assertEquals(Route.NowPlaying("a"), n.state.value.route, "the wide layout's Now Playing View")
+        assertNull(n.state.value.back)
+        val direct = Navigator(Route.NowPlaying("a"))
+        assertEquals(MobileTab.NOW, direct.state.value.tab)
+        assertEquals(listOf(pane(MobilePane.NOW)), direct.state.value.stack(MobileTab.NOW))
+    }
+
+    @Test
+    fun aRoomLinkUpFromTheRoomViewGoesToTheRoomList() {
+        val n = Navigator(Route.Room("a"))
+        assertEquals(listOf(pane(MobilePane.ROOMS), screen(Route.Room("a"))), n.state.value.stack(MobileTab.ROOM))
+        assertEquals(BackTarget("Rooms", pane = MobilePane.ROOMS), n.state.value.back)
+        assertTrue(n.up())
+        assertEquals(pane(MobilePane.ROOMS), n.state.value.top)
+        var seen = 0
+        n.onChange = { seen++ }
+        n.navigate(Route.Rooms)
+        assertEquals(1, seen)
+        assertEquals(BackTarget("Rooms", pane = MobilePane.ROOMS), n.state.value.back)
+    }
+}

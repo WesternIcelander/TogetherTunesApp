@@ -1,0 +1,96 @@
+package io.siggi.togethertunes.shared.frame
+
+import io.siggi.togethertunes.shared.api.model.Me
+import io.siggi.togethertunes.shared.api.model.Playlist
+import io.siggi.togethertunes.shared.api.model.Room
+import io.siggi.togethertunes.shared.api.model.RoomState
+import io.siggi.togethertunes.shared.room.RoomMode
+import io.siggi.togethertunes.shared.sync.AudioOnlyToggle
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.json.JsonObject
+
+// What the frame (FrameViewModel) needs from the room playing here and from the server, as small
+// interfaces: the apps use ListenFrameRoom and SessionFrameApi, the tests fakes.
+
+/**
+ * The room the frame follows: open here (the room view shown, or playing in the background while other
+ * screens are shown), like the web frame's `ShellRoom`. Local alone mode is one too (its state says
+ * `room.alone`). Everything is the server's word; actions are sent and the server decides.
+ */
+interface FrameRoom {
+    /** What was opened (the route's slug or id). */
+    val ref: String
+
+    /** The room state (null until the first one arrives, and after a kick). */
+    val state: StateFlow<RoomState?>
+
+    /** Why the room stopped for good (kicked, the room gone), null while it runs. */
+    val stopped: StateFlow<String?>
+
+    /** The effective mode: listen, or requests-only (chosen, or forced by the room). */
+    val mode: StateFlow<RoomMode>
+
+    /** Whether the room forces requests-only mode (the menu's toggle is disabled then). */
+    val forcedRequestsOnly: StateFlow<Boolean>
+
+    /** The listener's video / audio-only choice. */
+    val audioOnly: StateFlow<Boolean>
+
+    /** How the player bar's menu shows Audio Only (hidden in an audio-only room). */
+    val audioOnlyToggle: StateFlow<AudioOnlyToggle>
+
+    /** Whether this window loads media (listen mode, holding the person's sound). */
+    val loadsMedia: StateFlow<Boolean>
+
+    /** The server's clock as clock sync estimates it (ms). */
+    fun serverNow(): Double
+
+    /** Sends a room action (`play`, `pause`, `seek`, …) without waiting; false when not connected. */
+    suspend fun send(msg: JsonObject): Boolean
+
+    fun setAudioOnly(on: Boolean)
+
+    /** Requests-only mode on (nothing plays here) or off (listen here). */
+    fun setRequestsOnly(on: Boolean)
+
+    /** The listener's volume (linear gain 0..1) and mute; the room keeps running in sync. */
+    fun setVolume(gain: Double, muted: Boolean)
+
+    /** The app came to the foreground: measure the clock again. */
+    fun onForeground()
+
+    /** Stops playing and leaves the room. */
+    fun close()
+}
+
+/** Opens the room [ref] (slug or id) for the frame. */
+fun interface FrameRoomOpener {
+    fun open(ref: String): FrameRoom
+}
+
+/** The server calls the frame makes (one signed-in account). */
+interface FrameApi {
+    /** `GET /api/me`. */
+    suspend fun me(): Me
+
+    /** The user's playlists, Liked Songs among them (`GET /api/playlists?limit=200`). */
+    suspend fun playlists(): List<Playlist>
+
+    /** How many of the user's library items are uncategorized (`GET /api/library/uncategorized?limit=1`'s `total`). */
+    suspend fun uncategorizedCount(): Int
+
+    /** The rooms the user can see (`GET /api/rooms`). */
+    suspend fun rooms(): List<Room>
+
+    /** Whether the user likes [itemId] (`GET /api/me/likes/{id}`). */
+    suspend fun liked(itemId: String): Boolean
+
+    /** Likes (`PUT`) or unlikes (`DELETE /api/me/likes/{id}`) [itemId]. */
+    suspend fun setLiked(itemId: String, liked: Boolean)
+
+    /** The absolute URL of a server path (covers). */
+    fun absoluteUrl(path: String): String
+
+    /** The headers a picture of this server needs (the bearer header; empty where URLs are signed). */
+    suspend fun imageHeaders(): Map<String, String>
+}

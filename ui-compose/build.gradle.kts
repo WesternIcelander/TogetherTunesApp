@@ -30,6 +30,9 @@ kotlin {
             api(libs.compose.foundation)
             api(libs.compose.ui)
             api(libs.compose.material3)
+            // Covers (`cover.jpg`, with the account's bearer header) through Coil on the Ktor client.
+            implementation(libs.coil.compose)
+            implementation(libs.coil.network.ktor3)
         }
         named("desktopTest").dependencies {
             implementation(libs.kotlin.test)

@@ -1,0 +1,628 @@
+package io.siggi.togethertunes.ui.frame
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import io.siggi.togethertunes.shared.nav.Route
+import io.siggi.togethertunes.shared.viewmodel.AccountAction
+import io.siggi.togethertunes.shared.viewmodel.FrameState
+import io.siggi.togethertunes.shared.viewmodel.FrameViewModel
+import io.siggi.togethertunes.shared.viewmodel.FrameViewModel.Companion as T
+import io.siggi.togethertunes.shared.viewmodel.MuteMenuKind
+import io.siggi.togethertunes.shared.viewmodel.NARROW_MAX_WIDTH
+import io.siggi.togethertunes.shared.viewmodel.PanelRow
+import io.siggi.togethertunes.shared.viewmodel.PanelState
+import io.siggi.togethertunes.shared.viewmodel.PanelTab
+import io.siggi.togethertunes.shared.viewmodel.PlayerBarState
+import io.siggi.togethertunes.shared.viewmodel.PlayerControls
+import io.siggi.togethertunes.shared.viewmodel.PlayerMenuKind
+import io.siggi.togethertunes.shared.viewmodel.PlayerProgress
+import io.siggi.togethertunes.shared.viewmodel.SidebarState
+import io.siggi.togethertunes.shared.viewmodel.SidebarTab
+
+// The wide layout (ui.md "Layout (desktop)"; desktop windows and Android tablets from 800 dp): the header
+// with the logo, the search field and the account menu; the left sidebar (Library | Rooms); the middle,
+// which scrolls on its own; the right panel against the window's right edge (Queue | Recents | Room) with
+// the video pane fixed at its bottom; the player bar at the bottom. The window-filling layout: nothing but
+// the middle and the two sidebars scrolls. What it shows is the shared FrameViewModel's.
+
+/** What the frame's controls do ([FrameViewModel] in the apps; tests record the calls). */
+interface FrameActions {
+    fun navigate(route: Route)
+    fun search(q: String)
+    fun account(action: AccountAction)
+    fun selectSidebarTab(tab: SidebarTab)
+    fun selectPanelTab(tab: PanelTab)
+    fun leave()
+    fun join(ref: String)
+    fun previous()
+    fun playPause()
+    fun next()
+    fun seek(positionMs: Double)
+    fun toggleLike()
+    fun setVolume(slider: Int)
+    fun toggleMute()
+    fun muteMenu(kind: MuteMenuKind)
+    fun menu(kind: PlayerMenuKind, on: Boolean?)
+
+    /** The title of a screen. */
+    fun title(route: Route): String
+
+    /** Whether [ref] is the room open here. */
+    fun isThisRoom(ref: String): Boolean
+}
+
+/** [vm]'s actions. */
+fun frameActions(vm: FrameViewModel): FrameActions = object : FrameActions {
+    override fun navigate(route: Route) = vm.navigate(route)
+    override fun search(q: String) = vm.search(q)
+    override fun account(action: AccountAction) = vm.account(action)
+    override fun selectSidebarTab(tab: SidebarTab) = vm.selectSidebarTab(tab)
+    override fun selectPanelTab(tab: PanelTab) = vm.selectPanelTab(tab)
+    override fun leave() = vm.leave()
+    override fun join(ref: String) = vm.join(ref)
+    override fun previous() = vm.previous()
+    override fun playPause() = vm.playPause()
+    override fun next() = vm.next()
+    override fun seek(positionMs: Double) = vm.seek(positionMs)
+    override fun toggleLike() = vm.toggleLike()
+    override fun setVolume(slider: Int) = vm.setVolume(slider)
+    override fun toggleMute() = vm.toggleMute()
+    override fun muteMenu(kind: MuteMenuKind) = vm.muteMenu(kind)
+    override fun menu(kind: PlayerMenuKind, on: Boolean?) = vm.menu(kind, on)
+    override fun title(route: Route): String = vm.title(route)
+    override fun isThisRoom(ref: String): Boolean = vm.isThisRoom(ref)
+}
+
+/** Draws a cover ([url] absolute, null: none) in a [size] square. */
+typealias CoverImage = @Composable (url: String?, size: Dp) -> Unit
+
+/** The placeholder cover (no picture, or while none loads). */
+@Composable
+fun CoverPlaceholder(size: Dp) {
+    Box(
+        Modifier.size(size).clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(FrameIcons.MusicNote, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(size / 2))
+    }
+}
+
+private val noCover: CoverImage = { _, size -> CoverPlaceholder(size) }
+
+/**
+ * The frame for [state] on the wide layout. [route] is the screen in the middle; [video] draws the
+ * platform's player picture in the video pane; [cover] the covers. Below [NARROW_MAX_WIDTH] the sidebars
+ * stay out (the narrow layout replaces this then).
+ */
+@Composable
+fun WideFrame(
+    state: FrameState,
+    progress: PlayerProgress,
+    route: Route,
+    actions: FrameActions,
+    video: @Composable (Modifier) -> Unit,
+    modifier: Modifier = Modifier,
+    cover: CoverImage = noCover,
+) {
+    Surface(modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val wide = maxWidth >= NARROW_MAX_WIDTH.dp
+            Column(Modifier.fillMaxSize()) {
+                Header(state, route, actions)
+                HorizontalDivider()
+                Row(Modifier.weight(1f).fillMaxWidth()) {
+                    if (wide) {
+                        Sidebar(state.sidebar, actions, Modifier.width(SIDEBAR_WIDTH).fillMaxHeight())
+                        VerticalDivider()
+                    }
+                    Middle(state, route, actions, Modifier.weight(1f).fillMaxHeight())
+                    val panel = state.panel
+                    if (wide && panel != null) {
+                        VerticalDivider()
+                        RightPanel(panel, state.error, actions, video, cover, Modifier.width(PANEL_WIDTH).fillMaxHeight())
+                    }
+                }
+                HorizontalDivider()
+                PlayerBar(state.player, progress, actions, cover)
+            }
+        }
+    }
+}
+
+private val SIDEBAR_WIDTH = 256.dp
+private val PANEL_WIDTH = 320.dp
+
+// ---- Header ----
+
+@Composable
+private fun Header(state: FrameState, route: Route, actions: FrameActions) {
+    Row(
+        Modifier.testTag("frame.header").fillMaxWidth().height(64.dp).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Row(
+            Modifier.clip(RoundedCornerShape(8.dp)).clickable { actions.navigate(Route.Songs) }.padding(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(FrameIcons.MusicNote, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(6.dp))
+            Text(T.APP_NAME, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        }
+        SearchField(route, actions, Modifier.weight(1f).widthIn(max = 480.dp))
+        AccountButton(state, actions)
+    }
+}
+
+@Composable
+private fun SearchField(route: Route, actions: FrameActions, modifier: Modifier) {
+    val shown = (route as? Route.Search)?.query.orEmpty()
+    var text by remember(shown) { mutableStateOf(shown) }
+    OutlinedTextField(
+        value = text,
+        onValueChange = { text = it.take(200) },
+        modifier = modifier.testTag("frame.search").onPreviewKeyEvent { e ->
+            if (e.type == KeyEventType.KeyDown && (e.key == Key.Enter || e.key == Key.NumPadEnter)) {
+                actions.search(text)
+                true
+            } else {
+                false
+            }
+        },
+        singleLine = true,
+        placeholder = { Text(T.SEARCH) },
+        leadingIcon = { Icon(FrameIcons.Search, contentDescription = null) },
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { actions.search(text) }),
+        shape = RoundedCornerShape(24.dp),
+    )
+}
+
+@Composable
+private fun AccountButton(state: FrameState, actions: FrameActions) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { open = true }, modifier = Modifier.testTag("frame.account")) {
+            Icon(FrameIcons.AccountCircle, contentDescription = null)
+            Spacer(Modifier.width(6.dp))
+            Text(state.user?.name ?: T.ACCOUNT, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            for (a in state.accountMenu) {
+                DropdownMenuItem(
+                    text = { Text(a.label) },
+                    onClick = {
+                        open = false
+                        actions.account(a)
+                    },
+                    modifier = Modifier.testTag("account." + a.name),
+                )
+            }
+        }
+    }
+}
+
+// ---- Left sidebar ----
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Sidebar(sidebar: SidebarState, actions: FrameActions, modifier: Modifier) {
+    Column(modifier.testTag("frame.sidebar")) {
+        PrimaryTabRow(selectedTabIndex = sidebar.tab.ordinal) {
+            for (t in SidebarTab.entries) {
+                Tab(
+                    selected = sidebar.tab == t,
+                    onClick = { actions.selectSidebarTab(t) },
+                    text = { Text(t.label) },
+                    modifier = Modifier.testTag("sidebar.tab." + t.name),
+                )
+            }
+        }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)) {
+            when (sidebar.tab) {
+                SidebarTab.LIBRARY -> libraryItems(sidebar, actions)
+                SidebarTab.ROOMS -> roomItems(sidebar, actions)
+            }
+        }
+    }
+}
+
+private fun LazyListScope.libraryItems(sidebar: SidebarState, actions: FrameActions) {
+    items(sidebar.library, key = { "lib:" + it.route.path }) { e ->
+        SideLink(e.label, e.selected, badge = e.count?.toString(), tag = "sidebar." + e.route.path) { actions.navigate(e.route) }
+    }
+    // + New Playlist (below Liked Songs) comes with the playlist step (A5).
+    items(sidebar.playlists, key = { "pl:" + it.id }) { p ->
+        SideLink(p.name, p.selected, tag = "sidebar.playlist." + p.id) { actions.navigate(p.route) }
+    }
+}
+
+private fun LazyListScope.roomItems(sidebar: SidebarState, actions: FrameActions) {
+    sidebar.roomsStatus?.let { s ->
+        item(key = "status") { Text(s, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp)) }
+    }
+    items(sidebar.rooms, key = { "room:" + it.id }) { r ->
+        SideLink(r.name, r.current, badge = r.listeners?.toString(), tag = "sidebar.room." + r.id) { actions.navigate(r.route) }
+    }
+}
+
+@Composable
+private fun SideLink(label: String, selected: Boolean, badge: String? = null, tag: String, onClick: () -> Unit) {
+    NavigationDrawerItem(
+        label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        selected = selected,
+        onClick = onClick,
+        badge = badge?.let { b -> { Text(b, style = MaterialTheme.typography.labelSmall) } },
+        modifier = Modifier.height(40.dp).testTag(tag),
+    )
+}
+
+// ---- Middle ----
+
+@Composable
+private fun Middle(state: FrameState, route: Route, actions: FrameActions, modifier: Modifier) {
+    // The screens themselves come with A5 (library), A6 (rooms), A7 (search) and A8 (account): their titles here.
+    Column(modifier.verticalScroll(rememberScrollState()).padding(24.dp).testTag("frame.middle")) {
+        Text(actions.title(route), style = MaterialTheme.typography.headlineMedium, modifier = Modifier.testTag("middle.title"))
+        Spacer(Modifier.height(16.dp))
+        when (route) {
+            is Route.Rooms -> for (r in state.sidebar.rooms) {
+                TextButton(onClick = { actions.navigate(r.route) }) { Text(r.name) }
+            }
+            is Route.Room -> if (!actions.isThisRoom(route.ref)) {
+                Button(onClick = { actions.join(route.ref) }, modifier = Modifier.testTag("middle.join")) { Text(T.JOIN) }
+            }
+            else -> Unit
+        }
+    }
+}
+
+// ---- Right panel ----
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RightPanel(
+    panel: PanelState,
+    error: String?,
+    actions: FrameActions,
+    video: @Composable (Modifier) -> Unit,
+    cover: CoverImage,
+    modifier: Modifier,
+) {
+    Column(modifier.testTag("frame.panel")) {
+        PrimaryTabRow(selectedTabIndex = panel.tabs.indexOf(panel.tab).coerceAtLeast(0)) {
+            for (t in panel.tabs) {
+                Tab(
+                    selected = panel.tab == t,
+                    onClick = { actions.selectPanelTab(t) },
+                    text = { Text(t.label) },
+                    modifier = Modifier.testTag("panel.tab." + t.name),
+                )
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { actions.navigate(panel.roomRoute) }, modifier = Modifier.weight(1f, fill = false).testTag("panel.room")) {
+                Text(panel.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (panel.canLeave) {
+                TextButton(onClick = actions::leave, modifier = Modifier.testTag("panel.leave")) { Text(T.LEAVE) }
+            }
+        }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp)) {
+            panel.status?.let { s -> item(key = "status") { Muted(s) } }
+            when (panel.tab) {
+                PanelTab.QUEUE -> {
+                    panel.nowPlaying?.let { now ->
+                        item(key = "h:now") { SectionTitle(T.NOW_PLAYING) }
+                        item(key = now.key) { EntryRow(now, cover, actions) }
+                    }
+                    if (panel.requests.isNotEmpty()) {
+                        item(key = "h:req") { SectionTitle(T.REQUESTS) }
+                        items(panel.requests, key = { it.key }) { EntryRow(it, cover, actions) }
+                    }
+                    if (panel.fromPlaylist.isNotEmpty()) {
+                        item(key = "h:auto") { SectionTitle(T.FROM_PLAYLIST) }
+                        items(panel.fromPlaylist, key = { it.key }) { EntryRow(it, cover, actions) }
+                    }
+                    if (panel.status == null && panel.requests.isEmpty() && panel.fromPlaylist.isEmpty()) {
+                        item(key = "empty") { Muted(T.NOTHING_QUEUED) }
+                    }
+                }
+                PanelTab.RECENTS -> {
+                    panel.nowPlaying?.let { now ->
+                        item(key = "h:now") { SectionTitle(T.NOW_PLAYING) }
+                        item(key = now.key) { EntryRow(now, cover, actions) }
+                    }
+                    if (panel.earlier.isNotEmpty()) {
+                        item(key = "h:earlier") { SectionTitle(T.EARLIER) }
+                        items(panel.earlier, key = { it.key }) { EntryRow(it, cover, actions) }
+                    }
+                }
+                PanelTab.ROOM -> {
+                    if (panel.presence.isNotEmpty()) item(key = "presence") { Muted(panel.presence) }
+                    items(panel.people, key = { it.key }) { p ->
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
+                            Text(p.name, style = MaterialTheme.typography.bodyMedium)
+                            Text(p.modeText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+        if (error != null) {
+            Text(
+                error,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("panel.error"),
+            )
+        }
+        // The video pane: fixed at the bottom, outside the tabs' scroll area; collapsed for audio and Audio Only.
+        if (panel.video) {
+            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).testTag("panel.video").semantics { contentDescription = T.VIDEO }) {
+                video(Modifier.fillMaxSize())
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 8.dp, top = 12.dp, bottom = 4.dp))
+}
+
+@Composable
+private fun Muted(text: String) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
+}
+
+@Composable
+private fun EntryRow(row: PanelRow, cover: CoverImage, actions: FrameActions) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable { actions.navigate(Route.Item(row.itemId)) }.padding(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        cover(row.coverUrl, 40.dp)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                row.title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (row.skipped) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+            )
+            if (row.artist.isNotEmpty()) {
+                Text(row.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+// ---- Player bar ----
+
+@Composable
+fun PlayerBar(player: PlayerBarState, progress: PlayerProgress, actions: FrameActions, cover: CoverImage, modifier: Modifier = Modifier) {
+    Row(
+        modifier.testTag("frame.player").fillMaxWidth().heightIn(min = 80.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // The song: cover, title (a link to the item, or the room), artist.
+        Row(Modifier.weight(0.3f), verticalAlignment = Alignment.CenterVertically) {
+            cover(player.coverUrl, 56.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    player.title,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.clickable { actions.navigate(player.titleRoute) }.testTag("pb.title"),
+                )
+                Text(player.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("pb.artist"))
+            }
+        }
+        // The middle: the controls by rights and the heart, the seek bar with its times.
+        Column(Modifier.weight(0.4f), horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (player.controls == PlayerControls.CONTROLS) {
+                    IconButton(onClick = actions::previous, modifier = Modifier.testTag("pb.prev")) {
+                        Icon(FrameIcons.SkipPrevious, contentDescription = T.PREVIOUS)
+                    }
+                    IconButton(onClick = actions::playPause, modifier = Modifier.testTag("pb.play")) {
+                        Icon(if (player.playing) FrameIcons.Pause else FrameIcons.PlayArrow, contentDescription = player.playLabel,
+                            modifier = Modifier.size(32.dp))
+                    }
+                    IconButton(onClick = actions::next, modifier = Modifier.testTag("pb.next")) {
+                        Icon(FrameIcons.SkipNext, contentDescription = T.NEXT)
+                    }
+                }
+                if (player.heart) {
+                    IconButton(onClick = actions::toggleLike, modifier = Modifier.testTag("pb.heart")) {
+                        Icon(
+                            if (player.liked) FrameIcons.Favorite else FrameIcons.FavoriteBorder,
+                            contentDescription = player.heartLabel,
+                            tint = if (player.liked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            SeekBar(player, progress, actions)
+        }
+        // The right: mute (with its context menu), volume, the ⋯ menu.
+        Row(Modifier.weight(0.3f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
+            MuteButton(player, actions)
+            Slider(
+                value = player.volume.toFloat(),
+                onValueChange = { actions.setVolume(it.toInt()) },
+                valueRange = 0f..100f,
+                modifier = Modifier.widthIn(max = 140.dp).weight(1f, fill = false).testTag("pb.volume")
+                    .semantics { contentDescription = T.VOLUME },
+            )
+            PlayerMenu(player, actions)
+        }
+    }
+}
+
+@Composable
+private fun SeekBar(player: PlayerBarState, progress: PlayerProgress, actions: FrameActions) {
+    var dragging by remember { mutableStateOf<Float?>(null) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(progress.position, style = MaterialTheme.typography.labelSmall, modifier = Modifier.testTag("pb.pos"))
+        Slider(
+            value = dragging ?: progress.positionMs.toFloat().coerceIn(0f, progress.durationMs.toFloat()),
+            onValueChange = { dragging = it },
+            onValueChangeFinished = {
+                dragging?.let { actions.seek(it.toDouble()) }
+                dragging = null
+            },
+            valueRange = 0f..progress.durationMs.toFloat().coerceAtLeast(1f),
+            enabled = player.canSeek,
+            modifier = Modifier.weight(1f).padding(horizontal = 8.dp).testTag("pb.seek").semantics { contentDescription = T.POSITION },
+        )
+        Text(progress.duration, style = MaterialTheme.typography.labelSmall, modifier = Modifier.testTag("pb.dur"))
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun MuteButton(player: PlayerBarState, actions: FrameActions) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        // A click mutes or unmutes; right-click (long press on touch) opens Mute player / Mute only until end of song.
+        Box(
+            Modifier.size(40.dp).clip(RoundedCornerShape(20.dp))
+                .onSecondaryClick { menu = true }
+                .combinedClickable(onClick = actions::toggleMute, onLongClick = { menu = true })
+                .semantics { contentDescription = player.muteLabel }
+                .testTag("pb.mute"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                if (player.muted) FrameIcons.VolumeOff else FrameIcons.VolumeUp,
+                contentDescription = null,
+                tint = if (player.muted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            for (k in player.muteMenu) {
+                DropdownMenuItem(
+                    text = { Text(k.label) },
+                    onClick = {
+                        menu = false
+                        actions.muteMenu(k)
+                    },
+                    modifier = Modifier.testTag("pb.mute." + k.name),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerMenu(player: PlayerBarState, actions: FrameActions) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }, modifier = Modifier.testTag("pb.menu")) {
+            Icon(FrameIcons.MoreHoriz, contentDescription = T.MORE)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            for (item in player.menu) {
+                val checked = item.checked
+                DropdownMenuItem(
+                    text = { Text(item.label) },
+                    onClick = {
+                        open = false
+                        actions.menu(item.kind, checked?.let { !it })
+                    },
+                    enabled = item.enabled,
+                    leadingIcon = checked?.let { c -> { Checkbox(checked = c, onCheckedChange = null, enabled = item.enabled) } },
+                    modifier = Modifier.testTag("pb.menu." + item.kind.name),
+                )
+            }
+        }
+    }
+}
+
+/** Right-click (the secondary mouse button) on desktop and on Android with a mouse. */
+private fun Modifier.onSecondaryClick(action: () -> Unit): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        val event = awaitPointerEvent()
+        if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed) {
+            event.changes.forEach { it.consume() }
+            action()
+        }
+    }
+}
