@@ -888,7 +888,7 @@ Steps:
 - [ ] Shared media store, with `expect`/`actual` folder locations per platform as listed above:
   - The two stores, moving between them, and the size and existence checks.
   - **Partial files are sparse range files** (Siggi, 2026-11-30; see "Play while downloading" below):
-    - A file being fetched is written at its real offsets into a file of its full length, with a small block map next to it: which 256 KiB blocks are present, saved after each block.
+    - A file being fetched is written at its real offsets into a file of its full length, with a small block map next to it: a bitmap of which 256 KiB blocks are present (fixed size for every file, e.g. 2 KB for a 4 GB movie). It is saved at most once a second and when a download stops, so after a crash at most about a second's worth of blocks is fetched again.
     - A file counts as complete only when every block is present. It is then renamed atomically to its final name, and the map is deleted.
     - A missing or unreadable map means "nothing present".
     - **Holes:** the file is created sparse, so missing blocks take no space.
@@ -900,7 +900,7 @@ Steps:
   - **Sign-in-only rules:** there is no way into the app without an account (the first screen is add server + sign in). Signing out or removing a server deletes that account's stores and offline database. A `401` blocks offline use until the user signs in again (the same account keeps its data; a different account starts empty).
   - Tests with a fake file system, including files deleted behind the app's back, and the sign-out deletion.
 - [ ] Shared download manager:
-  - Downloads from `/media/{id}/v/{N}/…` with the bearer header, block by block with Range requests into the sparse range files (above), so a download resumes from the blocks it is missing and can be reprioritised while it runs (below); a few downloads at a time.
+  - Downloads from `/media/{id}/v/{N}/…` with the bearer header, with Range requests into the sparse range files (above). Blocks are only the bookkeeping unit: contiguous missing blocks are merged into one request (up to 8 MiB while playing; the whole remaining run in the background), so a download resumes from the blocks it is missing and can be reprioritised while it runs (below); a few downloads at a time.
   - A metered/unmetered network check per platform, with a "Download on mobile data" setting for offline playlists.
   - Survives app restarts; background downloads where the platform allows it (iOS background `URLSession`, Android WorkManager, desktop while running).
   - Never logs URLs with `sig`.
