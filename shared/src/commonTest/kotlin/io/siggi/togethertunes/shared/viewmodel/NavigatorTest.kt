@@ -197,4 +197,83 @@ class NavigatorTest {
         assertEquals(1, seen)
         assertEquals(BackTarget("Rooms", pane = MobilePane.ROOMS), n.state.value.back)
     }
+    @Test
+    fun theBarTitleShowsOnceTheLargeTitleScrolledUnderTheBar() {
+        // mobile.test.mjs showBarTitle
+        assertTrue(showBarTitle(null, 56f), "no large title: always")
+        assertFalse(showBarTitle(120f, 56f))
+        assertTrue(showBarTitle(56f, 56f))
+        assertTrue(showBarTitle(-10f, 56f))
+    }
+
+    @Test
+    fun backFollowsTheLayoutShown() {
+        val n = Navigator()
+        n.navigate(Route.Playlist("p"))
+        assertTrue(n.state.value.canGoBackHere, "wide: the history")
+        n.selectTab(MobileTab.SEARCH)
+        assertTrue(n.state.value.canGoBack)
+        assertFalse(n.state.value.canGoBackNarrow, "the search screen is the Search tab's first")
+        n.setNarrow(true)
+        assertTrue(n.state.value.narrow)
+        assertFalse(n.state.value.canGoBackHere)
+        n.selectTab(MobileTab.LIBRARY)
+        assertTrue(n.state.value.canGoBackHere, "Library pane, then the playlist")
+    }
+
+    @Test
+    fun goingWideCatchesUpWithTheNarrowTabs() {
+        val n = Navigator()
+        n.setNarrow(true)
+        n.navigate(Route.Playlist("p"))
+        n.selectTab(MobileTab.SEARCH)
+        n.navigate(Route.Search("abc"))
+        n.selectTab(MobileTab.ACCOUNT)
+        n.navigate(Route.Encodes)
+        n.selectTab(MobileTab.LIBRARY)
+        assertEquals(Route.Encodes, n.state.value.route)
+        // the narrow screen is the playlist: the wide layout shows it too
+        n.setNarrow(false)
+        assertEquals(Route.Playlist("p"), n.state.value.route)
+        assertEquals(listOf(Route.Songs, Route.Playlist("p"), Route.Search("abc"), Route.Encodes, Route.Playlist("p")), n.state.value.history)
+        // a pane without a wide screen: the wide screen stays
+        n.setNarrow(true)
+        n.up()
+        assertEquals(pane(MobilePane.LIBRARY), n.state.value.top)
+        n.setNarrow(false)
+        assertEquals(Route.Playlist("p"), n.state.value.route)
+        // the Now Playing pane: the room's Now Playing View
+        n.setNarrow(true)
+        n.selectTab(MobileTab.NOW)
+        n.setNarrow(false, Route.NowPlaying("lounge"))
+        assertEquals(Route.NowPlaying("lounge"), n.state.value.route)
+        // without a room: nothing to show
+        n.setNarrow(true)
+        n.selectTab(MobileTab.LIBRARY)
+        n.selectTab(MobileTab.NOW)
+        n.setNarrow(false, null)
+        assertEquals(Route.NowPlaying("lounge"), n.state.value.route)
+    }
+
+    @Test
+    fun goingNarrowCatchesUpWithTheWideBack() {
+        val n = Navigator()
+        n.navigate(Route.Playlist("p"))
+        n.navigate(Route.Search("x"))
+        n.back()
+        assertEquals(Route.Playlist("p"), n.state.value.route)
+        assertEquals(MobileTab.SEARCH, n.state.value.tab, "the narrow tabs haven't moved yet")
+        n.setNarrow(true)
+        assertEquals(MobileTab.LIBRARY, n.state.value.tab)
+        assertEquals(screen(Route.Playlist("p")), n.state.value.top)
+        assertEquals(listOf(pane(MobilePane.LIBRARY), screen(Route.Songs), screen(Route.Playlist("p"))), n.state.value.stack(MobileTab.LIBRARY))
+        // nothing moved on the wide layout alone: going narrow again changes nothing
+        n.setNarrow(false)
+        n.setNarrow(true)
+        n.up()
+        n.setNarrow(false)
+        n.navigate(Route.Songs)
+        n.setNarrow(true)
+        assertEquals(listOf(pane(MobilePane.LIBRARY), screen(Route.Songs)), n.state.value.stack(MobileTab.LIBRARY))
+    }
 }

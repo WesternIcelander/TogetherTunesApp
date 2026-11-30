@@ -30,7 +30,9 @@ import io.siggi.togethertunes.shared.viewmodel.FrameState
 import io.siggi.togethertunes.shared.viewmodel.FrameUser
 import io.siggi.togethertunes.shared.viewmodel.FrameViewModel
 import io.siggi.togethertunes.shared.viewmodel.LIBRARY_LINKS
+import io.siggi.togethertunes.shared.viewmodel.MobileTab
 import io.siggi.togethertunes.shared.viewmodel.MuteMenuKind
+import io.siggi.togethertunes.shared.viewmodel.RoomSubTab
 import io.siggi.togethertunes.shared.viewmodel.PanelPerson
 import io.siggi.togethertunes.shared.viewmodel.PanelRow
 import io.siggi.togethertunes.shared.viewmodel.PanelState
@@ -56,7 +58,7 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class WideFrameTest {
-    private class Recorder : FrameActions {
+    internal class Recorder : FrameActions {
         val calls = mutableListOf<String>()
         override fun navigate(route: Route) { calls += "navigate ${route.path}" }
         override fun search(q: String) { calls += "search $q" }
@@ -74,6 +76,10 @@ class WideFrameTest {
         override fun toggleMute() { calls += "mute" }
         override fun muteMenu(kind: MuteMenuKind) { calls += "muteMenu $kind" }
         override fun menu(kind: PlayerMenuKind, on: Boolean?) { calls += "menu $kind $on" }
+        override fun selectTab(tab: MobileTab) { calls += "tab $tab" }
+        override fun up() { calls += "up" }
+        override fun selectRoomSubTab(sub: RoomSubTab) { calls += "subTab $sub" }
+        override fun openNowPlaying() { calls += "openNowPlaying" }
         override fun title(route: Route): String = if (route is Route.Room) "Lounge" else screenTitle(route)
         override fun isThisRoom(ref: String): Boolean = ref == "lounge"
     }

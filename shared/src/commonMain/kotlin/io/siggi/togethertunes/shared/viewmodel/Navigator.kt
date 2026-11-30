@@ -16,6 +16,14 @@ const val NARROW_MAX_WIDTH = 800
 /** Whether a window [width] (pt / dp) gets the narrow layout. */
 fun isNarrow(width: Float): Boolean = width < NARROW_MAX_WIDTH
 
+/**
+ * Whether the narrow top bar shows the screen's title (the web's `showBarTitle`): once the screen's own
+ * large title has scrolled under the bar, its bottom edge at or above the bar's bottom edge (both in the
+ * same coordinates). Without a large title ([largeTitleBottom] null) it always shows.
+ */
+fun showBarTitle(largeTitleBottom: Float?, barBottom: Float): Boolean =
+    largeTitleBottom == null || largeTitleBottom <= barBottom
+
 /** The narrow layout's bottom tabs, in the drawing's order (the web's `MOBILE_TABS`). */
 enum class MobileTab(val label: String) {
     LIBRARY("Library"),
@@ -105,17 +113,25 @@ fun roomSubTab(entry: NavEntry): RoomSubTab? = when (entry) {
  * @property history the wide layout's screens, oldest first; the last one is shown ([route])
  * @property tab the narrow layout's tab shown
  * @property stacks each narrow tab's back stack, its first screen first (never empty)
+ * @property narrow the narrow layout shows ([Navigator.setNarrow])
  */
 data class NavState(
     val history: List<Route>,
     val tab: MobileTab,
     val stacks: Map<MobileTab, List<NavEntry>>,
+    val narrow: Boolean = false,
 ) {
     /** The wide layout's screen. */
     val route: Route get() = history.last()
 
     /** The wide layout can go back. */
     val canGoBack: Boolean get() = history.size > 1
+
+    /** The narrow layout can go back: the shown tab's stack is above its first screen. */
+    val canGoBackNarrow: Boolean get() = stack(tab).size > 1
+
+    /** The layout shown can go back (the system Back button). */
+    val canGoBackHere: Boolean get() = if (narrow) canGoBackNarrow else canGoBack
 
     /** The narrow layout's screen: the top of the shown tab's stack. */
     val top: NavEntry get() = stack(tab).last()
@@ -155,8 +171,9 @@ fun rootOf(tab: MobileTab): NavEntry = when (tab) {
  *   This Room (the web's `tabAction`): choosing it shows the room view, and choosing it on the room view shows
  *   the room list.
  *
- * Both are updated by [navigate], so a window crossing [NARROW_MAX_WIDTH] keeps its place. Call from one
- * thread (the main thread).
+ * Both are updated by [navigate], so a window crossing [NARROW_MAX_WIDTH] keeps its place. The moves of
+ * one layout alone (the narrow tabs, [up] and [back] there; [back] on the wide layout) are caught up by the
+ * other one when the layout changes ([setNarrow]). Call from one thread (the main thread).
  */
 class Navigator(start: Route = Route.Songs) {
     private val mutableState = MutableStateFlow(
@@ -173,10 +190,46 @@ class Navigator(start: Route = Route.Songs) {
     /** Called after every change with the new state (the frame follows the room routes). */
     var onChange: ((NavState) -> Unit)? = null
 
+    // A layout moved on its own since the last navigate: the other one catches up when it shows.
+    private var wideBehind = false
+    private var narrowBehind = false
+
+    /**
+     * The layout shown changed (the window crossed [NARROW_MAX_WIDTH]). The layout coming in catches up
+     * with the moves made on the other one alone: going **wide**, the narrow screen (a route) is pushed on
+     * the wide history, and the Now Playing pane becomes [nowPlaying] (the room's Now Playing View, as on the
+     * web; null without a room: the wide screen stays); the Library, Rooms and Account panes have no wide
+     * screen, so it stays. Going **narrow**, the wide screen is shown in its tab as [navigate] would.
+     */
+    fun setNarrow(narrow: Boolean, nowPlaying: Route.NowPlaying? = null) {
+        val s = mutableState.value
+        if (s.narrow == narrow) return
+        var next = s.copy(narrow = narrow)
+        if (narrow && narrowBehind) {
+            next = narrowTo(next, s.route)
+        } else if (!narrow && wideBehind) {
+            val target = when (val top = s.top) {
+                is NavEntry.Screen -> top.route
+                is NavEntry.Pane -> if (top.pane == MobilePane.NOW) nowPlaying else null
+            }
+            if (target != null && target != s.route) next = next.copy(history = s.history + target)
+        }
+        // The layout that showed has caught up; the one hidden now may still be behind.
+        if (narrow) narrowBehind = false else wideBehind = false
+        set(next)
+    }
+
     /** Shows [route]: pushed on the wide history and on its narrow tab, which is shown. */
     fun navigate(route: Route) {
         val s = mutableState.value
         val history = if (s.route == route) s.history else s.history + route
+        wideBehind = false
+        narrowBehind = false
+        set(narrowTo(s.copy(history = history), route))
+    }
+
+    /** [s] with [route] shown on the narrow layout: pushed on its tab's stack (see [navigate]). */
+    private fun narrowTo(s: NavState, route: Route): NavState {
         val tab = when (route) {
             is Route.Item, is Route.NotFound -> s.tab
             else -> mobileTab(route)
@@ -189,7 +242,7 @@ class Navigator(start: Route = Route.Songs) {
             route is Route.Search && (stack.last() as? NavEntry.Screen)?.route is Route.Search -> stack.dropLast(1) + entry
             else -> stack + entry
         }
-        set(NavState(history, tab, s.stacks + (tab to newStack)))
+        return s.copy(tab = tab, stacks = s.stacks + (tab to newStack))
     }
 
     /**
@@ -201,10 +254,12 @@ class Navigator(start: Route = Route.Songs) {
         if (narrow) {
             val stack = s.stack(s.tab)
             if (stack.size <= 1) return false
+            wideBehind = true
             set(s.copy(stacks = s.stacks + (s.tab to stack.dropLast(1))))
             return true
         }
         if (!s.canGoBack) return false
+        narrowBehind = true
         set(s.copy(history = s.history.dropLast(1)))
         return true
     }
@@ -220,6 +275,7 @@ class Navigator(start: Route = Route.Songs) {
         val stack = s.stack(tab)
         // The pane is the tab's first screen: everything above it goes.
         val newStack = if (stack.first() == root) listOf(root) else listOf(rootOf(tab))
+        wideBehind = true
         set(s.copy(tab = tab, stacks = s.stacks + (tab to newStack)))
         return true
     }
@@ -244,6 +300,7 @@ class Navigator(start: Route = Route.Songs) {
             s.tab == tab -> listOf(root)
             else -> stack
         }
+        wideBehind = true
         set(s.copy(tab = tab, stacks = s.stacks + (tab to newStack)))
     }
 

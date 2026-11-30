@@ -76,6 +76,7 @@ import io.siggi.togethertunes.shared.viewmodel.AccountAction
 import io.siggi.togethertunes.shared.viewmodel.FrameState
 import io.siggi.togethertunes.shared.viewmodel.FrameViewModel
 import io.siggi.togethertunes.shared.viewmodel.FrameViewModel.Companion as T
+import io.siggi.togethertunes.shared.viewmodel.MobileTab
 import io.siggi.togethertunes.shared.viewmodel.MuteMenuKind
 import io.siggi.togethertunes.shared.viewmodel.NARROW_MAX_WIDTH
 import io.siggi.togethertunes.shared.viewmodel.PanelRow
@@ -85,6 +86,7 @@ import io.siggi.togethertunes.shared.viewmodel.PlayerBarState
 import io.siggi.togethertunes.shared.viewmodel.PlayerControls
 import io.siggi.togethertunes.shared.viewmodel.PlayerMenuKind
 import io.siggi.togethertunes.shared.viewmodel.PlayerProgress
+import io.siggi.togethertunes.shared.viewmodel.RoomSubTab
 import io.siggi.togethertunes.shared.viewmodel.SidebarState
 import io.siggi.togethertunes.shared.viewmodel.SidebarTab
 
@@ -113,6 +115,12 @@ interface FrameActions {
     fun muteMenu(kind: MuteMenuKind)
     fun menu(kind: PlayerMenuKind, on: Boolean?)
 
+    // The narrow layout's.
+    fun selectTab(tab: MobileTab)
+    fun up()
+    fun selectRoomSubTab(sub: RoomSubTab)
+    fun openNowPlaying()
+
     /** The title of a screen. */
     fun title(route: Route): String
 
@@ -138,6 +146,12 @@ fun frameActions(vm: FrameViewModel): FrameActions = object : FrameActions {
     override fun toggleMute() = vm.toggleMute()
     override fun muteMenu(kind: MuteMenuKind) = vm.muteMenu(kind)
     override fun menu(kind: PlayerMenuKind, on: Boolean?) = vm.menu(kind, on)
+    override fun selectTab(tab: MobileTab) = vm.selectTab(tab)
+    override fun up() {
+        vm.up()
+    }
+    override fun selectRoomSubTab(sub: RoomSubTab) = vm.selectRoomSubTab(sub)
+    override fun openNowPlaying() = vm.openNowPlaying()
     override fun title(route: Route): String = vm.title(route)
     override fun isThisRoom(ref: String): Boolean = vm.isThisRoom(ref)
 }
@@ -156,12 +170,12 @@ fun CoverPlaceholder(size: Dp) {
     }
 }
 
-private val noCover: CoverImage = { _, size -> CoverPlaceholder(size) }
+internal val noCover: CoverImage = { _, size -> CoverPlaceholder(size) }
 
 /**
  * The frame for [state] on the wide layout. [route] is the screen in the middle; [video] draws the
- * platform's player picture in the video pane; [cover] the covers. Below [NARROW_MAX_WIDTH] the sidebars
- * stay out (the narrow layout replaces this then).
+ * platform's player picture in the video pane; [cover] the covers. [Frame] shows [NarrowFrame] instead below
+ * [NARROW_MAX_WIDTH]; drawn that narrow by itself, the sidebars stay out.
  */
 @Composable
 fun WideFrame(
@@ -378,45 +392,7 @@ private fun RightPanel(
             }
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp)) {
-            panel.status?.let { s -> item(key = "status") { Muted(s) } }
-            when (panel.tab) {
-                PanelTab.QUEUE -> {
-                    panel.nowPlaying?.let { now ->
-                        item(key = "h:now") { SectionTitle(T.NOW_PLAYING) }
-                        item(key = now.key) { EntryRow(now, cover, actions) }
-                    }
-                    if (panel.requests.isNotEmpty()) {
-                        item(key = "h:req") { SectionTitle(T.REQUESTS) }
-                        items(panel.requests, key = { it.key }) { EntryRow(it, cover, actions) }
-                    }
-                    if (panel.fromPlaylist.isNotEmpty()) {
-                        item(key = "h:auto") { SectionTitle(T.FROM_PLAYLIST) }
-                        items(panel.fromPlaylist, key = { it.key }) { EntryRow(it, cover, actions) }
-                    }
-                    if (panel.status == null && panel.requests.isEmpty() && panel.fromPlaylist.isEmpty()) {
-                        item(key = "empty") { Muted(T.NOTHING_QUEUED) }
-                    }
-                }
-                PanelTab.RECENTS -> {
-                    panel.nowPlaying?.let { now ->
-                        item(key = "h:now") { SectionTitle(T.NOW_PLAYING) }
-                        item(key = now.key) { EntryRow(now, cover, actions) }
-                    }
-                    if (panel.earlier.isNotEmpty()) {
-                        item(key = "h:earlier") { SectionTitle(T.EARLIER) }
-                        items(panel.earlier, key = { it.key }) { EntryRow(it, cover, actions) }
-                    }
-                }
-                PanelTab.ROOM -> {
-                    if (panel.presence.isNotEmpty()) item(key = "presence") { Muted(panel.presence) }
-                    items(panel.people, key = { it.key }) { p ->
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
-                            Text(p.name, style = MaterialTheme.typography.bodyMedium)
-                            Text(p.modeText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-            }
+            panelItems(panel, panel.tab, cover, actions)
         }
         if (error != null) {
             Text(
@@ -435,18 +411,61 @@ private fun RightPanel(
     }
 }
 
+/** The rows of the panel's [tab] (the wide right panel; the narrow Now Playing and This Room screens). */
+internal fun LazyListScope.panelItems(panel: PanelState, tab: PanelTab, cover: CoverImage, actions: FrameActions) {
+    panel.status?.let { s -> item(key = "status") { Muted(s) } }
+    when (tab) {
+        PanelTab.QUEUE -> {
+            panel.nowPlaying?.let { now ->
+                item(key = "h:now") { SectionTitle(T.NOW_PLAYING) }
+                item(key = now.key) { EntryRow(now, cover, actions) }
+            }
+            if (panel.requests.isNotEmpty()) {
+                item(key = "h:req") { SectionTitle(T.REQUESTS) }
+                items(panel.requests, key = { it.key }) { EntryRow(it, cover, actions) }
+            }
+            if (panel.fromPlaylist.isNotEmpty()) {
+                item(key = "h:auto") { SectionTitle(T.FROM_PLAYLIST) }
+                items(panel.fromPlaylist, key = { it.key }) { EntryRow(it, cover, actions) }
+            }
+            if (panel.status == null && panel.requests.isEmpty() && panel.fromPlaylist.isEmpty()) {
+                item(key = "empty") { Muted(T.NOTHING_QUEUED) }
+            }
+        }
+        PanelTab.RECENTS -> {
+            panel.nowPlaying?.let { now ->
+                item(key = "h:now") { SectionTitle(T.NOW_PLAYING) }
+                item(key = now.key) { EntryRow(now, cover, actions) }
+            }
+            if (panel.earlier.isNotEmpty()) {
+                item(key = "h:earlier") { SectionTitle(T.EARLIER) }
+                items(panel.earlier, key = { it.key }) { EntryRow(it, cover, actions) }
+            }
+        }
+        PanelTab.ROOM -> {
+            if (panel.presence.isNotEmpty()) item(key = "presence") { Muted(panel.presence) }
+            items(panel.people, key = { it.key }) { p ->
+                Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
+                    Text(p.name, style = MaterialTheme.typography.bodyMedium)
+                    Text(p.modeText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
 @Composable
-private fun SectionTitle(text: String) {
+internal fun SectionTitle(text: String) {
     Text(text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 8.dp, top = 12.dp, bottom = 4.dp))
 }
 
 @Composable
-private fun Muted(text: String) {
+internal fun Muted(text: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
 }
 
 @Composable
-private fun EntryRow(row: PanelRow, cover: CoverImage, actions: FrameActions) {
+internal fun EntryRow(row: PanelRow, cover: CoverImage, actions: FrameActions) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable { actions.navigate(Route.Item(row.itemId)) }.padding(6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -558,7 +577,7 @@ private fun SeekBar(player: PlayerBarState, progress: PlayerProgress, actions: F
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MuteButton(player: PlayerBarState, actions: FrameActions) {
+internal fun MuteButton(player: PlayerBarState, actions: FrameActions) {
     var menu by remember { mutableStateOf(false) }
     Box {
         // A click mutes or unmutes; right-click (long press on touch) opens Mute player / Mute only until end of song.
@@ -617,7 +636,7 @@ private fun PlayerMenu(player: PlayerBarState, actions: FrameActions) {
 }
 
 /** Right-click (the secondary mouse button) on desktop and on Android with a mouse. */
-private fun Modifier.onSecondaryClick(action: () -> Unit): Modifier = pointerInput(Unit) {
+internal fun Modifier.onSecondaryClick(action: () -> Unit): Modifier = pointerInput(Unit) {
     awaitEachGesture {
         val event = awaitPointerEvent()
         if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed) {

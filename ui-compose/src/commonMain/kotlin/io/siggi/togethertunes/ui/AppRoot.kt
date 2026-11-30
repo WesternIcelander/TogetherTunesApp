@@ -37,7 +37,7 @@ import io.siggi.togethertunes.shared.viewmodel.FrameViewModel
 import io.siggi.togethertunes.ui.debug.DebugScreen
 import io.siggi.togethertunes.ui.frame.CoverImage
 import io.siggi.togethertunes.ui.frame.CoverPlaceholder
-import io.siggi.togethertunes.ui.frame.WideFrame
+import io.siggi.togethertunes.ui.frame.Frame
 import io.siggi.togethertunes.ui.frame.frameActions
 
 /**
@@ -70,7 +70,7 @@ fun AppRoot(
     }
 }
 
-/** The frame of [frame] (the wide layout; the narrow one follows in its own step). */
+/** The frame of [frame], wide or narrow by the window's width; switching keeps the room playing. */
 @Composable
 fun FrameScreen(frame: FrameViewModel, video: @Composable (Modifier) -> Unit, modifier: Modifier = Modifier) {
     val state by frame.state.collectAsState()
@@ -80,7 +80,7 @@ fun FrameScreen(frame: FrameViewModel, video: @Composable (Modifier) -> Unit, mo
     var headers by remember(frame) { mutableStateOf<Map<String, String>?>(null) }
     LaunchedEffect(frame) { headers = frame.imageHeaders() }
     val cover = remember(headers) { coverImage(headers.orEmpty()) }
-    WideFrame(state, progress, nav.route, actions, video, modifier, cover)
+    Frame(state, progress, nav, actions, video, onNarrow = frame::setNarrow, modifier = modifier, cover = cover)
 }
 
 /** Covers through Coil with [headers] (the account's bearer header); the placeholder without a picture. */

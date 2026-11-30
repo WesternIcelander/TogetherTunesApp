@@ -529,4 +529,71 @@ class FrameViewModelTest {
         assertSame(vm.state.value.sidebar.tab, SidebarTab.ROOMS)
         env.scope.cancel()
     }
+
+    @Test
+    fun theNarrowTabsTheRoomSubTabsAndTheMiniPlayer() = runTest {
+        val env = Env(this)
+        val vm = env.vm()
+        vm.start()
+        vm.setNarrow(true)
+        assertTrue(vm.nav.state.value.narrow)
+        // no room: the Room tab is the room list, This Room can't be chosen, the mini player opens the tab
+        vm.selectTab(MobileTab.ROOM)
+        assertEquals(NavEntry.Pane(MobilePane.ROOMS), vm.nav.state.value.top)
+        assertEquals(2, env.api.calls.count { it == "rooms" }, "the tab loads the list again")
+        vm.selectRoomSubTab(RoomSubTab.THIS_ROOM)
+        assertEquals(RoomSubTab.ROOMS, vm.nav.state.value.roomSubTab)
+        vm.openNowPlaying()
+        assertEquals(MobileTab.NOW, vm.nav.state.value.tab)
+        assertEquals(FrameViewModel.NOW_PLAYING_VIEW, vm.state.value.player.menu.first { it.kind == PlayerMenuKind.NOW_PLAYING_VIEW }.label)
+
+        // a room: the Room tab shows This Room, the sub-tabs switch
+        vm.navigate(Route.Room("lounge"))
+        env.opened.single().state.value = state()
+        vm.selectTab(MobileTab.LIBRARY)
+        vm.selectTab(MobileTab.ROOM)
+        assertEquals(NavEntry.Screen(Route.Room("lounge")), vm.nav.state.value.top)
+        assertEquals(RoomSubTab.THIS_ROOM, vm.nav.state.value.roomSubTab)
+        vm.selectRoomSubTab(RoomSubTab.ROOMS)
+        assertEquals(NavEntry.Pane(MobilePane.ROOMS), vm.nav.state.value.top)
+        vm.selectRoomSubTab(RoomSubTab.THIS_ROOM)
+        assertEquals(NavEntry.Screen(Route.Room("lounge")), vm.nav.state.value.top)
+        // the top bar's back button: the room list
+        assertTrue(vm.up())
+        assertEquals(NavEntry.Pane(MobilePane.ROOMS), vm.nav.state.value.top)
+
+        // the mini player: the Now Playing pane, on the room's Now Playing View route
+        vm.selectTab(MobileTab.LIBRARY)
+        vm.openNowPlaying()
+        assertEquals(MobileTab.NOW, vm.nav.state.value.tab)
+        assertEquals(NavEntry.Pane(MobilePane.NOW), vm.nav.state.value.top)
+        assertEquals(Route.NowPlaying("lounge"), vm.nav.state.value.route)
+        // narrow: no Exit Now Playing View, and Now Playing View from another tab opens the pane
+        val npv = vm.state.value.player.menu.first { it.kind == PlayerMenuKind.NOW_PLAYING_VIEW }
+        assertEquals(FrameViewModel.NOW_PLAYING_VIEW, npv.label)
+        vm.menu(PlayerMenuKind.NOW_PLAYING_VIEW)
+        assertEquals(NavEntry.Pane(MobilePane.NOW), vm.nav.state.value.top, "nothing on the pane itself")
+        vm.selectTab(MobileTab.SEARCH)
+        vm.menu(PlayerMenuKind.NOW_PLAYING_VIEW)
+        assertEquals(MobileTab.NOW, vm.nav.state.value.tab)
+
+        // the system Back follows the layout: narrow one screen back in the tab
+        vm.selectTab(MobileTab.LIBRARY)
+        vm.navigate(Route.Liked)
+        assertTrue(vm.back())
+        assertEquals(NavEntry.Screen(Route.Songs), vm.nav.state.value.top, "the start screen")
+        assertTrue(vm.back())
+        assertEquals(NavEntry.Pane(MobilePane.LIBRARY), vm.nav.state.value.top)
+        assertFalse(vm.back())
+
+        // going wide: the room and its players stay, the wide layout shows the Now Playing View
+        vm.selectTab(MobileTab.NOW)
+        val room = env.opened.single()
+        vm.setNarrow(false)
+        assertFalse(room.closed)
+        assertEquals(1, env.opened.size)
+        assertEquals(Route.NowPlaying("lounge"), vm.nav.state.value.route)
+        assertEquals(FrameViewModel.EXIT_NOW_PLAYING_VIEW, vm.state.value.player.menu.first { it.kind == PlayerMenuKind.NOW_PLAYING_VIEW }.label)
+        env.scope.cancel()
+    }
 }

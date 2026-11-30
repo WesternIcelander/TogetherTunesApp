@@ -38,7 +38,7 @@ import kotlinx.coroutines.MainScope
 import java.io.File
 
 /**
- * The app's window: the frame (A4: the wide layout; the narrow layout follows in its own step), or signing
+ * The app's window: the frame (A4: wide from 800 dp, narrow below, switched by the window's width), or signing
  * in, and the A3 debug screen from the account menu. The activity handles configuration changes itself
  * (manifest), so turning the device doesn't leave the room.
  */
@@ -93,13 +93,14 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    /** Back: the frame's previous screen, the debug screen's own steps, then out of the debug screen. */
+    /** Back: the frame's previous screen (of the layout shown), the debug screen's own steps, then out of the debug screen. */
     @Composable
     private fun Back(model: AppViewModel, screen: AppScreen) {
         when (screen) {
             is AppScreen.Frame -> {
                 val nav by screen.frame.nav.state.collectAsState()
-                BackHandler(enabled = nav.canGoBack) { screen.frame.back() }
+                // The layout shown: wide its history, narrow the shown tab's back stack.
+                BackHandler(enabled = nav.canGoBackHere) { screen.frame.back() }
             }
             is AppScreen.SignIn -> {
                 val state by screen.debug.state.collectAsState()

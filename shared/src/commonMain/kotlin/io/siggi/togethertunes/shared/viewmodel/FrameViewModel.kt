@@ -305,8 +305,55 @@ class FrameViewModel(
     /** The header's search field: the results for [q] (the search screen without a query when blank). */
     fun search(q: String) = navigate(searchRoute(q))
 
-    /** Back (wide: the previous screen). */
-    fun back(narrow: Boolean = false): Boolean = nav.back(narrow).also { if (it) redraw() }
+    /** Back (the system's Back): the previous screen of the layout shown ([Navigator.back]). */
+    fun back(narrow: Boolean = nav.state.value.narrow): Boolean = nav.back(narrow).also { if (it) redraw() }
+
+    // ---- Narrow layout ----
+
+    /**
+     * The window's layout: narrow below [NARROW_MAX_WIDTH]. The layout coming in catches up with the other
+     * one's place ([Navigator.setNarrow]); the room and its players aren't touched, so playback goes on.
+     */
+    fun setNarrow(narrow: Boolean) {
+        nav.setNarrow(narrow, nowPlayingRoute())
+        redraw()
+    }
+
+    /** A bottom tab chosen (the web's `tabAction`): the Room tab shows This Room while a room is open here. */
+    fun selectTab(tab: MobileTab) {
+        nav.selectTab(tab, room?.ref)
+        if (tab == MobileTab.ROOM) scope.launch { loadRooms() }
+        error = null
+        redraw()
+    }
+
+    /** The top bar's back button ([Navigator.up]). */
+    fun up(): Boolean = nav.up().also { if (it) redraw() }
+
+    /** The Room tab's sub-tabs: Rooms (the room list) or This Room (the room view of the room open here). */
+    fun selectRoomSubTab(sub: RoomSubTab) {
+        val s = nav.state.value
+        if (s.tab != MobileTab.ROOM || s.roomSubTab == sub) return
+        if (sub == RoomSubTab.THIS_ROOM && room == null) return
+        // Choosing the Room tab again switches between the two (Navigator.selectTab with the room open here).
+        if (sub == RoomSubTab.ROOMS && room == null) nav.selectTab(MobileTab.ROOM) else nav.selectTab(MobileTab.ROOM, room?.ref)
+        redraw()
+    }
+
+    /**
+     * The mini player tapped: Now Playing, on the room's Now Playing View route while a room is open here
+     * (so a wide window shows the Now Playing View, as on the web), else the Now Playing tab.
+     */
+    fun openNowPlaying() {
+        val now = nowPlayingRoute()
+        if (now != null) navigate(now) else selectTab(MobileTab.NOW)
+    }
+
+    /** The Now Playing View route of the room open here (its slug, else the ref it was opened by). */
+    private fun nowPlayingRoute(): Route.NowPlaying? {
+        val r = room ?: return null
+        return Route.NowPlaying(r.state.value?.room?.slug?.takeIf { it.isNotEmpty() } ?: r.ref)
+    }
 
     /** The account menu. */
     fun account(action: AccountAction) {
@@ -557,13 +604,18 @@ class FrameViewModel(
     }
 
     private fun toggleNowPlayingView() {
-        val r = room ?: return
-        val route = nav.state.value.route
+        if (room == null) return
+        val s = nav.state.value
+        if (s.narrow) {
+            // On a phone the Now Playing View is the Now Playing pane (the web: nothing on the pane itself).
+            if (s.top != NavEntry.Pane(MobilePane.NOW)) openNowPlaying()
+            return
+        }
+        val route = s.route
         if (route is Route.NowPlaying) {
             nav.exitNowPlaying(route.ref)
         } else {
-            val ref = r.state.value?.room?.slug?.takeIf { it.isNotEmpty() } ?: r.ref
-            nav.navigate(Route.NowPlaying(ref))
+            nav.navigate(nowPlayingRoute() ?: return)
         }
     }
 
@@ -736,7 +788,8 @@ class FrameViewModel(
         val c = st?.current
         val you = st?.room?.you
         val controls = playerControls(you)
-        val nowView = route is Route.NowPlaying && r != null && isThisRoom(route.ref)
+        // The wide Now Playing View (a phone's Now Playing pane has no Exit and no QR code, as on the web).
+        val nowView = !nav.state.value.narrow && route is Route.NowPlaying && r != null && isThisRoom(route.ref)
         val remote = s?.mode == RoomMode.REMOTE
         val menu = buildList {
             val toggle = s?.toggle
