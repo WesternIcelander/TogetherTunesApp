@@ -76,7 +76,9 @@ import io.siggi.togethertunes.shared.viewmodel.AccountAction
 import io.siggi.togethertunes.shared.viewmodel.FrameState
 import io.siggi.togethertunes.shared.viewmodel.FrameViewModel
 import io.siggi.togethertunes.shared.viewmodel.FrameViewModel.Companion as T
+import io.siggi.togethertunes.shared.viewmodel.ItemPages
 import io.siggi.togethertunes.shared.viewmodel.LibraryLists
+import io.siggi.togethertunes.ui.library.ItemPageScreen
 import io.siggi.togethertunes.ui.library.LibraryListScreen
 import io.siggi.togethertunes.ui.library.LibraryPlaylistRow
 import io.siggi.togethertunes.ui.library.AddFromLinkDialogs
@@ -207,6 +209,7 @@ fun WideFrame(
     modifier: Modifier = Modifier,
     cover: CoverImage = noCover,
     lists: LibraryLists? = null,
+    items: ItemPages? = null,
 ) {
     Surface(modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -219,7 +222,7 @@ fun WideFrame(
                         Sidebar(state.sidebar, actions, Modifier.width(SIDEBAR_WIDTH).fillMaxHeight())
                         VerticalDivider()
                     }
-                    Middle(state, route, actions, lists, cover, Modifier.weight(1f).fillMaxHeight())
+                    Middle(state, route, actions, lists, items, cover, Modifier.weight(1f).fillMaxHeight())
                     val panel = state.panel
                     if (wide && panel != null) {
                         VerticalDivider()
@@ -373,9 +376,13 @@ private fun SideLink(label: String, selected: Boolean, badge: String? = null, ta
 // ---- Middle ----
 
 @Composable
-private fun Middle(state: FrameState, route: Route, actions: FrameActions, lists: LibraryLists?, cover: CoverImage, modifier: Modifier) {
+private fun Middle(state: FrameState, route: Route, actions: FrameActions, lists: LibraryLists?, items: ItemPages?, cover: CoverImage, modifier: Modifier) {
     lists?.list(route)?.let { vm ->
         LibraryListScreen(vm, actions::navigate, cover, modifier.testTag("frame.middle"))
+        return
+    }
+    items?.page(route)?.let { vm ->
+        ItemPageScreen(vm, actions::navigate, cover, modifier.testTag("frame.middle"))
         return
     }
     // The other screens come with A5 (the item page), A6 (rooms), A7 (search) and A8 (account): their titles here.

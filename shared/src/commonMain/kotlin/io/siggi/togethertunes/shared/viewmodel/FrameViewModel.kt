@@ -10,6 +10,7 @@ import io.siggi.togethertunes.shared.api.model.TimelineState
 import io.siggi.togethertunes.shared.frame.FrameApi
 import io.siggi.togethertunes.shared.frame.FrameRoom
 import io.siggi.togethertunes.shared.frame.FrameRoomOpener
+import io.siggi.togethertunes.shared.library.ItemApi
 import io.siggi.togethertunes.shared.library.LibraryApi
 import io.siggi.togethertunes.shared.library.LinkImportApi
 import io.siggi.togethertunes.shared.library.PlaylistApi
@@ -277,6 +278,8 @@ class FrameViewModel(
     playlistApi: PlaylistApi? = null,
     /** Add from link's import (null: no "+ Add from link"). */
     linkImportApi: LinkImportApi? = null,
+    /** The item page's server calls (null: the item page shows only its title). */
+    itemApi: ItemApi? = null,
     nowMs: () -> Double = MonotonicClock::nowMs,
 ) {
     /** The library lists in the middle ([LibraryLists.list] for a list route), or null without [libraryApi]. */
@@ -287,6 +290,9 @@ class FrameViewModel(
 
     /** The Add from link dialog (with its classify question), or null without a [LinkImportApi]. */
     val addLink: AddFromLinkViewModel? = linkImportApi?.let { AddFromLinkViewModel(it, scope, onAdded = { _, text, _ -> linkAdded(text) }, nowMs = nowMs) }
+
+    /** The item pages in the middle ([ItemPages.page] for an item route), or null without an [ItemApi]. */
+    val items: ItemPages? = itemApi?.let { ItemPages(it, scope, itemHost()) }
 
     /** The Library tab's playlists: their dots, menus, questions, order and the others' autoplay playlists. */
     val playlistManager: PlaylistManager = PlaylistManager(playlistApi, scope, playlistHost(), nowMs)
@@ -339,6 +345,7 @@ class FrameViewModel(
         closeRoom()
         addLink?.cancel()
         library?.close()
+        items?.close()
     }
 
     // ---- Navigation ----
@@ -555,6 +562,7 @@ class FrameViewModel(
     fun title(route: Route): String = when (route) {
         is Route.Playlist -> playlistManager.playlists.firstOrNull { it.id == route.id && route.room == null }?.name ?: library?.loadedTitle(route) ?: PLAYLIST
         is Route.Show -> route.name
+        is Route.Item -> items?.loadedTitle(route) ?: screenTitle(route)
         is Route.Room, is Route.NowPlaying, is Route.RoomManage -> {
             val ref = route.roomRef.orEmpty()
             val name = if (isThisRoom(ref)) room?.state?.value?.room?.name else null
@@ -611,6 +619,13 @@ class FrameViewModel(
         override fun addFromLink(options: AddLinkOptions) {
             addLink?.open(options)
         }
+    }
+
+    /** The item page's view of the frame: the user's playlists, and the sidebar's refresh. */
+    private fun itemHost(): ItemHost = object : ItemHost {
+        override val playlists get() = playlistManager.playlists
+
+        override fun libraryChanged() = refreshLibrary()
     }
 
     /** A link was added: the list shown loads again with the notice, and the sidebar's counts follow. */
@@ -770,6 +785,7 @@ class FrameViewModel(
             val lists = api.playlists()
             val count = api.uncategorizedCount()
             playlistManager.setPlaylists(lists)
+            items?.playlistsChanged()
             uncategorized = count
             redraw()
         } catch (e: CancellationException) {

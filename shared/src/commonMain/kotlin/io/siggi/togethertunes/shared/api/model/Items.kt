@@ -173,3 +173,51 @@ data class LinkedItem(
     val status: String,
     val mediaType: String,
 )
+
+/** An ingest job's step while it runs. */
+object IngestStep {
+    const val DOWNLOAD = "download"
+    const val ENCODE = "encode"
+    const val FINISH = "finish"
+}
+
+/** A job's state. */
+object JobState {
+    const val QUEUED = "queued"
+    const val RUNNING = "running"
+    const val DONE = "done"
+    const val FAILED = "failed"
+}
+
+/**
+ * `GET /api/items/{id}/job`: the item's latest job `{id, kind, state, progress, attempts, createdAt, startedAt?,
+ * finishedAt?, log?, step?, stepProgress?}`; [log] only for those who may edit the item, [step] / [stepProgress]
+ * while it runs.
+ */
+@Serializable
+data class JobView(
+    val id: String,
+    /** `upload`, `youtube`, `reencode`, `refetch`, `quality`, `trim`. */
+    val kind: String,
+    /** [JobState]. */
+    val state: String,
+    val progress: Double = 0.0,
+    val attempts: Int = 0,
+    val createdAt: Long = 0,
+    val startedAt: Long? = null,
+    val finishedAt: Long? = null,
+    val log: String? = null,
+    /** [IngestStep]. */
+    val step: String? = null,
+    val stepProgress: Double? = null,
+)
+
+/** A job's kind. */
+object JobKind {
+    const val UPLOAD = "upload"
+    const val YOUTUBE = "youtube"
+    const val REENCODE = "reencode"
+    const val REFETCH = "refetch"
+    const val QUALITY = "quality"
+    const val TRIM = "trim"
+}
