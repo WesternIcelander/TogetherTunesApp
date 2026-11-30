@@ -15,6 +15,7 @@ import io.siggi.togethertunes.shared.library.SessionPlaylistApi
 import io.siggi.togethertunes.shared.library.LinkImportApi
 import io.siggi.togethertunes.shared.library.SessionLinkImportApi
 import io.siggi.togethertunes.shared.player.PlatformPlayerFactory
+import io.siggi.togethertunes.shared.player.PreviewPlayer
 import io.siggi.togethertunes.shared.prefs.KeyValueStore
 import io.siggi.togethertunes.shared.servers.FileServerListStorage
 import io.siggi.togethertunes.shared.servers.ServerList
@@ -87,7 +88,9 @@ class AppViewModel(
      * [players] (AVPlayer, which can't send headers: media play from signed URLs), the listen choices and the
      * volume in [prefs], and its own main-thread scope ([MainScope]), which [close] ends. Covers load with
      * the account's bearer header (URLSession sends headers), so [FrameViewModel.imageHeaders] gives it.
-     * [onFullscreen] is the player bar's Fullscreen (the window on macOS).
+     * [onFullscreen] is the player bar's Fullscreen (the window on macOS). [previews] makes the item page's own
+     * player (the trim preview; apart from [players], so its picture is never the room's), used on the main
+     * thread; null: no page player.
      */
     constructor(
         serverListPath: String,
@@ -97,6 +100,7 @@ class AppViewModel(
         prefs: KeyValueStore?,
         deviceName: String?,
         onFullscreen: () -> Unit,
+        previews: (() -> PreviewPlayer)?,
     ) : this(
         ServerList(FileServerListStorage(serverListPath), tokens),
         tokens,
@@ -104,6 +108,7 @@ class AppViewModel(
         MainScope(),
         deviceName,
         onFullscreen,
+        previews,
     ) {
         ownsScope = true
     }
@@ -115,7 +120,8 @@ class AppViewModel(
         scope: CoroutineScope,
         deviceName: String?,
         onFullscreen: () -> Unit,
-    ) : this(serverList, tokens, SessionManager(serverList, tokens), playback, scope, deviceName, onFullscreen)
+        previews: (() -> PreviewPlayer)?,
+    ) : this(serverList, tokens, SessionManager(serverList, tokens), playback, scope, deviceName, onFullscreen, previews)
 
     private constructor(
         serverList: ServerList,
@@ -125,6 +131,7 @@ class AppViewModel(
         scope: CoroutineScope,
         deviceName: String?,
         onFullscreen: () -> Unit,
+        previews: (() -> PreviewPlayer)?,
     ) : this(
         serverList = serverList,
         tokens = tokens,
@@ -134,6 +141,7 @@ class AppViewModel(
         newDebug = { DebugViewModel(serverList, tokens, sessions, playback, scope, deviceName) },
         frameApi = { SessionFrameApi(it, tokens, signedUrls = false) },
         onFullscreen = onFullscreen,
+        previewPlayers = previews,
     )
 
     private val windowId: String = windowId ?: stableWindowId()

@@ -17,6 +17,8 @@ final class AppModel: ObservableObject {
     @Published var fullscreen = false
 
     let players = AVPlatformPlayerFactory()
+    /// The item page's own players (the trim preview): apart from the room's, so their picture is never the room's.
+    let previews = AVPreviewPlayers()
     let viewModel: AppViewModel
     private var observer: Task<Void, Never>?
 
@@ -32,7 +34,8 @@ final class AppModel: ObservableObject {
             canPlay: { mime in KotlinBoolean(value: AVURLAsset.isPlayableExtendedMIMEType(mime)) },
             prefs: FileKeyValueStore(dir: support.appendingPathComponent("prefs", isDirectory: true).path),
             deviceName: DebugModel.currentDeviceName(),
-            onFullscreen: { weakSelf?.toggleFullscreen() }
+            onFullscreen: { weakSelf?.toggleFullscreen() },
+            previews: { [previews] in previews.make() }
         )
         weakSelf = self
         observer = Task { [weak self, viewModel] in
@@ -45,7 +48,7 @@ final class AppModel: ObservableObject {
 
     private func show(_ screen: AppScreen) {
         if let f = screen as? AppScreen.Frame {
-            if frame?.viewModel !== f.frame { frame = FrameModel(viewModel: f.frame, players: players) }
+            if frame?.viewModel !== f.frame { frame = FrameModel(viewModel: f.frame, players: players, previews: previews) }
         } else {
             frame = nil
         }
@@ -78,6 +81,8 @@ final class AppModel: ObservableObject {
 final class FrameModel: ObservableObject {
     let viewModel: FrameViewModel
     let players: AVPlatformPlayerFactory
+    /// The item page's player's factory (its picture).
+    let previews: AVPreviewPlayers
     @Published private(set) var state: FrameState
     @Published private(set) var progress: PlayerProgress
     @Published private(set) var nav: NavState
@@ -87,9 +92,10 @@ final class FrameModel: ObservableObject {
     let addLink: AddLinkModel?
     private var tasks: [Task<Void, Never>] = []
 
-    init(viewModel: FrameViewModel, players: AVPlatformPlayerFactory) {
+    init(viewModel: FrameViewModel, players: AVPlatformPlayerFactory, previews: AVPreviewPlayers) {
         self.viewModel = viewModel
         self.players = players
+        self.previews = previews
         addLink = viewModel.addLink.map { AddLinkModel(vm: $0) }
         state = viewModel.state.value
         progress = viewModel.progress.value

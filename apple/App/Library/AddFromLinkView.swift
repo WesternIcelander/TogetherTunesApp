@@ -247,7 +247,8 @@ struct ShowFieldsSection: View {
 /// and the buttons under it (Escape cancels, Return presses OK).
 struct DialogContainer<Content: View>: View {
     let title: String
-    let okLabel: String
+    /// nil: only Cancel (e.g. a list whose rows act).
+    let okLabel: String?
     let okEnabled: Bool
     let okId: String
     let cancelId: String
@@ -266,7 +267,9 @@ struct DialogContainer<Content: View>: View {
                         Button(AT.CANCEL, action: onCancel).accessibilityIdentifier(cancelId)
                     }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(okLabel, action: onOK).disabled(!okEnabled).accessibilityIdentifier(okId)
+                        if let okLabel {
+                            Button(okLabel, action: onOK).disabled(!okEnabled).accessibilityIdentifier(okId)
+                        }
                     }
                 }
         }
@@ -280,10 +283,12 @@ struct DialogContainer<Content: View>: View {
                 Button(AT.CANCEL, action: onCancel)
                     .keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier(cancelId)
-                Button(okLabel, action: onOK)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(!okEnabled)
-                    .accessibilityIdentifier(okId)
+                if let okLabel {
+                    Button(okLabel, action: onOK)
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(!okEnabled)
+                        .accessibilityIdentifier(okId)
+                }
             }
             .padding([.bottom, .horizontal], 20)
         }

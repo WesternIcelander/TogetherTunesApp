@@ -8,7 +8,8 @@ import SwiftUI
 // library, Copy link, Retry, Pin / Unpin, Purge media), Add to playlist… (a menu of the user's playlists) and Open in
 // browser; the user's playlists holding it; and Edit details (open by default) with the artists' rows, the song
 // details, the media type (a picker) and the show fields. Purge and Remove ask with an alert; the classify question
-// for an uncategorized video is a sheet (the Add from link one's frame and rows).
+// for an uncategorized video is a sheet (the Add from link one's frame and rows). The item tools (the player, Trim,
+// Linked media and its editor, Look up details, Replace artwork, Find a music video) are in ItemToolsView.swift.
 
 /// The item page's texts (shared).
 let IT = ItemPageViewModel.companion
@@ -22,7 +23,17 @@ final class ItemPageModel: ObservableObject {
     private let pages: ItemPages
     private(set) var vm: ItemPageViewModel
     @Published private(set) var state: ItemPageState
+    /// The item tools' state (`vm.tools`).
+    @Published private(set) var tools: ItemToolsState
+    /// Look up details' sheet (the album picker and the review) is up. It stays up while an album picked in it is
+    /// looked up, and goes when there is nothing more to pick or review (a status or an error shows on the page).
+    @Published var lookupSheet = false
+    /// Replace artwork's pickers.
+    @Published var photoPicker = false
+    @Published var legacyPhotoPicker = false
+    @Published var fileImporter = false
     private var task: Task<Void, Never>?
+    private var toolsTask: Task<Void, Never>?
 
     /// `route` must be an item route (`Route.Item`).
     init(pages: ItemPages, route: Route) {
@@ -30,6 +41,7 @@ final class ItemPageModel: ObservableObject {
         self.route = route
         vm = pages.page(route: route)!
         state = vm.state.value
+        tools = vm.tools.state.value
         observe()
     }
 
@@ -38,6 +50,7 @@ final class ItemPageModel: ObservableObject {
         guard let page = pages.page(route: route), page !== vm else { return }
         vm = page
         state = page.state.value
+        tools = page.tools.state.value
         observe()
     }
 
@@ -56,17 +69,54 @@ final class ItemPageModel: ObservableObject {
         state = vm.state.value
     }
 
+    /// Calls `action` on the item tools and takes their state at once.
+    func tool(_ action: (ItemTools) -> Void) {
+        action(vm.tools)
+        takeTools()
+    }
+
+    /// A tools field's binding (like `binding`).
+    func toolBinding(_ get: @escaping (ItemToolsState) -> String, _ set: @escaping (ItemTools, String) -> Void) -> Binding<String> {
+        Binding(get: { get(self.tools) }, set: { [weak self] v in
+            guard let self else { return }
+            set(self.vm.tools, String(v.prefix(2000)))
+            self.takeTools()
+        })
+    }
+
+    private func takeTools() {
+        let t = vm.tools.state.value
+        tools = t
+        let l = t.lookup
+        let wants = l != nil && ((l?.albums?.isEmpty == false) || l?.review != nil)
+        if wants {
+            if !lookupSheet { lookupSheet = true }
+        } else if !(l?.running ?? false) && lookupSheet {
+            lookupSheet = false
+        }
+    }
+
     private func observe() {
         task?.cancel()
+        toolsTask?.cancel()
         let vm = vm
         task = Task { [weak self] in
             // The latest state, not the one emitted: a field's edit takes the state at once, and an older emission
             // arriving after it would put the field back while typing.
             for await _ in vm.state { self?.state = vm.state.value }
         }
+        toolsTask = Task { [weak self] in
+            for await _ in vm.tools.state {
+                guard let self, self.vm === vm else { return }
+                self.takeTools()
+            }
+        }
     }
 
-    deinit { task?.cancel() }
+    deinit {
+        task?.cancel()
+        toolsTask?.cancel()
+    }
 }
 
 /// The page of item `route` for the frame `frame`. `wide`: the title is drawn in the page (narrow: the large title).
@@ -108,6 +158,7 @@ struct ItemPageScreen: View {
             )) {
                 ItemClassifySheet(page: page)
             }
+            .itemToolsSheets(page: page, frame: frame)
     }
 
     @ViewBuilder
@@ -147,6 +198,24 @@ private struct ItemReadyPage: View {
 
     var body: some View {
         let s = page.state
+        if s.deleted {
+            Section {
+                Text(IT.RECORD_DELETED).accessibilityIdentifier("item.deleted")
+                if let notice = s.notice {
+                    Text(notice).font(.callout).foregroundColor(.secondary).accessibilityIdentifier("item.notice")
+                }
+                if let error = s.error {
+                    Text(error).font(.callout).foregroundColor(.red).accessibilityIdentifier("item.error")
+                }
+            }
+        } else {
+            readyBody(s)
+        }
+    }
+
+    @ViewBuilder
+    private func readyBody(_ s: ItemPageState) -> some View {
+        let t = page.tools
         header(s)
         if !s.warnings.isEmpty || !s.notes.isEmpty {
             Section {
@@ -159,7 +228,12 @@ private struct ItemReadyPage: View {
             }
         }
         if let p = s.processing, p.first { processing(p) }
+        // The player: in the Trim section when it shows, else here.
+        if !t.trimShown, let p = t.player {
+            Section { ItemPlayerView(page: page, frame: frame, player: p) }
+        }
         actions(s)
+        LinkedMediaSection(page: page, frame: frame)
         if let lists = s.inPlaylists {
             Section {
                 if lists.isEmpty {
@@ -181,7 +255,8 @@ private struct ItemReadyPage: View {
                 Text(IT.IN_PLAYLISTS).accessibilityIdentifier("item.playlists")
             }
         }
-        if let e = s.edit { ItemEditSection(page: page, edit: e) }
+        if let e = s.edit { ItemEditSection(page: page, frame: frame, edit: e) }
+        if t.trimShown { TrimSection(page: page, frame: frame, wide: wide) }
         if let p = s.processing, !p.first { processing(p) }
     }
 
@@ -260,12 +335,12 @@ private struct ItemReadyPage: View {
     private func actions(_ s: ItemPageState) -> some View {
         Section {
             ForEach(s.actions, id: \.self) { a in
-                Button(role: a == .purge ? .destructive : nil) {
+                Button(role: a == .purge || a == .deleteRecord ? .destructive : nil) {
                     page.run { vm in
                         if let link = vm.act(action: a) { vm.copied(ok: copyToClipboard(link)) }
                     }
                 } label: {
-                    Text(a.label)
+                    Text(s.labelOf(a: a))
                 }
                 .disabled(s.working)
                 .accessibilityIdentifier("item.action." + a.name)
@@ -308,6 +383,7 @@ private struct ItemReadyPage: View {
 /// Edit details: a disclosure group (open by default) with the form, Save and the problems.
 private struct ItemEditSection: View {
     @ObservedObject var page: ItemPageModel
+    @ObservedObject var frame: FrameModel
     let edit: ItemEditState
 
     var body: some View {
@@ -325,6 +401,8 @@ private struct ItemEditSection: View {
     @ViewBuilder
     private var form: some View {
         let e = edit
+        if let l = page.tools.lookup { LookupRows(page: page, lookup: l) }
+        if let a = page.tools.artwork { ArtworkRows(page: page, artwork: a) }
         Group {
             field(IT.TITLE, "title", { $0.edit?.title ?? "" }, { $0.setTitle(v: $1) })
             artists(e)
@@ -355,6 +433,9 @@ private struct ItemEditSection: View {
                 }
             }
             .disabled(e.saving)
+        }
+        if let le = page.tools.linkEditor {
+            LinkEditorRows(page: page, frame: frame, editor: le).disabled(e.saving)
         }
         Button(IT.SAVE) { page.run { $0.save() } }
             .disabled(e.saving)

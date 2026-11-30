@@ -1004,6 +1004,10 @@ class ItemTools internal constructor(
         const val ARTWORK_REPLACED = "Artwork replaced. The new cover shows once the card is made again."
         const val ARTWORK_UNREADABLE = "The image couldn't be read."
 
+        /** Replace artwork's sources where there are two (iOS): the photo library, or a file. */
+        const val PHOTO_LIBRARY = "Photo Library"
+        const val CHOOSE_FILE = "Choose File…"
+
         /** "Use the found Title" (a review checkbox's accessibility label). */
         fun useFound(label: String): String = "Use the found $label"
 
