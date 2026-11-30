@@ -157,6 +157,14 @@ private struct NarrowScreenView: View {
                 LibraryListScreen(frame: model, lists: lists, route: s.route, wide: false)
             } else if let items = model.viewModel.items, s.route is Route.Item {
                 ItemPageScreen(frame: model, pages: items, route: s.route, wide: false)
+            } else if let manage = model.viewModel.manage, s.route is Route.RoomManage {
+                // Manage Room: its own form, the Room tab's sub-tabs at its top.
+                ManageRoomScreen(frame: model, rooms: manage, route: s.route, wide: false) {
+                    if tab == .room, roomSubTab(entry: entry) != nil {
+                        RoomSubTabsView(entry: entry, model: model)
+                    }
+                }
+                .id(s.route.path)
             } else if let search = s.route as? Route.Search {
                 list { errorRow }
                     .navigationTitle(model.title(s.route))

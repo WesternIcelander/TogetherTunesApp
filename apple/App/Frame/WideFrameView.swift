@@ -212,8 +212,8 @@ private struct SidebarView: View {
 
 // ---- Middle ----
 
-/// The middle: the screen shown. The library lists are `LibraryListScreen`, an item `ItemPageScreen`; the other
-/// screens: the Rooms screen (`RoomsScreen`), the room view of the room open here (`RoomViewScreen`); search (A7)
+/// The middle: the screen shown. The library lists are `LibraryListScreen`, an item `ItemPageScreen`, Manage Room
+/// `ManageRoomScreen`; the other screens: the Rooms screen (`RoomsScreen`), the room view of the room open here (`RoomViewScreen`); search (A7)
 /// and account (A8) come later: for now their title, and Join on a room's view that isn't open here.
 private struct MiddleView: View {
     @ObservedObject var model: FrameModel
@@ -225,6 +225,9 @@ private struct MiddleView: View {
                 .id(route.path)
         } else if let items = model.viewModel.items, route is Route.Item {
             ItemPageScreen(frame: model, pages: items, route: route, wide: true)
+                .id(route.path)
+        } else if let manage = model.viewModel.manage, route is Route.RoomManage {
+            ManageRoomScreen(frame: model, rooms: manage, route: route, wide: true)
                 .id(route.path)
         } else if route is Route.Rooms {
             RoomsScreen(model: model)
