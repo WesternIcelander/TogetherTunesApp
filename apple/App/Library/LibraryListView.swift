@@ -465,6 +465,8 @@ private struct SongTable: View {
         }
     }
 
+    // The minimum widths add up to what fits beside the sidebar and the right panel on a portrait iPad (the middle
+    // is about 455 pt there); wider minimums push the table past both edges of its column and hide # and Title.
     @TableColumnBuilder<SongItem, KeyPathComparator<SongItem>>
     private func columns(last: String?) -> some TableColumnContent<SongItem, KeyPathComparator<SongItem>> {
         TableColumn(SortColumn.num.label, value: \SongItem.num) { item in
@@ -473,28 +475,28 @@ private struct SongTable: View {
                 .foregroundColor(.secondary)
                 .onAppear { if item.id == last { loadMore() } }
         }
-        .width(min: 28, ideal: 40, max: 60)
+        .width(min: 24, ideal: 40, max: 60)
         TableColumn(SortColumn.title.label, value: \SongItem.title) { item in
             TitleCell(row: item.row, frame: frame, actions: actions)
         }
-        .width(min: 160, ideal: 300)
+        .width(min: 80, ideal: 300)
         TableColumn(SortColumn.artist.label, value: \SongItem.artist) { item in
             Text(item.artist).lineLimit(1)
         }
-        .width(min: 80, ideal: 180)
+        .width(min: 48, ideal: 180)
         TableColumn(SortColumn.album.label, value: \SongItem.album) { item in
             Text(item.album).lineLimit(1)
         }
-        .width(min: 80, ideal: 180)
+        .width(min: 40, ideal: 180)
         TableColumn(SortColumn.added.label, value: \SongItem.added) { item in
             Text(item.added).foregroundColor(.secondary).lineLimit(1)
         }
-        .width(min: 80, ideal: 110, max: 140)
+        .width(min: 48, ideal: 110, max: 140)
         TableColumn(SortColumn.duration.label, value: \SongItem.time) { item in
             Text(item.time).font(.callout.monospacedDigit()).lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }
-        .width(min: 44, ideal: 56, max: 80)
+        .width(min: 36, ideal: 56, max: 80)
         TableColumn("") { item in
             if !list.songs.selecting { MoreMenu(row: item.row, actions: actions) }
         }

@@ -3,7 +3,7 @@ import XCTest
 /// The playlists against a running test server (`tools/testserver.sh`), signed in as the fixture's alice with
 /// `TEST_RUNNER_TT_UITEST_BASE_URL` / `TEST_RUNNER_TT_UITEST_TOKEN` (skipped without them; the token is never
 /// printed). On an iPhone: the Library pane's + New Playlist, Rename… (⋯) and Delete… (the long press's menu) with
-/// their questions, the playlist's header (cover, Add All), its entries moved in the Select mode's edit mode, and
+/// their questions, the local autoplay's dots alone, the playlist's header (cover, Add All into the local alone queue), its entries moved in the Select mode's edit mode, and
 /// with the fixture room open the autoplay dots. On an iPad: the wide sidebar's rows and ⋯ menu, the table's header,
 /// and an entry moved in the Select mode (the list with reorder handles). The table's own row drag isn't driven:
 /// XCUITest's synthesized drags don't lift its rows.
@@ -78,7 +78,8 @@ final class PlaylistUITests: XCTestCase {
         let fixture = playlistRow("narrow.playlist.", "Test Playlist")
         XCTAssertTrue(fixture.waitForExistence(timeout: 15))
         XCTAssertTrue(playlistRow("narrow.playlist.", "Liked Songs").exists, "Liked Songs is a playlist row")
-        XCTAssertFalse(prefixed("sidebar.dot.").firstMatch.exists, "no room open here: no dots")
+        // Alone (the local alone mode): the dots pick the playlists for the local autoplay.
+        XCTAssertTrue(prefixed("sidebar.dot.").firstMatch.waitForExistence(timeout: 10), "alone: the local autoplay's dots")
         shot("library")
 
         // + New Playlist: the name, then the new playlist opens.
@@ -127,9 +128,11 @@ final class PlaylistUITests: XCTestCase {
         XCTAssertTrue(element("list.addAll.shuffled").exists)
         XCTAssertTrue(prefixed("list.title.").firstMatch.waitForExistence(timeout: 10))
         shot("playlist")
+        // Add All alone: the songs go into the local alone queue ("N songs added to …").
         element("list.addAll.inOrder").tap()
-        XCTAssertTrue(element("list.error").waitForExistence(timeout: 5))
-        XCTAssertTrue(element("list.error").label.hasPrefix("Open a room first"))
+        expectation(for: NSPredicate(format: "label CONTAINS ' added to '"), evaluatedWith: element("list.notice"))
+        waitForExpectations(timeout: 10)
+        XCTAssertFalse(element("list.error").exists)
 
         // Select: the edit mode's reorder handles; the first entry dragged below the third moves there.
         let before = titles()

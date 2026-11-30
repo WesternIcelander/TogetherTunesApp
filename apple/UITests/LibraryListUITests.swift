@@ -75,11 +75,12 @@ final class LibraryListUITests: XCTestCase {
         shot("swipe")
         element("list.title.1").tap()
 
-        // A double tap requests the song: without a room, the web's "Open a room first".
+        // A double tap alone (the local alone mode): plays the song now or queues it, by `doubleClickAlone`.
         XCTAssertTrue(songsBar.waitForExistence(timeout: 5))
         element("list.title.3").doubleTap()
-        XCTAssertTrue(element("list.error").waitForExistence(timeout: 5))
-        XCTAssertTrue(element("list.error").label.hasPrefix("Open a room first"))
+        expectation(for: NSPredicate(format: "label BEGINSWITH 'Playing ' OR label CONTAINS ' added to '"), evaluatedWith: element("list.notice"))
+        waitForExpectations(timeout: 10)
+        XCTAssertFalse(element("list.error").exists)
 
         // Shows: the overview (the fixture's show) opens its episodes under the seasons.
         songsBar.buttons.element(boundBy: 0).tap()
@@ -101,6 +102,8 @@ final class LibraryListUITests: XCTestCase {
 
     func testWideTableSortAndMenu() throws {
         guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("The wide table runs on an iPad") }
+        // Portrait: the narrowest wide middle (the sidebar and the right panel beside it); the table has to fit there.
+        XCUIDevice.shared.orientation = .portrait
         try launch("/songs")
         XCTAssertTrue(element("list.title.1").waitForExistence(timeout: 30))
         XCTAssertTrue(app.buttons["Album"].exists, "the table's headings")
