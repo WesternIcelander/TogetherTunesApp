@@ -3,7 +3,7 @@ import Shared
 import SwiftUI
 
 /// Debug builds only: with the launch arguments `-deviceLoginCheck <baseUrl>`, the app shows the sign-in choices
-/// and "Sign in with a code" against that server instead of the placeholder, and prints
+/// and "Sign in with a code" against that server instead of the debug screen, and prints
 /// `DeviceLoginCheck: OK user=<username>` or `DeviceLoginCheck: FAILED <code>` (for an agent driving the simulator;
 /// `-deviceLoginCode` opens the code screen at once). Scaffolding until the real sign-in screen; nothing secret is
 /// printed and the token isn't stored.

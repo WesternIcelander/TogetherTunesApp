@@ -35,7 +35,5 @@ captures/
 # macOS
 .DS_Store
 
-# Sync spike (throwaway, removed at the end of A3): generated Xcode project and Info.plists
-spike/apple/*.xcodeproj
+# Info.plists written by `xcodegen generate`
 apple/Generated/
-spike/apple/Generated/

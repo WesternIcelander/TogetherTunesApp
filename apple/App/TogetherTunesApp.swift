@@ -8,16 +8,17 @@ struct TogetherTunesApp: App {
     }
 
     var body: some Scene {
+        // Until A4's frame: the A3 debug screen (add a server, sign in, pick a room, listen with the debug overlay).
         WindowGroup {
             #if DEBUG
             if let baseUrl = DeviceLoginCheckView.baseUrl {
                 DeviceLoginCheckView(baseUrl: baseUrl)
             } else {
-                PlaceholderView()
+                DebugScreenView()
                     .task { await AppLoginCheck.runIfAsked() }
             }
             #else
-            PlaceholderView()
+            DebugScreenView()
             #endif
         }
     }

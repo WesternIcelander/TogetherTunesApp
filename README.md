@@ -23,10 +23,12 @@ All from the repository root:
 - **Shared module tests:** `./gradlew :shared:jvmTest` (fast), `./gradlew :shared:allTests` (every target, including the iOS simulator).
 - **Android:** `./gradlew :androidApp:assembleDebug`, install with `./gradlew :androidApp:installDebug` on a running emulator.
 - **Desktop:** `./gradlew :desktopApp:run`; installers with `./gradlew :desktopApp:packageDistributionForCurrentOS`.
+  Until A4 every app opens on the A3 debug screen (add a server, sign in, pick a room, listen with the debug overlay).
+  The desktop app keeps its data in Application Support / `%APPDATA%` / `$XDG_DATA_HOME`, or in
+  `-Dtogethertunes.dataDir=<dir>` / `TOGETHERTUNES_APP_DATA` (e.g. a throwaway folder for a test server).
   Needs libmpv (client API 2.x): on macOS `brew install mpv` (found in `/opt/homebrew/lib` or `/usr/local/lib`);
   on Linux the distribution's `libmpv.so.2`; the installers bundle it (A11). Another build can be picked with
-  `-Dtogethertunes.libmpv=<file or folder>` or `TOGETHERTUNES_LIBMPV` (order: `LibMpvLocator`). libmpv proof:
-  `./gradlew :desktopApp:run --args="--mpv-proof <file> [--seconds N] [--hwdec no|auto-copy]"`. `:desktopApp:test`
+  `-Dtogethertunes.libmpv=<file or folder>` or `TOGETHERTUNES_LIBMPV` (order: `LibMpvLocator`). `:desktopApp:test`
   runs the libmpv tests, including the desktop player (`MpvPlatformPlayer`) against the shared sync engine in real
   time with test media made by ffmpeg (skipped where libmpv or ffmpeg isn't installed; no sound by default,
   `MPV_TEST_AO=coreaudio` plays through the real output, `MPVSYNC_VERBOSE=1` prints every drift sample).

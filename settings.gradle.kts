@@ -33,8 +33,3 @@ include(":shared")
 include(":ui-compose")
 include(":androidApp")
 include(":desktopApp")
-
-// Sync spike (throwaway, removed at the end of A3; see spike/README.md).
-include(":spike:core")
-include(":spike:desktop")
-include(":spike:android")
