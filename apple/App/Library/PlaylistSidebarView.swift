@@ -192,13 +192,18 @@ extension View {
 private struct PlaylistDialogsModifier: ViewModifier {
     @ObservedObject var model: FrameModel
     @State private var text = ""
+    /// The question shown: the view model's, taken over only together with its field's text (`text`), so the alert's
+    /// field is made with the name in it (shown in the same update as the question, the alert's field could stay
+    /// empty: Rename's name was missing).
+    @State private var shown: PlaylistDialog?
 
     func body(content: Content) -> some View {
-        let dialog = model.state.sidebar.playlistDialog
+        let dialog = shown
         let manager = model.viewModel.playlistManager
         let sheet = Self.nameSheet && dialog?.input == true
         content
-            .onChange(of: dialog) { d in text = d?.value ?? "" }
+            .onChange(of: model.state.sidebar.playlistDialog) { d in take(d) }
+            .onAppear { take(model.state.sidebar.playlistDialog) }
             #if os(iOS)
             .sheet(isPresented: Binding(get: { sheet }, set: { if !$0 { manager.cancelDialog() } })) {
                 if let d = dialog { NameSheet(dialog: d, text: $text, manager: manager) }
@@ -221,6 +226,12 @@ private struct PlaylistDialogsModifier: ViewModifier {
                         .accessibilityIdentifier("playlistDialog.cancel")
                 }
             }
+    }
+
+    private func take(_ d: PlaylistDialog?) {
+        if d == shown { return }
+        text = d?.value ?? ""
+        shown = d
     }
 
     /// The name questions ask in a sheet (iOS 15: no text field in an alert).

@@ -339,6 +339,11 @@ class ManageRoomViewModelTest {
         vm.setQuestionInput("0")
         vm.answer(true)
         assertEquals("Enter a number of minutes greater than 0.", vm.state.value.question!!.inputError)
+        // The same text handed back (a text field losing the focus to OK) keeps the problem; a change clears it.
+        vm.setQuestionInput("0")
+        assertEquals("Enter a number of minutes greater than 0.", vm.state.value.question!!.inputError)
+        vm.setQuestionInput("0x")
+        assertNull(vm.state.value.question!!.inputError)
         vm.setQuestionInput("1.5")
         vm.answer(true)
         assertNull(vm.state.value.question)

@@ -2,7 +2,7 @@ import XCTest
 
 /// The playlists against a running test server (`tools/testserver.sh`), signed in as the fixture's alice with
 /// `TEST_RUNNER_TT_UITEST_BASE_URL` / `TEST_RUNNER_TT_UITEST_TOKEN` (skipped without them; the token is never
-/// printed). On an iPhone: the Library pane's + New Playlist, Rename… (⋯) and Delete… (the long press's menu) with
+/// printed). On an iPhone: the Library pane's + New Playlist, Rename… (⋯) and Delete… (⋯, asked first) with
 /// their questions, the local autoplay's dots alone, the playlist's header (cover, Add All into the local alone queue), its entries moved in the Select mode's edit mode, and
 /// with the fixture room open the autoplay dots. On an iPad: the wide sidebar's rows and ⋯ menu, the table's header,
 /// and an entry moved in the Select mode (the list with reorder handles). The table's own row drag isn't driven:
@@ -17,8 +17,7 @@ final class PlaylistUITests: XCTestCase {
         }
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launchArguments = ["-tokenSignIn", base, token, "-openLink", link]
-        app.launch()
+        app.launch(for: self, ["-tokenSignIn", base, token, "-openLink", link])
     }
 
     private func element(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
@@ -62,9 +61,21 @@ final class PlaylistUITests: XCTestCase {
 
     private func type(into field: XCUIElement, _ text: String, clear: Bool) {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
-        field.tap()
-        if clear, let value = field.value as? String, !value.isEmpty {
-            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: value.count + 2))
+        // The question focuses its field: a tap into a focused field opens the edit menu (Paste, once an earlier test
+        // copied something), which then takes the next tap (the question's button).
+        if (field.value(forKey: "hasKeyboardFocus") as? Bool) != true { field.tap() }
+        if clear {
+            // The question fills its field in (the current name) as it opens: wait for it, or the new text is
+            // typed after the old one.
+            func filled() -> String? {
+                guard let value = field.value as? String, !value.isEmpty, value != field.placeholderValue else { return nil }
+                return value
+            }
+            let end = Date().addingTimeInterval(5)
+            while filled() == nil && Date() < end { Thread.sleep(forTimeInterval: 0.25) }
+            if let value = filled() {
+                field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: value.count + 2))
+            }
         }
         field.typeText(text)
     }
@@ -108,10 +119,12 @@ final class PlaylistUITests: XCTestCase {
         let renamed = playlistRow("narrow.playlist.", "UI Renamed")
         XCTAssertTrue(renamed.waitForExistence(timeout: 10))
 
-        // The long press: the same menu; Delete… asks first.
-        renamed.press(forDuration: 1.2)
+        // ⋯ → Delete…: asks first. (Not the long press: on a playlist row, which can also be dragged to move it, the
+        // long press leaves UIKit's lift animator running (`UIPacingAnimationForAnimatorsKey` in the animation dump)
+        // while the menu shows, so XCUITest waits out its 60 s idle timeout on every action. The menu is the same.)
+        element("sidebar.more." + id(of: renamed, "narrow.playlist.")).tap()
         XCTAssertTrue(app.buttons["Delete…"].waitForExistence(timeout: 5))
-        shot("context-menu")
+        shot("more-menu-delete")
         app.buttons["Delete…"].tap()
         let question = app.alerts["Delete the playlist \"UI Renamed\"? The songs stay in your library."]
         XCTAssertTrue(question.waitForExistence(timeout: 5))

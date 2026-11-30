@@ -10,6 +10,9 @@ struct TogetherTunesApp: App {
         // The `.playback` audio session (iOS): rooms play on with the silent switch on and in the background.
         AudioSession.configure()
         _app = StateObject(wrappedValue: AppModel())
+        #if DEBUG && os(iOS)
+        AnimationDump.startIfAsked()
+        #endif
         #if os(macOS)
         PlaybackKeys.installTextFieldPassThrough()
         #endif

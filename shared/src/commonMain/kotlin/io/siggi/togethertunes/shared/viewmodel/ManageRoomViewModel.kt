@@ -1172,10 +1172,13 @@ class ManageRoomViewModel(
         redraw()
     }
 
-    /** The question's field (the time out's minutes). */
+    /**
+     * The question's field (the time out's minutes). Only a changed text clears the problem shown under it (the web's
+     * `input` event): a text field may hand back the same text again, e.g. as OK takes the focus.
+     */
     fun setQuestionInput(text: String) {
         val q = question ?: return
-        if (q.input == null) return
+        if (q.input == null || q.input == text) return
         question = q.copy(input = text, inputError = null)
         redraw()
     }

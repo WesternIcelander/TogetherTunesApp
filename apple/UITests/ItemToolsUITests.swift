@@ -19,8 +19,7 @@ final class ItemToolsUITests: XCTestCase {
         }
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launchArguments = ["-tokenSignIn", base, token, "-openLink", "/items/" + id]
-        app.launch()
+        app.launch(for: self, ["-tokenSignIn", base, token, "-openLink", "/items/" + id])
         XCTAssertTrue(element("item.cover").waitForExistence(timeout: 30), "the page loads")
     }
 
@@ -76,13 +75,27 @@ final class ItemToolsUITests: XCTestCase {
         shot(name + "-fail")
     }
 
+    /// The page player's position in whole seconds ("m:ss" before " / "), or -1.
+    private func playerSeconds() -> Int {
+        let text = element("item.player.time").label.components(separatedBy: " / ").first ?? ""
+        let parts = text.split(separator: ":").compactMap { Int($0) }
+        return parts.count == 2 ? parts[0] * 60 + parts[1] : -1
+    }
+
     private var wide: Bool { UIDevice.current.userInterfaceIdiom == .pad }
     private var idiom: String { wide ? "ipad" : "iphone" }
 
+    /// Focuses `field` with one tap at its right end (the cursor after its text), unless it has the focus already: a
+    /// tap into a focused field opens the edit menu (Paste, once an earlier test copied something), which then takes
+    /// the next tap and keeps the app from going idle.
+    private func focus(_ field: XCUIElement) {
+        if (field.value(forKey: "hasKeyboardFocus") as? Bool) == true { return }
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
+    }
+
     /// Replaces a text field's text with `text` and presses Return.
     private func retype(_ field: XCUIElement, _ text: String) {
-        field.tap()
-        field.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
+        focus(field)
         let value = (field.value as? String) ?? ""
         if !value.isEmpty, value != field.placeholderValue {
             field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: value.count + 2))
@@ -110,16 +123,24 @@ final class ItemToolsUITests: XCTestCase {
         XCTAssertEqual(element(audio + ".error").label, "Type a time as m:ss.mmm, e.g. 1:05.250.")
         retype(scrollTo(audio + ".end"), "0:03.500")
         XCTAssertTrue(waitFor(5) { !self.element(audio + ".error").exists }, "the next typed time clears it")
+        XCTAssertTrue(waitFor(5) { (self.element(audio + ".end").value as? String) == "0:03.500" })
 
-        // Preview plays through the page's player, Stop stops it.
+        // Preview plays through the page's player, Stop stops it. The selection is only 2.5 s (0:01 to 0:03.5) of the
+        // 4 s song, so on a busy simulator (each query takes a while) it may end by itself before Stop and Pause are
+        // seen: then the player's position (past the start) shows that it played.
         let preview = scrollTo(audio + ".preview")
         preview.tap()
-        if !waitFor(10, { self.element(audio + ".preview").label == "Stop" }) { dump("preview") }
-        XCTAssertEqual(element(audio + ".preview").label, "Stop", "Preview turns into Stop")
-        XCTAssertTrue(waitFor(10) { self.element("item.player.play").label == "Pause" }, "the player plays")
-        shot("\(idiom)-tools-preview")
-        element(audio + ".preview").tap()
-        XCTAssertTrue(waitFor(10) { self.element(audio + ".preview").label == "Preview" })
+        let played = waitFor(15) {
+            (self.element(audio + ".preview").label == "Stop" && self.element("item.player.play").label == "Pause")
+                || self.playerSeconds() >= 2
+        }
+        if !played { dump("preview") }
+        XCTAssertTrue(played, "Preview plays the page's player (Stop and Pause, or its position moved)")
+        if element(audio + ".preview").label == "Stop" {
+            shot("\(idiom)-tools-preview")
+            element(audio + ".preview").tap()
+        }
+        XCTAssertTrue(waitFor(10) { self.element(audio + ".preview").label == "Preview" }, "Stop (or the selection's end) stops it")
         XCTAssertTrue(waitFor(10) { self.element("item.player.play").label == "Play" })
 
         // Delete record asks; Cancel leaves it.

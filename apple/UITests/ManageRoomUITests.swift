@@ -17,8 +17,7 @@ final class ManageRoomUITests: XCTestCase {
         }
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launchArguments = ["-tokenSignIn", base, token, "-openLink", link]
-        app.launch()
+        app.launch(for: self, ["-tokenSignIn", base, token, "-openLink", link])
     }
 
     private func element(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
@@ -162,7 +161,8 @@ final class ManageRoomUITests: XCTestCase {
         let minutes = element("manage.question.input")
         XCTAssertTrue(minutes.waitForExistence(timeout: 5), "the minutes' sheet")
         XCTAssertEqual(minutes.value as? String, "10")
-        minutes.tap()
+        // The sheet focuses its field: a tap into it would open the edit menu, which takes the next tap (OK).
+        if (minutes.value(forKey: "hasKeyboardFocus") as? Bool) != true { minutes.tap() }
         minutes.typeText("x")
         element("manage.question.ok").tap()
         let problem = element("manage.question.error")

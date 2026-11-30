@@ -19,8 +19,7 @@ final class RoomViewUITests: XCTestCase {
         }
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launchArguments = ["-tokenSignIn", base, token, "-openLink", link]
-        app.launch()
+        app.launch(for: self, ["-tokenSignIn", base, token, "-openLink", link])
     }
 
     private func element(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
@@ -177,11 +176,16 @@ final class RoomViewUITests: XCTestCase {
         requestNotALink(in: list)
         shot("iphone-request-refused")
         // Scrolling the list puts the keyboard away.
-        if app.keyboards.count > 0 {
+        // (The list scrolls the keyboard away interactively: a drag that doesn't reach the keyboard may only start it
+        // going on a busy simulator, so up to three drags.)
+        var drags = 0
+        while app.keyboards.count > 0 && drags < 3 {
             let from = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
             from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 200)))
-            XCTAssertTrue(waitFor(5) { self.app.keyboards.count == 0 }, "the keyboard went")
+            drags += 1
+            _ = waitFor(5) { self.app.keyboards.count == 0 }
         }
+        XCTAssertEqual(app.keyboards.count, 0, "the keyboard went")
 
         // Under it: the queue, the people and Earlier; the video area stays where it was.
         let top = stage.frame.minY

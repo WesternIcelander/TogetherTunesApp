@@ -18,8 +18,7 @@ final class ItemPageUITests: XCTestCase {
         }
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launchArguments = ["-tokenSignIn", base, token, "-openLink", "/items/" + id]
-        app.launch()
+        app.launch(for: self, ["-tokenSignIn", base, token, "-openLink", "/items/" + id])
     }
 
     private func element(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
@@ -149,11 +148,13 @@ final class ItemPageUITests: XCTestCase {
         shot("\(idiom)-item-edit-problem")
         let dateField = scrollTo("item.edit.date")
         clear(dateField)
+        // Typed keys can reach a busy app late: Save only once the fields show them.
+        XCTAssertTrue(waitFor(10) { self.isEmpty(self.element("item.edit.date")) }, "the date is cleared")
 
         let genre = scrollTo("item.edit.genre")
-        genre.tap()
         clear(genre)
         genre.typeText("UITestGenre")
+        XCTAssertTrue(waitFor(10) { (self.element("item.edit.genre").value as? String) == "UITestGenre" }, "the genre is typed")
         scrollTo("item.edit.save").tap()
         XCTAssertTrue(scrollTo("item.notice", up: true).waitForExistence(timeout: 10))
         XCTAssertTrue(waitFor(10) { self.element("item.notice").label == "Saved." })
@@ -162,8 +163,8 @@ final class ItemPageUITests: XCTestCase {
         shot("\(idiom)-item-saved")
 
         let genre2 = scrollTo("item.edit.genre")
-        genre2.tap()
         clear(genre2)
+        XCTAssertTrue(waitFor(10) { self.isEmpty(self.element("item.edit.genre")) }, "the genre is cleared")
         scrollTo("item.edit.save").tap()
         XCTAssertTrue(waitFor(10) { !self.element("item.field.Genre").exists }, "the genre is put back")
     }
@@ -187,10 +188,24 @@ final class ItemPageUITests: XCTestCase {
         shot(name + "-fail")
     }
 
+    /// Whether a text field shows no text (only its placeholder).
+    private func isEmpty(_ field: XCUIElement) -> Bool {
+        let value = (field.value as? String) ?? ""
+        return value.isEmpty || value == field.placeholderValue
+    }
+
+    /// Focuses `field` with one tap at its right end (the cursor after its text), unless it has the focus already: a
+    /// tap into a focused field opens the edit menu (Paste, once an earlier test copied something), which then takes
+    /// the next tap and keeps the app from going idle.
+    private func focus(_ field: XCUIElement) {
+        if (field.value(forKey: "hasKeyboardFocus") as? Bool) == true { return }
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
+    }
+
     /// Empties a text field.
     private func clear(_ field: XCUIElement) {
         // The cursor at the end, then delete everything.
-        field.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
+        focus(field)
         let value = (field.value as? String) ?? ""
         if !value.isEmpty, value != field.placeholderValue {
             field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: value.count + 2))

@@ -19,8 +19,7 @@ final class NowPlayingUITests: XCTestCase {
         }
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launchArguments = ["-tokenSignIn", base, token, "-openLink", link]
-        app.launch()
+        app.launch(for: self, ["-tokenSignIn", base, token, "-openLink", link])
     }
 
     private func element(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
@@ -76,6 +75,13 @@ final class NowPlayingUITests: XCTestCase {
         if !waitFor(10, { self.element("now.card").exists || self.element("now.video").exists }) {
             tree()
             XCTFail("card or video")
+        }
+        // Another window of alice may hold the sound (an earlier test's, `MovePlayerHereUITests`): the card is then
+        // dimmed under Move player here. Take the sound, so the card is read as it is.
+        let moveHere = element("now.moveHere")
+        if moveHere.waitForExistence(timeout: 3) {
+            moveHere.tap()
+            XCTAssertTrue(moveHere.waitForNonExistence(timeout: 15), "the sound moved here")
         }
         XCTAssertTrue(element("now.close").exists)
         XCTAssertTrue(element("pb.menu").exists, "the player bar")

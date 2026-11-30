@@ -16,8 +16,7 @@ final class NarrowFrameUITests: XCTestCase {
         guard UIDevice.current.userInterfaceIdiom == .phone else { throw XCTSkip("The narrow layout check runs on an iPhone") }
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launchArguments = ["-tokenSignIn", base, token, "-openLink", "/rooms/testroom"]
-        app.launch()
+        app.launch(for: self, ["-tokenSignIn", base, token, "-openLink", "/rooms/testroom"])
     }
 
     private func element(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }

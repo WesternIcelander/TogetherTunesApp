@@ -27,8 +27,7 @@ final class MovePlayerHereUITests: XCTestCase {
     private func launch(_ link: String, base: String, token: String) {
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launchArguments = ["-tokenSignIn", base, token, "-openLink", link]
-        app.launch()
+        app.launch(for: self, ["-tokenSignIn", base, token, "-openLink", link])
     }
 
     private func element(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
@@ -101,6 +100,9 @@ final class MovePlayerHereUITests: XCTestCase {
         // The test's window takes the sound back: the button returns.
         socket.claim()
         XCTAssertTrue(element("rv.moveHere").waitForExistence(timeout: 15), "the button again")
+        // And back to the app, so the room isn't left to the test's window (closed in tearDown, the server keeps its
+        // sound for 10 s and then nobody has it): the tests after this one would get the card with Move player here.
+        moveHere("rv.moveHere", socket: socket)
     }
 
     func testNowPlayingOffersMovePlayerHere() throws {

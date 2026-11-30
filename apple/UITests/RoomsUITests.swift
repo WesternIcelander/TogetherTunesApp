@@ -17,8 +17,7 @@ final class RoomsUITests: XCTestCase {
         }
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launchArguments = ["-tokenSignIn", base, token, "-openLink", link]
-        app.launch()
+        app.launch(for: self, ["-tokenSignIn", base, token, "-openLink", link])
     }
 
     private func element(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
@@ -128,10 +127,15 @@ final class RoomsUITests: XCTestCase {
         XCTAssertTrue(remove.exists)
         // × each request (earlier runs on the same server may have left some).
         var removed = 0
+        // Watched by its id: the list makes rows lazily, so another request may come into it as one goes (the
+        // count of × buttons then stays), and the × is scrolled clear of the mini player first.
         while removed < 10, prefixed("entry.remove.q:").firstMatch.exists {
-            let count = prefixed("entry.remove.q:").count
-            prefixed("entry.remove.q:").firstMatch.tap()
-            XCTAssertTrue(waitFor { self.prefixed("entry.remove.q:").count < count }, "the request went")
+            let button = prefixed("entry.remove.q:").firstMatch
+            let id = button.identifier
+            let x = element(id)
+            scrollTo(x, in: list)
+            x.tap()
+            XCTAssertTrue(waitFor { !self.element(id).exists }, "the request went")
             removed += 1
         }
         XCTAssertTrue(element("panel.requests.empty").waitForExistence(timeout: 10), "No requests. after ×")

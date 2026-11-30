@@ -118,6 +118,10 @@ cp "$FIXTURE/manifest.json" "$WORK/manifest.json" || die "copying the fixture's 
 MANIFEST="$WORK/manifest.json"
 
 # --- the server --------------------------------------------------------------------------------
+# A copy of the jar: the server's own session may rebuild ../target while this one runs (classes loaded
+# later would then come from the new jar and fail, NoClassDefFoundError).
+if [ "$(uname)" = Darwin ]; then cp -c "$JAR" "$WORK/server.jar" 2>/dev/null || cp "$JAR" "$WORK/server.jar"; else cp "$JAR" "$WORK/server.jar"; fi \
+  || die "copying the server jar failed"
 if [ -z "$port" ]; then
   port="$("$NODE" -e "const s=require('net').createServer();s.listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})")" \
     || die "can't find a free port"
@@ -132,7 +136,7 @@ EOF
 # Without TOGETHERTUNES_* from the caller's environment, so only this config applies.
 unset_args=()
 for v in $(env | sed -n 's/^\(TOGETHERTUNES_[A-Za-z0-9_]*\)=.*/\1/p'); do unset_args+=(-u "$v"); done
-(cd "$WORK" && exec env ${unset_args[@]+"${unset_args[@]}"} "$JAVA" -jar "$JAR" --config "$WORK/config.json") \
+(cd "$WORK" && exec env ${unset_args[@]+"${unset_args[@]}"} "$JAVA" -jar "$WORK/server.jar" --config "$WORK/config.json") \
   > "$WORK/server.log" 2>&1 < /dev/null &
 server_pid=$!
 
