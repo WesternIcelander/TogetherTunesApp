@@ -1,5 +1,7 @@
 package io.siggi.togethertunes.shared.frame
 
+import io.siggi.togethertunes.shared.alone.DoubleClickAction
+import io.siggi.togethertunes.shared.api.model.ItemSummary
 import io.siggi.togethertunes.shared.api.model.Me
 import io.siggi.togethertunes.shared.api.model.Playlist
 import io.siggi.togethertunes.shared.api.model.Room
@@ -47,6 +49,22 @@ interface FrameRoom {
 
     /** Sends a room action (`play`, `pause`, `seek`, …) without waiting; false when not connected. */
     suspend fun send(msg: JsonObject): Boolean
+
+    /**
+     * Sends a room action (`queue.add`, `queue.addPlaylist`, …) and waits for the server's `ack`; throws the
+     * refusal as an [io.siggi.togethertunes.shared.api.ApiException].
+     */
+    suspend fun request(msg: JsonObject): JsonObject
+
+    /**
+     * Adds [item] to the queue: a request ([DoubleClickAction.REQUEST], [DoubleClickAction.QUEUE]) or alone Play
+     * now ([requestQueueItem]). Local alone mode (A6) adds to its own queue instead.
+     */
+    suspend fun queueItem(item: ItemSummary, how: DoubleClickAction): QueueOutcome = requestQueueItem(this, item.id, how)
+
+    /** Add All of the user's playlist [playlistId] ([requestAddPlaylist]); local alone mode (A6) adds [items] itself. */
+    suspend fun addPlaylist(playlistId: String, items: List<ItemSummary>, shuffle: Boolean): AddAllOutcome =
+        requestAddPlaylist(this, playlistId, shuffle)
 
     fun setAudioOnly(on: Boolean)
 

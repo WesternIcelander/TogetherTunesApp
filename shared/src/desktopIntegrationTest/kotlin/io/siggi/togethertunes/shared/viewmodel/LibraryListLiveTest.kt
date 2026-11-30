@@ -121,4 +121,20 @@ class LibraryListLiveTest {
             }
         }
     }
+
+    @Test
+    fun theSongInteractionsReadsAnswerFromTheServer() = runBlocking {
+        val tokenA = TestServer.token("A")
+        ApiClient(base, { tokenA }, OkHttp.create()).use { client ->
+            val api = SessionLibraryApi(client)
+            // GET /api/me/settings: the fixture user set nothing, so the default
+            assertEquals("play", api.doubleClickAlone())
+            // GET /api/items/{id}: the fixture's items have no linked media
+            assertEquals(emptyList(), api.itemLinks(id("audioCover")))
+            // GET /api/library/{id}/playlists: the playlists holding the item (Liked Songs too), for Remove from library…
+            assertEquals(listOf("Liked Songs", playlistName), api.playlistsHolding(id("audioCover")))
+            assertEquals(emptyList(), api.playlistsHolding(id("movie")))
+            assertEquals("$base/items/${id("movie")}", api.absoluteUrl(Route.Item(id("movie")).path), "Copy link")
+        }
+    }
 }

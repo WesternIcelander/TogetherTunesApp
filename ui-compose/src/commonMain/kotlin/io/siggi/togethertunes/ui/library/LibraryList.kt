@@ -39,6 +39,8 @@ import io.siggi.togethertunes.shared.viewmodel.LibraryListViewModel
 import io.siggi.togethertunes.shared.viewmodel.LibraryListViewModel.Companion as L
 import io.siggi.togethertunes.shared.viewmodel.LibraryRow
 import io.siggi.togethertunes.shared.viewmodel.ListLoad
+import io.siggi.togethertunes.shared.viewmodel.SongInteractionState
+import io.siggi.togethertunes.shared.viewmodel.SongInteractions
 import io.siggi.togethertunes.shared.viewmodel.SortColumn
 import io.siggi.togethertunes.ui.frame.CoverImage
 
@@ -47,7 +49,9 @@ import io.siggi.togethertunes.ui.frame.CoverImage
 // Load more. Wide: a table with #, cover, title / artist, album, date added and time, with sortable headings
 // (not for a show's episodes). Narrow: number, cover, title and artist (the web hides the headings there).
 // The Shows overview lists the shows; one show has its seasons as headings. What it shows is the shared
-// LibraryListViewModel's; the song interactions and menus come with the next A5 step (a click opens the item).
+// LibraryListViewModel's. The song interactions are its SongInteractions' (SongRows.kt): a click on a title
+// opens the item after 300 ms, double-click / double-tap adds the song, Shift / Ctrl / Cmd-click multi-selects
+// (wide), the Select mode has checkboxes (narrow), and the song menu opens on right-click, long press and ⋯.
 
 /** What the list's controls do ([LibraryListViewModel] and the frame's navigation in the app). */
 interface LibraryListActions {
@@ -55,6 +59,9 @@ interface LibraryListActions {
     fun sortBy(column: SortColumn)
     fun loadMore()
     fun retry()
+
+    /** The rows' interactions (null: the rows only open their items). */
+    val songs: SongInteractions? get() = null
 }
 
 /** [vm]'s actions, with [navigate] the frame's. */
@@ -63,24 +70,43 @@ fun libraryListActions(vm: LibraryListViewModel, navigate: (Route) -> Unit): Lib
     override fun sortBy(column: SortColumn) = vm.sortBy(column)
     override fun loadMore() = vm.loadMore()
     override fun retry() = vm.retry()
+    override val songs: SongInteractions get() = vm.songs
 }
 
-/** The wide layout's list for [vm]: its own scrolling column, the header first. */
+/** The wide layout's list for [vm]: its own scrolling column, the header first, and the selection bar below it. */
 @Composable
 fun LibraryListScreen(vm: LibraryListViewModel, navigate: (Route) -> Unit, cover: CoverImage, modifier: Modifier = Modifier) {
     val state by vm.state.collectAsState()
+    val songState by vm.songs.state.collectAsState()
     val actions = libraryListActions(vm, navigate)
-    LazyColumn(modifier.fillMaxSize().testTag("list.screen"), contentPadding = PaddingValues(24.dp)) {
-        item(key = "list.header") { ListHeader(state, actions, cover, wide = true, showTitle = true) }
-        libraryListItems(state, actions, cover, wide = true)
+    Column(modifier.fillMaxSize().testTag("list.screen")) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(24.dp)) {
+            item(key = "list.header") { ListHeader(state, actions, cover, wide = true, showTitle = true, songState) }
+            libraryListItems(state, actions, cover, wide = true, songState)
+        }
+        SongSelectionBar(songState, vm.songs)
     }
+    SongDialogs(songState, vm.songs)
 }
 
 /**
  * The list's rows and states in a lazy list (the narrow layout puts them under its own large title, so the
- * header here shows the title only with [showTitle]).
+ * header here shows the title only with [showTitle]). [songs] is what the rows' interactions show.
  */
-fun LazyListScope.libraryListItems(state: LibraryListState, actions: LibraryListActions, cover: CoverImage, wide: Boolean) {
+fun LazyListScope.libraryListItems(
+    state: LibraryListState,
+    actions: LibraryListActions,
+    cover: CoverImage,
+    wide: Boolean,
+    songs: SongInteractionState = SongInteractionState(),
+) {
+    songs.notice?.let { n -> item(key = "list.notice") { Muted(n, Modifier.testTag("list.notice")) } }
+    songs.error?.let { e ->
+        item(key = "list.error") {
+            Text(e, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("list.error"))
+        }
+    }
     state.loadingText?.let { t -> item(key = "list.loading") { Muted(t, Modifier.testTag("list.loading")) } }
     state.failure?.let { f ->
         item(key = "list.failure") {
@@ -120,7 +146,13 @@ fun LazyListScope.libraryListItems(state: LibraryListState, actions: LibraryList
             }
         }
         items(section.rows, key = { "row:" + it.key }) { row ->
-            if (wide) WideRow(row, actions, cover) else NarrowRow(row, actions, cover)
+            SongRowBox(row, actions, songs, wide) { gestures, titleModifier, onMore ->
+                if (wide) {
+                    WideRow(row, cover, gestures, titleModifier, songs, onMore, actions.songs != null)
+                } else {
+                    NarrowRow(row, cover, gestures, songs, onMore, actions.songs)
+                }
+            }
         }
     }
     if (state.canLoadMore) {
@@ -139,9 +171,19 @@ fun LazyListScope.libraryListItems(state: LibraryListState, actions: LibraryList
     }
 }
 
-/** The title (with [showTitle]), the summary, a playlist's cover and the "← Shows" link. */
+/**
+ * The title (with [showTitle]), the summary, a playlist's cover, the "← Shows" link, and the song actions:
+ * Add All (an own playlist with songs) and, on the narrow layout, Select.
+ */
 @Composable
-fun ListHeader(state: LibraryListState, actions: LibraryListActions, cover: CoverImage, wide: Boolean, showTitle: Boolean) {
+fun ListHeader(
+    state: LibraryListState,
+    actions: LibraryListActions,
+    cover: CoverImage,
+    wide: Boolean,
+    showTitle: Boolean,
+    songs: SongInteractionState = SongInteractionState(),
+) {
     Row(
         Modifier.fillMaxWidth().padding(start = if (wide) 0.dp else 16.dp, end = 16.dp, bottom = 12.dp),
         verticalAlignment = Alignment.Bottom,
@@ -172,6 +214,7 @@ fun ListHeader(state: LibraryListState, actions: LibraryListActions, cover: Cove
                     modifier = Modifier.testTag("list.summary"),
                 )
             }
+            actions.songs?.let { s -> SongHeaderActions(state, songs, s, wide) }
         }
     }
 }
@@ -182,6 +225,7 @@ private val NUM_WIDTH = 40.dp
 private val COVER = 40.dp
 private val ADDED_WIDTH = 120.dp
 private val TIME_WIDTH = 64.dp
+private val MORE_WIDTH = 48.dp
 
 @Composable
 private fun HeadingRow(state: LibraryListState, actions: LibraryListActions) {
@@ -197,6 +241,7 @@ private fun HeadingRow(state: LibraryListState, actions: LibraryListActions) {
             Heading(state, actions, SortColumn.ALBUM, Modifier.weight(2f))
             Heading(state, actions, SortColumn.ADDED, Modifier.width(ADDED_WIDTH))
             Heading(state, actions, SortColumn.DURATION, Modifier.width(TIME_WIDTH), end = true)
+            if (actions.songs != null) Spacer(Modifier.width(MORE_WIDTH))
         }
         HorizontalDivider()
     }
@@ -226,46 +271,54 @@ private fun Heading(state: LibraryListState, actions: LibraryListActions, column
 }
 
 @Composable
-private fun WideRow(row: LibraryRow, actions: LibraryListActions, cover: CoverImage) {
+private fun WideRow(row: LibraryRow, cover: CoverImage, gestures: Modifier, titleModifier: Modifier, songs: SongInteractionState,
+    onMore: () -> Unit, more: Boolean) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { actions.navigate(row.route) }.padding(horizontal = 8.dp, vertical = 6.dp)
-            .testTag("list.row." + row.key),
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).selectedBackground(row.key in songs.selected).then(gestures)
+            .padding(horizontal = 8.dp, vertical = 6.dp).testTag("list.row." + row.key),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(row.num.toString(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.width(NUM_WIDTH))
         cover(row.coverUrl, COVER)
         Spacer(Modifier.width(12.dp))
-        TitleArtist(row, Modifier.weight(3f))
+        TitleArtist(row, Modifier.weight(3f).then(titleModifier))
         Text(row.album, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(2f).padding(end = 8.dp))
         Text(row.added, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
             modifier = Modifier.width(ADDED_WIDTH))
         Text(row.time, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.width(TIME_WIDTH))
+        if (more) SongMoreButton(row, onMore)
     }
 }
 
-// ---- Narrow: number, cover, title and artist ----
+// ---- Narrow: number (or the Select mode's checkbox), cover, title and artist ----
 
 @Composable
-private fun NarrowRow(row: LibraryRow, actions: LibraryListActions, cover: CoverImage) {
+private fun NarrowRow(row: LibraryRow, cover: CoverImage, gestures: Modifier, songs: SongInteractionState, onMore: () -> Unit,
+    interactions: SongInteractions?) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { actions.navigate(row.route) }.padding(horizontal = 16.dp, vertical = 6.dp)
-            .testTag("list.row." + row.key),
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).selectedBackground(row.key in songs.selected).then(gestures)
+            .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp).testTag("list.row." + row.key),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(row.num.toString(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.End, modifier = Modifier.width(28.dp))
+        if (songs.selecting && interactions != null) {
+            SelectBox(row, row.key in songs.selected) { interactions.toggleSelected(row.key) }
+        } else {
+            Text(row.num.toString(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.End, modifier = Modifier.width(28.dp))
+        }
         Spacer(Modifier.width(12.dp))
         cover(row.coverUrl, COVER)
         Spacer(Modifier.width(12.dp))
         TitleArtist(row, Modifier.weight(1f))
+        if (!songs.selecting && interactions != null) SongMoreButton(row, onMore)
     }
 }
 
 @Composable
 private fun TitleArtist(row: LibraryRow, modifier: Modifier) {
-    Column(modifier.padding(end = 8.dp)) {
+    Column(modifier.padding(end = 8.dp).testTag("list.title." + row.key)) {
         Text(row.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         val sub = listOfNotNull(row.artist.takeIf { it.isNotEmpty() }, row.status).joinToString(" · ")
         if (sub.isNotEmpty()) {
@@ -276,7 +329,7 @@ private fun TitleArtist(row: LibraryRow, modifier: Modifier) {
 }
 
 @Composable
-private fun Muted(text: String, modifier: Modifier = Modifier) {
+internal fun Muted(text: String, modifier: Modifier = Modifier) {
     Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = modifier.padding(horizontal = 16.dp, vertical = 8.dp))
 }

@@ -237,7 +237,7 @@ class FrameViewModel(
     libraryApi: LibraryApi? = null,
 ) {
     /** The library lists in the middle ([LibraryLists.list] for a list route), or null without [libraryApi]. */
-    val library: LibraryLists? = libraryApi?.let { LibraryLists(it, scope, prefs, titleOf = ::title) }
+    val library: LibraryLists? = libraryApi?.let { LibraryLists(it, scope, prefs, titleOf = ::title, host = songHost()) }
 
     private var me: Me? = null
     private var user: FrameUser? = initialUser
@@ -543,6 +543,20 @@ class FrameViewModel(
     }
 
     // ---- Internals ----
+
+    /** The song interactions' view of the frame: the room open here, the account's rights, the refreshes. */
+    private fun songHost(): SongHost = object : SongHost {
+        override val room: FrameRoom? get() = this@FrameViewModel.room
+        override val signedIn: Boolean get() = (me?.kind?.ifEmpty { null } ?: ActorKind.USER) == ActorKind.USER
+        override val canImportLinks: Boolean get() = me?.permissions?.contains(IMPORT_LINKS_PERMISSION) == true
+
+        override fun libraryChanged() = refreshLibrary()
+
+        override fun unliked(itemId: String) {
+            likes[itemId] = false
+            redraw()
+        }
+    }
 
     private class RoomSnapshot(
         val state: RoomState?,
@@ -918,5 +932,7 @@ class FrameViewModel(
         const val PLAYLIST = "Playlist"
         const val MANAGE_ROOM = "Manage Room"
         const val ERROR = "Error"
+        /** The permission to import links (`library.youtube`): Find a music video… in the song menu. */
+        const val IMPORT_LINKS_PERMISSION = "library.youtube" // not-ui
     }
 }

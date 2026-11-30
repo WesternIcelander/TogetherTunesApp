@@ -6,6 +6,7 @@ import io.siggi.togethertunes.shared.api.model.ItemStatus
 import io.siggi.togethertunes.shared.api.model.ItemSummary
 import io.siggi.togethertunes.shared.api.model.LibraryEntry
 import io.siggi.togethertunes.shared.api.model.MediaType
+import io.siggi.togethertunes.shared.api.model.PlaylistBuiltin
 import io.siggi.togethertunes.shared.api.model.PlaylistWithEntries
 import io.siggi.togethertunes.shared.api.model.ShowGroup
 import io.siggi.togethertunes.shared.library.LibraryApi
@@ -13,6 +14,7 @@ import io.siggi.togethertunes.shared.nav.Route
 import io.siggi.togethertunes.shared.prefs.KeyValueStore
 import io.siggi.togethertunes.shared.prefs.getOrNull
 import io.siggi.togethertunes.shared.prefs.setQuietly
+import io.siggi.togethertunes.shared.time.MonotonicClock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -32,8 +34,9 @@ import kotlin.time.Instant
 // Shows (the overview and one show's seasons and episodes), Videos, Uncategorized Items, Liked Songs, a
 // playlist and another person's autoplay playlist in a room (`?room=`). The rows, the header (title,
 // summary, the playlist's cover), column sorting (`listsort.ts`, remembered per list; not for a show's
-// episodes), paging, and the "Loading…" / empty / failed + Try again states, with the web's texts. The
-// song interactions, the menus, Add from link and the playlist management come with the next A5 steps.
+// episodes), paging, and the "Loading…" / empty / failed + Try again states, with the web's texts. The song
+// interactions (clicks, double-click, multi-select, the song menu, Add All) are [LibraryListViewModel.songs]
+// (SongInteractions); Add from link and the playlist management come with the next A5 steps.
 // UI-free: every platform draws [LibraryListState].
 
 /** A row of a list: an item (a library entry, a playlist entry, an episode). */
@@ -56,6 +59,8 @@ data class LibraryRow(
     val status: String?,
     /** The playlist entry's id (playlists and Liked Songs). */
     val entryId: String? = null,
+    /** The item as the server listed it (what the interactions add). */
+    val summary: ItemSummary,
 ) {
     /** The item's page. */
     val route: Route.Item get() = Route.Item(itemId)
@@ -134,6 +139,9 @@ class LibraryListViewModel(
     private val chosen: MutableMap<String, SortState> = mutableMapOf(),
     private val dateText: (Long) -> String = ::addedDateText,
     initialTitle: String = screenTitle(route),
+    /** The frame (the room open here, the account); null: adds say "Open a room first". */
+    host: SongHost? = null,
+    nowMs: () -> Double = MonotonicClock::nowMs,
 ) {
     private val list: String = listName(route)
     private val columns: List<SortColumn> = if (route is Route.Shows || route is Route.Show) emptyList() else sortableColumns(list)
@@ -145,6 +153,9 @@ class LibraryListViewModel(
 
     /** What the list shows. */
     val state: StateFlow<LibraryListState> = mutableState.asStateFlow()
+
+    /** The song interactions on the rows (clicks, multi-select, the song menu, Add All). */
+    val songs: SongInteractions = SongInteractions(route, api, scope, host, { mutableState.value.rows }, nowMs, reload = { reload() })
 
     private var job: Job? = null
     private var started = false
@@ -218,6 +229,7 @@ class LibraryListViewModel(
         closed = true
         job?.cancel()
         job = null
+        songs.close()
     }
 
     // ---- Loading ----
@@ -228,6 +240,7 @@ class LibraryListViewModel(
         job?.cancel()
         cursor = null
         playlist = null
+        songs.reset()
         val s = mutableState.value
         mutableState.value = s.copy(
             load = ListLoad.LOADING,
@@ -326,6 +339,7 @@ class LibraryListViewModel(
 
     private fun showPlaylist(p: PlaylistWithEntries, own: Boolean, owner: String?) {
         playlist = p
+        songs.playlistLoaded(p.id, own, likes = p.builtin == PlaylistBuiltin.LIKES, entries = p.entries.size)
         val first = p.entries.firstOrNull()?.item
         mutableState.value = mutableState.value.copy(
             load = ListLoad.READY,
@@ -368,6 +382,7 @@ class LibraryListViewModel(
             else -> item.status
         },
         entryId = entryId,
+        summary = item,
     )
 
     private fun coverUrl(item: ItemSummary): String? =
@@ -443,6 +458,8 @@ class LibraryLists(
     private val dateText: (Long) -> String = ::addedDateText,
     /** The title shown before the list has loaded (the frame's, which knows the playlists' names). */
     private val titleOf: (Route) -> String = ::screenTitle,
+    /** The frame, for the song interactions. */
+    private val host: SongHost? = null,
 ) {
     private val chosen = mutableMapOf<String, SortState>()
     private var current: LibraryListViewModel? = null
@@ -452,7 +469,7 @@ class LibraryLists(
         if (!isLibraryList(route)) return null
         current?.let { if (it.route == route) return it }
         current?.close()
-        val vm = LibraryListViewModel(route, api, scope, prefs, chosen, dateText, titleOf(route))
+        val vm = LibraryListViewModel(route, api, scope, prefs, chosen, dateText, titleOf(route), host)
         current = vm
         vm.start()
         return vm

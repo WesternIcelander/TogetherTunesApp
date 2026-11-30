@@ -79,6 +79,12 @@ class LibraryListTest {
         override suspend fun autoplayPlaylist(room: String, id: String): AutoplayPlaylist =
             AutoplayPlaylist(Actor("user", "u2", "Bob"), playlist).also { calls += "autoplay $room $id" }
         override fun absoluteUrl(path: String): String = "https://tunes.example$path"
+        override suspend fun itemLinks(itemId: String): List<io.siggi.togethertunes.shared.api.model.ItemLink> = emptyList()
+        override suspend fun doubleClickAlone(): String? = null
+        override suspend fun removePlaylistEntry(playlistId: String, entryId: String) = Unit
+        override suspend fun unlike(itemId: String) = Unit
+        override suspend fun playlistsHolding(itemId: String): List<String> = emptyList()
+        override suspend fun removeFromLibrary(itemId: String) = Unit
     }
 
     private val api = FakeApi()
@@ -129,7 +135,9 @@ class LibraryListTest {
         waitForIdle()
         onNodeWithTag("list.sort.title").assertTextContains("Title ▼")
 
-        onNodeWithTag("list.row.1").performClick()
+        // a click on the title opens the item after the double-click wait
+        onNodeWithTag("list.title.1", useUnmergedTree = true).performClick()
+        waitUntil(timeoutMillis = 3000) { navigated.isNotEmpty() }
         assertEquals(listOf("/items/i1"), navigated)
     }
 
@@ -149,7 +157,9 @@ class LibraryListTest {
         assertEquals(0, onAll("list.sort.title"), "no headings on the narrow layout")
         assertEquals(0, onAllText("First Album"))
         assertEquals(0, onAllText("3:07"))
-        onNodeWithTag("list.row.1").performClick()
+        // a click on the title opens the item after the double-click wait
+        onNodeWithTag("list.title.1", useUnmergedTree = true).performClick()
+        waitUntil(timeoutMillis = 3000) { navigated.isNotEmpty() }
         assertEquals(listOf("/items/i1"), navigated)
     }
 

@@ -37,6 +37,8 @@ kotlin {
         named("desktopTest").dependencies {
             implementation(libs.kotlin.test)
             implementation(libs.compose.ui.test)
+            // Fake rooms answer with JSON acks.
+            implementation(libs.kotlinx.serialization.json)
             implementation(compose.desktop.currentOs)
         }
     }

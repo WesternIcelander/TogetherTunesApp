@@ -120,6 +120,8 @@ class ListenFrameRoom(
         false
     }
 
+    override suspend fun request(msg: JsonObject): JsonObject = client.request(msg)
+
     override fun setAudioOnly(on: Boolean) = onPlayerThread { controller?.setAudioOnly(on) }
 
     override fun setRequestsOnly(on: Boolean) = onPlayerThread { controller?.switchMode(if (on) RoomMode.REMOTE else RoomMode.LISTEN) }

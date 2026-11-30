@@ -101,6 +101,10 @@ class FrameViewModelTest {
             sent += msg
             return true
         }
+        override suspend fun request(msg: JsonObject): JsonObject {
+            sent += msg
+            return JsonObject(emptyMap())
+        }
         override fun setAudioOnly(on: Boolean) {
             audioOnly.value = on
         }

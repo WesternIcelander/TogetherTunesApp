@@ -63,6 +63,12 @@ class LibraryListViewModelTest {
         override suspend fun playlist(id: String): PlaylistWithEntries = playlist.also { call("playlist $id") }
         override suspend fun autoplayPlaylist(room: String, id: String): AutoplayPlaylist = autoplay.also { call("autoplay $room $id") }
         override fun absoluteUrl(path: String): String = "https://tunes.example$path"
+        override suspend fun itemLinks(itemId: String): List<io.siggi.togethertunes.shared.api.model.ItemLink> = emptyList()
+        override suspend fun doubleClickAlone(): String? = null
+        override suspend fun removePlaylistEntry(playlistId: String, entryId: String) = Unit
+        override suspend fun unlike(itemId: String) = Unit
+        override suspend fun playlistsHolding(itemId: String): List<String> = emptyList()
+        override suspend fun removeFromLibrary(itemId: String) = Unit
     }
 
     private fun item(
@@ -109,7 +115,8 @@ class LibraryListViewModelTest {
         assertEquals(listOf(1, 2, 3), s.rows.map { it.num })
         val one = s.rows[0]
         assertEquals(LibraryRow("1", "i1", 1, "One", "Artist", "Album", "d1000", "3:07",
-            "https://tunes.example/media/i1/v/2/cover.jpg", null), one)
+            "https://tunes.example/media/i1/v/2/cover.jpg", null, summary = one.summary), one)
+        assertEquals("i1", one.summary.id)
         assertEquals(Route.Item("i1"), one.route)
         assertEquals("processing", s.rows[1].status)
         assertEquals("Failed", s.rows[2].status)

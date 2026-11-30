@@ -73,7 +73,10 @@ import io.siggi.togethertunes.shared.viewmodel.FrameViewModel.Companion as T
 import io.siggi.togethertunes.shared.viewmodel.LibraryListState
 import io.siggi.togethertunes.shared.viewmodel.LibraryListViewModel
 import io.siggi.togethertunes.shared.viewmodel.LibraryLists
+import io.siggi.togethertunes.shared.viewmodel.SongInteractionState
 import io.siggi.togethertunes.ui.library.ListHeader
+import io.siggi.togethertunes.ui.library.SongDialogs
+import io.siggi.togethertunes.ui.library.SongSelectionBar
 import io.siggi.togethertunes.ui.library.libraryListActions
 import io.siggi.togethertunes.ui.library.libraryListItems
 import io.siggi.togethertunes.shared.viewmodel.MobilePane
@@ -289,31 +292,36 @@ private fun NarrowScreen(
         NowPlayingScreen(state, progress, list, actions, video, cover)
         return
     }
-    LazyColumn(Modifier.fillMaxSize().testTag("narrow.list"), state = list) {
-        item(key = LARGE_TITLE) {
-            Text(
-                title,
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp).testTag("narrow.largeTitle"),
-            )
-        }
-        if (listVm != null && listState != null) {
-            val listActions = libraryListActions(listVm, actions::navigate)
-            item(key = "list.header") { ListHeader(listState, listActions, cover, wide = false, showTitle = false) }
-            libraryListItems(listState, listActions, cover, wide = false)
-            return@LazyColumn
-        }
-        when (top) {
-            is NavEntry.Pane -> when (top.pane) {
-                MobilePane.LIBRARY -> libraryList(state, actions)
-                MobilePane.ROOMS -> roomList(state, actions)
-                MobilePane.ACCOUNT -> accountList(state, actions)
-                MobilePane.NOW -> Unit
+    val songState = listVm?.songs?.state?.collectAsState()?.value ?: SongInteractionState()
+    Column(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("narrow.list"), state = list) {
+            item(key = LARGE_TITLE) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp).testTag("narrow.largeTitle"),
+                )
             }
-            is NavEntry.Screen -> routeScreen(top.route, state, actions, cover)
+            if (listVm != null && listState != null) {
+                val listActions = libraryListActions(listVm, actions::navigate)
+                item(key = "list.header") { ListHeader(listState, listActions, cover, wide = false, showTitle = false, songState) }
+                libraryListItems(listState, listActions, cover, wide = false, songState)
+                return@LazyColumn
+            }
+            when (top) {
+                is NavEntry.Pane -> when (top.pane) {
+                    MobilePane.LIBRARY -> libraryList(state, actions)
+                    MobilePane.ROOMS -> roomList(state, actions)
+                    MobilePane.ACCOUNT -> accountList(state, actions)
+                    MobilePane.NOW -> Unit
+                }
+                is NavEntry.Screen -> routeScreen(top.route, state, actions, cover)
+            }
         }
+        listVm?.let { SongSelectionBar(songState, it.songs) }
     }
+    listVm?.let { SongDialogs(songState, it.songs) }
 }
 
 private fun LazyListScope.libraryList(state: FrameState, actions: FrameActions) {
