@@ -889,6 +889,14 @@ Steps:
   - The two stores, moving between them, and the size and existence checks.
   - **Partial files are sparse range files** (Siggi, 2026-11-30; see "Play while downloading" below):
     - A file being fetched is written at its real offsets into a file of its full length, with a small block map next to it: a bitmap of which 256 KiB blocks are present (fixed size for every file, e.g. 2 KB for a 4 GB movie). It is saved at most once a second and when a download stops, so after a crash at most about a second's worth of blocks is fetched again.
+    - **The map file's header** (Siggi, 2026-11-30), so the block size can change later without breaking existing partial files:
+      - a magic and format version;
+      - the **block size** in bytes;
+      - the file's total length;
+      - the media version / file key it belongs to.
+      Then the bitmap follows.
+    - **Reading:** a map is read with the block size from its own header, whatever the current default is. New files use the current default. A header that doesn't match the file (another key or length) or an unknown version counts as "nothing present".
+    - **Tests** for a map written with another block size (e.g. 64 KiB and 1 MiB) being read correctly, and for a mismatched header.
     - A file counts as complete only when every block is present. It is then renamed atomically to its final name, and the map is deleted.
     - A missing or unreadable map means "nothing present".
     - **Holes:** the file is created sparse, so missing blocks take no space.
