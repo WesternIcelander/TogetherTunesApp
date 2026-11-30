@@ -1,5 +1,6 @@
 import Shared
 import SwiftUI
+import UniformTypeIdentifiers
 
 // The library lists in the middle (the web's `libview.ts`; ui.md "Layout (desktop)" and "Mobile"), on the shared
 // `LibraryListViewModel` and its `SongInteractions`. Wide (the Mac, the iPad's wide layout): a `Table` with #,
@@ -61,13 +62,23 @@ struct LibraryListScreen: View {
             #endif
     }
 
+    /// iOS: an own playlist in the Select mode shows the list with the edit mode's reorder handles (the table has
+    /// no handles; its rows drag too).
+    private var reorderHandles: Bool {
+        #if os(iOS)
+        return list.songs.selecting && list.state.canReorder
+        #else
+        return false
+        #endif
+    }
+
     @ViewBuilder
     private var content: some View {
         let s = list.state
         let actions = RowActions(list: list, frame: frame, wide: wide, openURL: openURL)
         if !s.shows.isEmpty || list.route is Route.Shows {
             ShowsList(list: list, frame: frame, wide: wide)
-        } else if wide && !(list.route is Route.Show) {
+        } else if wide && !(list.route is Route.Show) && !reorderHandles {
             if #available(iOS 16, macOS 13, *) {
                 VStack(spacing: 0) {
                     ListHeaderView(list: list, frame: frame, wide: wide)
@@ -126,6 +137,27 @@ struct RowActions {
         #else
         if let key = keys.first, let row = list.row(key) { click(row) }
         #endif
+    }
+
+    /// `onMove`'s rows `from` (indices into `keys`, the list's order) dropped at `to`: the entries move before the
+    /// first row there that isn't moving (none: to the end). A row of the selection drags the selection.
+    func move(_ keys: [String], _ from: IndexSet, _ to: Int) {
+        let moving = from.sorted().filter { $0 < keys.count }.map { keys[$0] }
+        guard let first = moving.first else { return }
+        let dragged = moving.count == 1 ? list.viewModel.dragKeys(key: first) : moving
+        var all = IndexSet(from)
+        for (i, k) in keys.enumerated() where dragged.contains(k) { all.insert(i) }
+        list.viewModel.moveEntries(keys: dragged, before: dropTarget(keys, moving: all, to: to))
+    }
+
+    /// Rows `moved` (their keys, from the table's drag) dropped before the row at `index` of `keys`.
+    func insert(_ keys: [String], _ moved: [String], at index: Int) {
+        let known = moved.filter { keys.contains($0) }
+        guard let first = known.first, list.state.canReorder else { return }
+        let dragged = known.count == 1 ? list.viewModel.dragKeys(key: first) : known
+        var all = IndexSet()
+        for (i, k) in keys.enumerated() where dragged.contains(k) { all.insert(i) }
+        list.viewModel.moveEntries(keys: dragged, before: dropTarget(keys, moving: all, to: index))
     }
 
     func choose(_ row: LibraryRow, _ entry: SongMenuEntry) {
@@ -221,14 +253,27 @@ private struct ListHeaderView: View {
         return true
         #else
         let s = list.state
-        return s.backToShows || !s.summary.isEmpty || (frame.state.error != nil && !(wide && frame.state.panel != nil))
+        return s.backToShows || s.playlistHeader || list.songs.addAll || !s.summary.isEmpty || (frame.state.error != nil && !(wide && frame.state.panel != nil))
             || list.songs.notice != nil || list.songs.error != nil || s.loadingText != nil || s.failure != nil || s.isEmpty
         #endif
     }
 
     var body: some View {
         let s = list.state
-        VStack(alignment: .leading, spacing: 6) {
+        HStack(alignment: .bottom, spacing: 20) {
+            if s.playlistHeader {
+                // A playlist's cover: its first entry's (the placeholder when there is none).
+                CoverView(url: s.coverUrl, size: wide ? 144 : 80, headers: frame.imageHeaders)
+                    .accessibilityIdentifier("list.cover")
+            }
+            texts
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var texts: some View {
+        let s = list.state
+        return VStack(alignment: .leading, spacing: 6) {
             if s.backToShows {
                 Button(LT.BACK_TO_SHOWS) { frame.viewModel.navigate(route: Route.Shows.shared) }
                     .buttonStyle(.borderless)
@@ -242,6 +287,19 @@ private struct ListHeaderView: View {
             #endif
             if !s.summary.isEmpty {
                 Text(s.summary).foregroundColor(.secondary).accessibilityIdentifier("list.summary")
+            }
+            if list.songs.addAll {
+                // Add All (an own playlist with songs): to the room's queue in order or shuffled.
+                HStack(spacing: 8) {
+                    Text(ST.ADD_ALL).font(.caption).foregroundColor(.secondary)
+                    Button(ST.IN_ORDER) { list.interactions.addAll(shuffle: false) }
+                        .accessibilityIdentifier("list.addAll.inOrder")
+                    Button(ST.SHUFFLED) { list.interactions.addAll(shuffle: true) }
+                        .accessibilityIdentifier("list.addAll.shuffled")
+                }
+                .buttonStyle(.bordered)
+                .disabled(list.songs.addingAll)
+                .padding(.top, 2)
             }
             if let error = frame.state.error, !(wide && frame.state.panel != nil) {
                 Text(error).font(.callout).foregroundColor(.red).accessibilityIdentifier("middle.error")
@@ -346,46 +404,79 @@ private struct SongTable: View {
 
     var body: some View {
         let items = list.state.rows.map { SongItem(row: $0) }
-        let last = items.last?.id
-        Table(items, selection: selection, sortOrder: sortOrder) {
-            TableColumn(SortColumn.num.label, value: \SongItem.num) { item in
-                Text("\(item.num)")
-                    .font(.callout.monospacedDigit())
-                    .foregroundColor(.secondary)
-                    .onAppear { if item.id == last { loadMore() } }
+        let keys = items.map(\.id)
+        let reorder = list.state.canReorder && !list.songs.selecting
+        // An own playlist in its own order: its rows drag up and down (the drag carries the entries' keys).
+        Group {
+            if #available(iOS 17, macOS 14, *) {
+                Table(of: SongItem.self, selection: selection, sortOrder: sortOrder) {
+                    columns(last: items.last?.id)
+                } rows: {
+                    ForEach(items) { item in
+                        TableRow(item).draggable(entryDragPrefix + item.id)
+                    }
+                    .dropDestination(for: String.self) { index, texts in
+                        guard reorder else { return }
+                        let moved = texts.filter { $0.hasPrefix(entryDragPrefix) }.map { String($0.dropFirst(entryDragPrefix.count)) }
+                        actions.insert(keys, moved, at: index)
+                    }
+                }
+            } else {
+                Table(of: SongItem.self, selection: selection, sortOrder: sortOrder) {
+                    columns(last: items.last?.id)
+                } rows: {
+                    ForEach(items) { item in
+                        TableRow(item)
+                            .itemProvider { reorder ? NSItemProvider(object: (entryDragPrefix + item.id) as NSString) : nil }
+                    }
+                    .onInsert(of: [.plainText]) { index, providers in
+                        guard reorder else { return }
+                        loadDraggedKeys(providers) { moved in actions.insert(keys, moved, at: index) }
+                    }
+                }
             }
-            .width(min: 28, ideal: 40, max: 60)
-            TableColumn(SortColumn.title.label, value: \SongItem.title) { item in
-                TitleCell(row: item.row, frame: frame, actions: actions)
-            }
-            .width(min: 160, ideal: 300)
-            TableColumn(SortColumn.artist.label, value: \SongItem.artist) { item in
-                Text(item.artist).lineLimit(1)
-            }
-            .width(min: 80, ideal: 180)
-            TableColumn(SortColumn.album.label, value: \SongItem.album) { item in
-                Text(item.album).lineLimit(1)
-            }
-            .width(min: 80, ideal: 180)
-            TableColumn(SortColumn.added.label, value: \SongItem.added) { item in
-                Text(item.added).foregroundColor(.secondary).lineLimit(1)
-            }
-            .width(min: 80, ideal: 110, max: 140)
-            TableColumn(SortColumn.duration.label, value: \SongItem.time) { item in
-                Text(item.time).font(.callout.monospacedDigit()).lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-            }
-            .width(min: 44, ideal: 56, max: 80)
-            TableColumn("") { item in
-                if !list.songs.selecting { MoreMenu(row: item.row, actions: actions) }
-            }
-            .width(32)
         }
         .contextMenu(forSelectionType: String.self) { keys in
             actions.menu(keys)
         } primaryAction: { keys in
             actions.primary(keys)
         }
+    }
+
+    @TableColumnBuilder<SongItem, KeyPathComparator<SongItem>>
+    private func columns(last: String?) -> some TableColumnContent<SongItem, KeyPathComparator<SongItem>> {
+        TableColumn(SortColumn.num.label, value: \SongItem.num) { item in
+            Text("\(item.num)")
+                .font(.callout.monospacedDigit())
+                .foregroundColor(.secondary)
+                .onAppear { if item.id == last { loadMore() } }
+        }
+        .width(min: 28, ideal: 40, max: 60)
+        TableColumn(SortColumn.title.label, value: \SongItem.title) { item in
+            TitleCell(row: item.row, frame: frame, actions: actions)
+        }
+        .width(min: 160, ideal: 300)
+        TableColumn(SortColumn.artist.label, value: \SongItem.artist) { item in
+            Text(item.artist).lineLimit(1)
+        }
+        .width(min: 80, ideal: 180)
+        TableColumn(SortColumn.album.label, value: \SongItem.album) { item in
+            Text(item.album).lineLimit(1)
+        }
+        .width(min: 80, ideal: 180)
+        TableColumn(SortColumn.added.label, value: \SongItem.added) { item in
+            Text(item.added).foregroundColor(.secondary).lineLimit(1)
+        }
+        .width(min: 80, ideal: 110, max: 140)
+        TableColumn(SortColumn.duration.label, value: \SongItem.time) { item in
+            Text(item.time).font(.callout.monospacedDigit()).lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .width(min: 44, ideal: 56, max: 80)
+        TableColumn("") { item in
+            if !list.songs.selecting { MoreMenu(row: item.row, actions: actions) }
+        }
+        .width(32)
     }
 
     private func loadMore() {
@@ -434,6 +525,28 @@ private struct SongTable: View {
         case \SongItem.time: return .duration
         default: return nil
         }
+    }
+}
+
+/// What a dragged table row carries: this prefix and its entry's key (other text dropped on the table is ignored).
+private let entryDragPrefix = "togethertunes-entry:"
+
+/// The entry keys the drag `providers` carry (on the main thread; text that isn't a dragged row is left out).
+private func loadDraggedKeys(_ providers: [NSItemProvider], _ done: @escaping @MainActor ([String]) -> Void) {
+    let group = DispatchGroup()
+    var keys = [String?](repeating: nil, count: providers.count)
+    for (i, p) in providers.enumerated() where p.canLoadObject(ofClass: NSString.self) {
+        group.enter()
+        _ = p.loadObject(ofClass: NSString.self) { obj, _ in
+            DispatchQueue.main.async {
+                if let text = obj as? String, text.hasPrefix(entryDragPrefix) { keys[i] = String(text.dropFirst(entryDragPrefix.count)) }
+                group.leave()
+            }
+        }
+    }
+    group.notify(queue: .main) {
+        let found = keys.compactMap { $0 }
+        if !found.isEmpty { Task { @MainActor in done(found) } }
     }
 }
 
@@ -488,6 +601,7 @@ private struct SongList: View {
                             SongListRow(row: row, list: list, frame: frame, actions: actions)
                                 .onAppear { if row.key == last { loadMore() } }
                         }
+                        .onMove(perform: s.canReorder ? { from, to in actions.move(section.rows.map(\.key), from, to) } : nil)
                     } header: {
                         if let heading = section.heading {
                             Text(heading).accessibilityIdentifier("list.season." + heading)

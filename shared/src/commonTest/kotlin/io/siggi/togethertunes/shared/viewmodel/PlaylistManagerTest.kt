@@ -356,6 +356,40 @@ class PlaylistManagerTest {
     }
 
     @Test
+    fun aNativeMenuIsBuiltWithoutOpeningAndChoosesOnlyWhatItHasNow() = runTest {
+        val env = Env(this)
+        // without a room: Open, Rename…, Delete… (Liked Songs: Open); nothing opens in the shared state
+        assertEquals(listOf(PlaylistAction.OPEN, PlaylistAction.RENAME, PlaylistAction.DELETE), env.pm.menuFor("p2")?.actions)
+        assertEquals(PlaylistMenuState("likes", "Liked Songs", listOf(PlaylistAction.OPEN)), env.pm.menuFor("likes"))
+        assertNull(env.pm.menuFor("nope"))
+        assertNull(env.sidebar.playlistMenu)
+        env.pm.chooseFor("p2", PlaylistAction.OPEN)
+        assertEquals(Route.Playlist("p2"), env.vm.nav.state.value.route)
+        env.pm.chooseFor("p2", PlaylistAction.RENAME)
+        assertEquals(PlaylistDialog.Kind.RENAME, env.sidebar.playlistDialog?.kind)
+        assertEquals("Focus", env.sidebar.playlistDialog?.value)
+        env.pm.cancelDialog()
+        // an action the menu doesn't have now does nothing (a menu built while a room was open)
+        val calls = env.server.calls.size
+        env.pm.chooseFor("p2", PlaylistAction.USE)
+        env.pm.chooseFor("likes", PlaylistAction.DELETE)
+        assertEquals(calls, env.server.calls.size)
+        assertNull(env.sidebar.playlistDialog)
+        // with a room: the autoplay choices
+        val room = env.joinLounge()
+        assertEquals(listOf(PlaylistAction.USE, PlaylistAction.ONLY, PlaylistAction.OPEN, PlaylistAction.RENAME, PlaylistAction.DELETE), env.pm.menuFor("p2")?.actions)
+        env.pm.chooseFor("p2", PlaylistAction.USE)
+        assertEquals("select r1 p2", env.server.calls.last())
+        assertEquals(true, env.dots()["p2"])
+        assertEquals(PlaylistAction.STOP_USING, env.pm.menuFor("p2")?.actions?.first())
+        env.pm.chooseFor("p3", PlaylistAction.ONLY)
+        assertEquals("only r1 [p3]", env.server.calls.last())
+        assertNull(env.sidebar.playlistMenu)
+        room.close()
+        env.scope.cancel()
+    }
+
+    @Test
     fun thePlaylistsDragIntoANewOrder() = runTest {
         val env = Env(this)
         assertEquals(listOf("p1", "p2", "p3"), env.pm.order)

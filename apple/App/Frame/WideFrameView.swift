@@ -22,6 +22,7 @@ struct WideFrameView: View {
             Divider()
             PlayerBarView(model: model)
         }
+        .playlistDialogs(model)
         .onChange(of: searchRouteQuery) { q in
             // The field shows the search shown (and empties when another screen is chosen).
             searchText = q
@@ -123,7 +124,7 @@ private struct AccountMenuView: View {
 // ---- Sidebar ----
 
 /// The left sidebar: the Library | Rooms tabs over a sidebar list (the library lists with the Uncategorized count
-/// and the playlists, or the rooms with their listener counts).
+/// and the playlists with their dots, menus and order (`PlaylistSections`), or the rooms with their listener counts).
 private struct SidebarView: View {
     @ObservedObject var model: FrameModel
 
@@ -144,16 +145,14 @@ private struct SidebarView: View {
                 switch sidebar.tab {
                 case .library:
                     ForEach(sidebar.library, id: \.route.path) { e in
-                        row(e.label, tag: e.route.path, badge: e.count?.intValue)
-                    }
-                    // + New Playlist (below Liked Songs) comes with the playlist step (A5).
-                    if !sidebar.playlists.isEmpty {
-                        Section {
-                            ForEach(sidebar.playlists, id: \.id) { p in
-                                row(p.name, tag: p.route.path, badge: nil)
-                            }
+                        if let p = e.playlist {
+                            // Liked Songs: a playlist row (its dot and menu), never dragged.
+                            PlaylistRowView(playlist: p, model: model, narrow: false)
+                        } else {
+                            row(e.label, tag: e.route.path, badge: e.count?.intValue)
                         }
                     }
+                    PlaylistSections(model: model, narrow: false)
                 case .rooms:
                     if let status = sidebar.roomsStatus {
                         Text(status).font(.caption).foregroundColor(.secondary)

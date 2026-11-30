@@ -16,6 +16,7 @@ struct NarrowFrameView: View {
 
     var body: some View {
         tabs
+            .playlistDialogs(model)
             .sheet(isPresented: $menuShown) {
                 PlayerMenuSheet(model: model) { menuShown = false }
             }
@@ -184,21 +185,17 @@ private struct NarrowScreenView: View {
         case .library:
             Section {
                 ForEach(sidebar.library, id: \.route.path) { e in
-                    LinkRow(label: e.label, badge: e.count?.intValue, id: "narrow.lib." + e.route.path) {
-                        model.viewModel.navigate(route: e.route)
-                    }
-                }
-            }
-            // + New Playlist comes with the playlist step (A5).
-            if !sidebar.playlists.isEmpty {
-                Section {
-                    ForEach(sidebar.playlists, id: \.id) { p in
-                        LinkRow(label: p.name, badge: nil, id: "narrow.playlist." + p.id) {
-                            model.viewModel.navigate(route: p.route)
+                    if let p = e.playlist {
+                        // Liked Songs: a playlist row (its dot and menu).
+                        PlaylistRowView(playlist: p, model: model, narrow: true)
+                    } else {
+                        LinkRow(label: e.label, badge: e.count?.intValue, id: "narrow.lib." + e.route.path) {
+                            model.viewModel.navigate(route: e.route)
                         }
                     }
                 }
             }
+            PlaylistSections(model: model, narrow: true)
         case .rooms:
             roomRows
         case .account:

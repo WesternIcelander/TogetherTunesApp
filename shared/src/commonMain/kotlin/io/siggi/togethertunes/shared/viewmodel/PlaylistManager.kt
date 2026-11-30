@@ -218,14 +218,22 @@ class PlaylistManager(
 
     // ---- The menu ----
 
-    /** Opens playlist [id]'s menu (right-click, ⋯, a long press without a room). */
-    fun openMenu(id: String) {
-        val p = playlists.firstOrNull { it.id == id } ?: return
+    /**
+     * Playlist [id]'s menu as it is now, without opening it: for native menus the platform builds when they show
+     * (SwiftUI's `contextMenu` and `Menu`), answered by [chooseFor]. Null: no such playlist.
+     */
+    fun menuFor(id: String): PlaylistMenuState? {
+        val p = playlists.firstOrNull { it.id == id } ?: return null
         val likes = p.builtin == PlaylistBuiltin.LIKES
         val roomOpen = host.roomId != null && api != null
         val selected = id in mySelectedPlaylists(selections, host.myId)
         val actions = playlistMenu(roomOpen, selected, builtin = likes || api == null)
-        menu = PlaylistMenuState(id, if (likes) LIKED_SONGS else p.name, actions)
+        return PlaylistMenuState(id, if (likes) LIKED_SONGS else p.name, actions)
+    }
+
+    /** Opens playlist [id]'s menu (right-click, ⋯, a long press without a room). */
+    fun openMenu(id: String) {
+        menu = menuFor(id) ?: return
         host.changed()
     }
 
@@ -239,13 +247,25 @@ class PlaylistManager(
     fun choose(action: PlaylistAction) {
         val m = menu ?: return
         menu = null
+        chooseFor(m.id, action)
+    }
+
+    /**
+     * [action] chosen from playlist [id]'s native menu ([menuFor]); only an action that menu has now (the room may
+     * have changed since it was built).
+     */
+    fun chooseFor(id: String, action: PlaylistAction) {
+        if (menuFor(id)?.actions?.contains(action) != true) {
+            host.changed()
+            return
+        }
         when (action) {
-            PlaylistAction.USE -> autoplay(m.id, Autoplay.ON)
-            PlaylistAction.STOP_USING -> autoplay(m.id, Autoplay.OFF)
-            PlaylistAction.ONLY -> autoplay(m.id, Autoplay.ONLY)
-            PlaylistAction.OPEN -> playlists.firstOrNull { it.id == m.id }?.let { host.navigate(routeOf(it)) }
-            PlaylistAction.RENAME -> rename(m.id)
-            PlaylistAction.DELETE -> delete(m.id)
+            PlaylistAction.USE -> autoplay(id, Autoplay.ON)
+            PlaylistAction.STOP_USING -> autoplay(id, Autoplay.OFF)
+            PlaylistAction.ONLY -> autoplay(id, Autoplay.ONLY)
+            PlaylistAction.OPEN -> playlists.firstOrNull { it.id == id }?.let { host.navigate(routeOf(it)) }
+            PlaylistAction.RENAME -> rename(id)
+            PlaylistAction.DELETE -> delete(id)
         }
         host.changed()
     }
