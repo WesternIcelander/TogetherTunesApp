@@ -19,6 +19,10 @@ struct PanelRowsView: View {
     let tab: PanelTab
     @ObservedObject var model: FrameModel
     var header = true
+    /// Vote to skip and Next episode under Now Playing (false: the room view has them under the video).
+    var nowButtons = true
+    /// Recents starts with Now Playing (false: Earlier only, the room view's people column).
+    var recentsNow = true
 
     var body: some View {
         if header, let status = panel.status {
@@ -41,7 +45,7 @@ struct PanelRowsView: View {
     @ViewBuilder
     private var queue: some View {
         if panel.suggestionsPlace == .above { suggestions }
-        nowPlaying(buttons: true)
+        nowPlaying(skip: true, buttons: nowButtons)
         Section(FT.REQUESTS) {
             if panel.requests.isEmpty {
                 muted(RP.NO_REQUESTS, id: "panel.requests.empty")
@@ -80,36 +84,20 @@ struct PanelRowsView: View {
     }
 
     @ViewBuilder
-    private func nowPlaying(buttons: Bool) -> some View {
+    private func nowPlaying(skip: Bool, buttons: Bool) -> some View {
         Section(FT.NOW_PLAYING) {
             if let now = panel.nowPlaying {
-                EntryRowView(row: now, model: model, showSkip: buttons)
+                EntryRowView(row: now, model: model, showSkip: skip)
             } else {
                 muted(RP.NOTHING_IS_PLAYING, id: "panel.now.empty")
             }
-            if buttons && (panel.voteSkip != nil || panel.nextEpisode) {
-                HStack(spacing: 8) {
-                    if let vs = panel.voteSkip {
-                        Button(vs.label) { model.run { _ in vm.voteSkip() } }
-                            .disabled(!vs.enabled)
-                            .accessibilityHint(RP.VOTE_SKIP_HINT)
-                            .accessibilityIdentifier("panel.voteSkip")
-                    }
-                    if panel.nextEpisode {
-                        Button(RP.NEXT_EPISODE) { model.run { _ in vm.nextEpisode() } }
-                            .help(RP.NEXT_EPISODE_HINT)
-                            .accessibilityHint(RP.NEXT_EPISODE_HINT)
-                            .accessibilityIdentifier("panel.nextEpisode")
-                    }
-                }
-                .buttonStyle(.bordered)
-            }
+            if buttons { NowButtonsView(panel: panel, model: model) }
         }
     }
 
     @ViewBuilder
     private var recents: some View {
-        nowPlaying(buttons: false)
+        if recentsNow { nowPlaying(skip: false, buttons: false) }
         Section(FT.EARLIER) {
             if let status = panel.earlierStatus {
                 muted(status, id: "panel.earlier.status")
@@ -144,6 +132,35 @@ struct PanelRowsView: View {
 
     private func muted(_ text: String, id: String) -> some View {
         Text(text).font(.caption).foregroundColor(.secondary).accessibilityIdentifier(id)
+    }
+}
+
+/// Vote to skip and Next episode (under Now Playing in the panel, under the video in the room view); nothing when
+/// neither applies.
+struct NowButtonsView: View {
+    let panel: PanelState
+    @ObservedObject var model: FrameModel
+
+    private var vm: RoomPanel { model.viewModel.panel }
+
+    var body: some View {
+        if panel.voteSkip != nil || panel.nextEpisode {
+            HStack(spacing: 8) {
+                if let vs = panel.voteSkip {
+                    Button(vs.label) { model.run { _ in vm.voteSkip() } }
+                        .disabled(!vs.enabled)
+                        .accessibilityHint(RP.VOTE_SKIP_HINT)
+                        .accessibilityIdentifier("panel.voteSkip")
+                }
+                if panel.nextEpisode {
+                    Button(RP.NEXT_EPISODE) { model.run { _ in vm.nextEpisode() } }
+                        .help(RP.NEXT_EPISODE_HINT)
+                        .accessibilityHint(RP.NEXT_EPISODE_HINT)
+                        .accessibilityIdentifier("panel.nextEpisode")
+                }
+            }
+            .buttonStyle(.bordered)
+        }
     }
 }
 

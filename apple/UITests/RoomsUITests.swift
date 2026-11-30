@@ -53,13 +53,21 @@ final class RoomsUITests: XCTestCase {
         return condition()
     }
 
-    /// Scrolls the list until `e` is on screen (or gives up).
-    private func scrollTo(_ e: XCUIElement, in list: XCUIElement) {
-        var tries = 0
-        while !(e.exists && e.isHittable) && tries < 8 {
-            list.swipeUp()
-            tries += 1
+    /// Scrolls `list` up in small steps until `e` is on screen above the mini player (or gives up); whether it is.
+    @discardableResult
+    private func scrollTo(_ e: XCUIElement, in list: XCUIElement, tries: Int = 16) -> Bool {
+        func visible() -> Bool {
+            guard e.exists && e.isHittable else { return false }
+            let f = e.frame, l = list.frame
+            return f.minY >= l.minY && f.maxY <= l.maxY - 130
         }
+        var n = 0
+        while !visible() && n < tries {
+            let from = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -150)), withVelocity: .slow, thenHoldForDuration: 0.2)
+            n += 1
+        }
+        return visible()
     }
 
     func testNarrowThisRoomRoomsNewRoomAndLeave() throws {
@@ -100,6 +108,10 @@ final class RoomsUITests: XCTestCase {
         // This Room: Now Playing, the request with its vote and ×, the people.
         app.tabBars.buttons["Room"].tap()
         XCTAssertTrue(element("narrow.leave").waitForExistence(timeout: 10))
+        // The request parts come first under the video: the queue is further down.
+        let list = element("narrow.list")
+        _ = waitFor(10) { self.element("narrow.list").exists }
+        scrollTo(prefixed("entry.open.now:").firstMatch, in: list)
         if !prefixed("entry.open.now:").firstMatch.waitForExistence(timeout: 20) {
             let a = XCTAttachment(string: app.debugDescription)
             a.name = "tree"
@@ -108,6 +120,7 @@ final class RoomsUITests: XCTestCase {
             XCTFail("something plays")
         }
         let vote = prefixed("entry.vote.q:").firstMatch
+        scrollTo(vote, in: list)
         XCTAssertTrue(vote.waitForExistence(timeout: 15), "the request has its vote (vote mode)")
         XCTAssertEqual(vote.label, "Vote up")
         shot("this-room-queue")
@@ -122,7 +135,6 @@ final class RoomsUITests: XCTestCase {
             removed += 1
         }
         XCTAssertTrue(element("panel.requests.empty").waitForExistence(timeout: 10), "No requests. after ×")
-        let list = element("narrow.list")
         let person = prefixed("person.user:").firstMatch
         scrollTo(person, in: list)
         XCTAssertTrue(person.waitForExistence(timeout: 10), "alice is in the people")
@@ -132,7 +144,7 @@ final class RoomsUITests: XCTestCase {
         // Rooms: New Room +, the search by the exact link name, the rooms.
         let subtabs = app.segmentedControls["narrow.subtabs"]
         var tries = 0
-        while !subtabs.exists && tries < 8 {
+        while !subtabs.exists && tries < 12 {
             list.swipeDown()
             tries += 1
         }
@@ -178,7 +190,12 @@ final class RoomsUITests: XCTestCase {
     func testWidePanelSidebarRoomsScreenAndLeave() throws {
         guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("The wide panel runs on an iPad") }
         try launch("/rooms/testroom")
-        XCTAssertTrue(element("panel.leave").waitForExistence(timeout: 30))
+        // The room's link opens its room view (the right panel hidden); All My Songs brings the panel back.
+        XCTAssertTrue(element("rv.leave").waitForExistence(timeout: 30))
+        let songs = element("sidebar./songs")
+        XCTAssertTrue(songs.waitForExistence(timeout: 10))
+        songs.tap()
+        XCTAssertTrue(element("panel.leave").waitForExistence(timeout: 10))
         let tabs = app.segmentedControls["panel.tabs"]
         XCTAssertTrue(tabs.exists)
         XCTAssertTrue(element("panel.requests.empty").waitForExistence(timeout: 10) || prefixed("entry.open.q:").firstMatch.exists)

@@ -163,6 +163,19 @@ private struct NarrowScreenView: View {
                     .onSubmit(of: .search) { model.viewModel.search(q: searchText) }
                     .onAppear { searchText = search.query }
                     .onChange(of: search.query) { searchText = $0 }
+            } else if model.roomViewShown(s.route), let rv = model.state.roomView, let panel = model.state.panel {
+                // This Room, the room view: the video area stays at the top and everything scrolls under it.
+                GeometryReader { geo in
+                    VStack(spacing: 0) {
+                        RoomStageView(model: model, rv: rv, panel: panel, maxHeight: geo.size.height * 0.4)
+                            .padding(.horizontal, 8)
+                            .padding(.top, 8)
+                        list { routeRows(s.route) }
+                            .keyboardGoesOnScroll()
+                    }
+                }
+                .navigationTitle(model.title(s.route))
+                .navigationBarTitleDisplayMode(.inline)
             } else {
                 list { routeRows(s.route) }
                     .navigationTitle(model.title(s.route))
@@ -231,21 +244,26 @@ private struct NarrowScreenView: View {
     }
 
     /// A route's screen. The screens themselves come with A5 (library), A6 (rooms), A7 (search) and A8 (account);
-    /// for now the Rooms screen, Join, and This Room (Leave, the queue and the people) until the room view's step.
+    /// for now the Rooms screen, Join, and This Room (the room view: its video area is above the list; Leave, the
+    /// request parts right under the video as the web's mobile room view, the queue, the people, Earlier).
     @ViewBuilder
     private func routeRows(_ route: Route) -> some View {
         if route is Route.Rooms {
             RoomsScreenSections(model: model)
         } else if let room = route as? Route.Room {
             if let panel = model.state.panel, model.viewModel.isThisRoom(ref: room.ref) {
+                let rv = model.state.roomView
                 if panel.canLeave {
                     Section {
                         Button(FT.LEAVE, role: .destructive) { model.viewModel.leave() }
                             .accessibilityIdentifier("narrow.leave")
                     }
                 }
-                PanelRowsView(panel: panel, tab: .queue, model: model)
+                if let rv { RequestPartsRows(model: model, rv: rv) }
+                // Vote to skip is under the video while the room view shows.
+                PanelRowsView(panel: panel, tab: .queue, model: model, nowButtons: rv == nil)
                 Section(PanelTab.room.label) { PanelRowsView(panel: panel, tab: .room, model: model, header: false) }
+                PanelRowsView(panel: panel, tab: .recents, model: model, header: false, recentsNow: false)
             } else {
                 Section {
                     Button(FT.JOIN) { model.viewModel.join(ref: room.ref) }
@@ -260,6 +278,18 @@ private struct NarrowScreenView: View {
     private var errorRow: some View {
         if let error = model.state.error {
             Text(error).font(.callout).foregroundColor(.red).accessibilityIdentifier("narrow.error")
+        }
+    }
+}
+
+extension View {
+    /// Scrolling the list puts the keyboard away (iOS 16; Request Link's field sits in This Room's list).
+    @ViewBuilder
+    func keyboardGoesOnScroll() -> some View {
+        if #available(iOS 16, *) {
+            scrollDismissesKeyboard(.interactively)
+        } else {
+            self
         }
     }
 }

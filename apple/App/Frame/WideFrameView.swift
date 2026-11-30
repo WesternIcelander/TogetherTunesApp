@@ -76,16 +76,18 @@ struct WideFrameView: View {
             .toolbar {
                 ToolbarItem(placement: .primaryAction) { AccountMenuView(model: model) }
             }
+        // The room view of the room open here hides the right panel (its video moves into the view).
+        let showPanel = model.state.panel != nil && !model.roomViewShown(model.route)
         if #available(iOS 17, macOS 14, *) {
             middle
-                .inspector(isPresented: Binding(get: { model.state.panel != nil }, set: { _ in })) {
+                .inspector(isPresented: Binding(get: { showPanel }, set: { _ in })) {
                     panel
                         .inspectorColumnWidth(min: 280, ideal: panelWidth, max: 420)
                 }
         } else {
             HStack(spacing: 0) {
                 middle.frame(maxWidth: .infinity, maxHeight: .infinity)
-                if model.state.panel != nil {
+                if showPanel {
                     Divider()
                     panel.frame(width: panelWidth)
                 }
@@ -204,8 +206,8 @@ private struct SidebarView: View {
 // ---- Middle ----
 
 /// The middle: the screen shown. The library lists are `LibraryListScreen`, an item `ItemPageScreen`; the other
-/// screens: the Rooms screen (`RoomsScreen`); the room view (A6), search (A7) and account (A8) come later: for now
-/// their title, and Join on a room's view that isn't open here.
+/// screens: the Rooms screen (`RoomsScreen`), the room view of the room open here (`RoomViewScreen`); search (A7)
+/// and account (A8) come later: for now their title, and Join on a room's view that isn't open here.
 private struct MiddleView: View {
     @ObservedObject var model: FrameModel
 
@@ -219,6 +221,8 @@ private struct MiddleView: View {
                 .id(route.path)
         } else if route is Route.Rooms {
             RoomsScreen(model: model)
+        } else if model.roomViewShown(route), let rv = model.state.roomView, let panel = model.state.panel {
+            RoomViewScreen(model: model, rv: rv, panel: panel)
         } else {
             screen(route)
         }

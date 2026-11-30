@@ -90,9 +90,14 @@ struct FrameView: View {
             }
             .onAppear { model.viewModel.setNarrow(narrow: narrow) }
             .onChange(of: narrow) { model.viewModel.setNarrow(narrow: $0) }
+            // The room view keeps its video in place on tall windows.
+            .environment(\.windowHeight, geo.size.height)
         }
         #else
-        WideFrameView(model: model)
+        GeometryReader { geo in
+            WideFrameView(model: model)
+                .environment(\.windowHeight, geo.size.height)
+        }
         #endif
     }
 }
