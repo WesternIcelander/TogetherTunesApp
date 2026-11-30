@@ -1,7 +1,11 @@
 package io.siggi.togethertunes.shared.viewmodel
 
 import io.siggi.togethertunes.shared.alone.UuidV7Generator
+import io.ktor.client.engine.HttpClientEngine
+import io.ktor.http.HttpMethod
+import io.siggi.togethertunes.shared.api.ApiClient
 import io.siggi.togethertunes.shared.api.ApiException
+import io.siggi.togethertunes.shared.api.model.Me
 import io.siggi.togethertunes.shared.api.model.Room
 import io.siggi.togethertunes.shared.api.model.RoomState
 import io.siggi.togethertunes.shared.api.model.TimelineState
@@ -178,6 +182,8 @@ class DebugViewModel(
     private val openRoom: DebugRoomOpener = DebugRoomOpener { session, room, windowId ->
         RoomClientConnection(session.roomClient(room, windowId = windowId))
     },
+    /** The HTTP engine of [signInWithToken]'s `/api/me` (null: the platform's). */
+    private val apiEngine: HttpClientEngine? = null,
 ) {
     private var ownsScope = false
 
@@ -342,6 +348,28 @@ class DebugViewModel(
     fun signInFailed(message: String) {
         val s = _state.value as? DebugScreen.SignIn ?: return
         _state.value = s.copy(busy = false, error = message)
+    }
+
+    /**
+     * Debug scaffolding for agents' checks (the apps call it only in debug builds, from a launch argument): signs
+     * in to the server on the sign-in screen with an existing [token] (e.g. one the test server handed out),
+     * after `GET /api/me` with it, as a browser sign-in would. The token is stored like any other and never shown.
+     */
+    fun signInWithToken(token: String) {
+        val s = _state.value as? DebugScreen.SignIn ?: return
+        val server = serverList.state.value.server(s.server.id) ?: return
+        _state.value = s.copy(busy = true, error = null)
+        scope.launch {
+            val me = try {
+                ApiClient(server.baseUrl, { token }, apiEngine).use { it.request(HttpMethod.Get, ME_PATH, Me.serializer()) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                signInFailed(message(e))
+                return@launch
+            }
+            finishSignInNow(server.id, AppLoginResult(token, TOKEN_SECONDS, me))
+        }
     }
 
     /** The server in sign-in, for a platform's own browser sign-in. */
@@ -681,6 +709,11 @@ class DebugViewModel(
     private fun message(e: Exception): String = e.message ?: e::class.simpleName ?: ERROR
 
     companion object {
+        const val ME_PATH = "/api/me"
+
+        /** [signInWithToken]'s token lifetime (the server's sliding idle time; it is only shown, never enforced here). */
+        const val TOKEN_SECONDS = 2_592_000L
+
         const val ROOMS_PATH = "/api/rooms"
         const val ROOMS_LIMIT = 200
 

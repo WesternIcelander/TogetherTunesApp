@@ -133,6 +133,7 @@ class DebugViewModelTest {
                 openedWith = Triple(session, room, windowId)
                 FakeConnection(room).also { connections += it }
             },
+            apiEngine = engine,
         )
 
         private fun MockRequestHandleScope.answer(request: HttpRequestData) = synchronizedAdd(request).let {
@@ -204,6 +205,43 @@ class DebugViewModelTest {
             item = RoomItem(id = "i1", kind = "audio", status = "ready", durationMs = 120_000, title = "Song", artist = "Band", audioUrl = "/media/i1/v/1/audio.m4a"),
         ),
     )
+
+    @Test
+    fun signsInWithAnExistingToken() = runTest {
+        val f = Fixture()
+        try {
+            f.vm.start()
+            f.await<DebugScreen.Servers>()
+            f.onVm { f.vm.addServer("tunes.example") }
+            f.await<DebugScreen.SignIn>()
+            f.onVm { f.vm.signInWithToken("tok-given") }
+            val rooms = f.await<DebugScreen.Rooms> { !it.loading }
+            assertEquals("Alice", rooms.server.account)
+            assertEquals("tok-given", f.tokens.tokens.values.single())
+            assertTrue("GET /api/me (bearer)" in f.requests, f.requests.toString())
+            assertTrue(f.requests.none { it.startsWith("POST /api/oauth") }, f.requests.toString())
+        } finally {
+            f.close()
+        }
+    }
+
+    @Test
+    fun aRefusedTokenStaysOnTheSignInScreen() = runTest {
+        val f = Fixture()
+        try {
+            f.vm.start()
+            f.await<DebugScreen.Servers>()
+            f.onVm { f.vm.addServer("tunes.example") }
+            f.await<DebugScreen.SignIn>()
+            f.meStatus = HttpStatusCode.Unauthorized
+            f.onVm { f.vm.signInWithToken("tok-bad") }
+            val s = f.await<DebugScreen.SignIn> { it.error != null }
+            assertFalse(s.busy)
+            assertTrue(f.tokens.tokens.isEmpty())
+        } finally {
+            f.close()
+        }
+    }
 
     @Test
     fun addsAServerSignsInListsRoomsAndListens() = runTest {

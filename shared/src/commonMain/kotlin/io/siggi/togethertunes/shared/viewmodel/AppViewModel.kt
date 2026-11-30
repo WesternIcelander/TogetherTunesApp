@@ -6,6 +6,9 @@ import io.siggi.togethertunes.shared.frame.FrameApi
 import io.siggi.togethertunes.shared.frame.FrameRoom
 import io.siggi.togethertunes.shared.frame.ListenFrameRoom
 import io.siggi.togethertunes.shared.frame.SessionFrameApi
+import io.siggi.togethertunes.shared.player.PlatformPlayerFactory
+import io.siggi.togethertunes.shared.prefs.KeyValueStore
+import io.siggi.togethertunes.shared.servers.FileServerListStorage
 import io.siggi.togethertunes.shared.servers.ServerList
 import io.siggi.togethertunes.shared.session.AccountSession
 import io.siggi.togethertunes.shared.session.SessionManager
@@ -13,6 +16,8 @@ import io.siggi.togethertunes.shared.session.SessionState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -57,6 +62,62 @@ class AppViewModel(
     private val openRoom: ((AccountSession, String) -> FrameRoom)? = null,
     private val onFullscreen: () -> Unit = {},
 ) {
+    private var ownsScope = false
+
+    /**
+     * For Swift (iOS, iPadOS, macOS): the server list in the file [serverListPath], [tokens] (the Keychain),
+     * [players] (AVPlayer, which can't send headers: media play from signed URLs), the listen choices and the
+     * volume in [prefs], and its own main-thread scope ([MainScope]), which [close] ends. Covers load with
+     * the account's bearer header (URLSession sends headers), so [FrameViewModel.imageHeaders] gives it.
+     * [onFullscreen] is the player bar's Fullscreen (the window on macOS).
+     */
+    constructor(
+        serverListPath: String,
+        tokens: TokenStore,
+        players: PlatformPlayerFactory,
+        canPlay: (String) -> Boolean,
+        prefs: KeyValueStore?,
+        deviceName: String?,
+        onFullscreen: () -> Unit,
+    ) : this(
+        ServerList(FileServerListStorage(serverListPath), tokens),
+        tokens,
+        DebugPlayback(players, null, true, 1.0, canPlay, prefs),
+        MainScope(),
+        deviceName,
+        onFullscreen,
+    ) {
+        ownsScope = true
+    }
+
+    private constructor(
+        serverList: ServerList,
+        tokens: TokenStore,
+        playback: DebugPlayback,
+        scope: CoroutineScope,
+        deviceName: String?,
+        onFullscreen: () -> Unit,
+    ) : this(serverList, tokens, SessionManager(serverList, tokens), playback, scope, deviceName, onFullscreen)
+
+    private constructor(
+        serverList: ServerList,
+        tokens: TokenStore,
+        sessions: SessionManager,
+        playback: DebugPlayback,
+        scope: CoroutineScope,
+        deviceName: String?,
+        onFullscreen: () -> Unit,
+    ) : this(
+        serverList = serverList,
+        tokens = tokens,
+        sessions = sessions,
+        playback = playback,
+        scope = scope,
+        newDebug = { DebugViewModel(serverList, tokens, sessions, playback, scope, deviceName) },
+        frameApi = { SessionFrameApi(it, tokens, signedUrls = false) },
+        onFullscreen = onFullscreen,
+    )
+
     private val windowId: String = windowId ?: stableWindowId()
     private val mutableScreen = MutableStateFlow<AppScreen>(AppScreen.Loading)
 
@@ -95,6 +156,10 @@ class AppViewModel(
     fun close() {
         watchJob?.cancel()
         (mutableScreen.value as? AppScreen.Frame)?.frame?.close()
+        if (ownsScope) {
+            sessions.close()
+            scope.cancel()
+        }
     }
 
     private suspend fun showActive() {

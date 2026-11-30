@@ -1,0 +1,192 @@
+import Shared
+import SwiftUI
+
+/// The frame's texts (shared).
+let FT = FrameViewModel.companion
+
+/// The player bar at the bottom of the wide layout (ui.md "Player bar"): the song (cover, title link, artist); the
+/// controls the rights allow (previous / play-pause / next, or only the listener's mute and heart), the heart and the
+/// seek bar with its times; mute (a click mutes, its context menu has Mute player / Mute only until end of song) and
+/// the volume; the ⋯ menu as a native `Menu`. What it shows is the shared `FrameViewModel`'s.
+struct PlayerBarView: View {
+    @ObservedObject var model: FrameModel
+
+    var body: some View {
+        let player = model.state.player
+        HStack(spacing: 16) {
+            SongView(player: player, model: model)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(spacing: 2) {
+                ControlsView(player: player, vm: model.viewModel)
+                SeekBarView(player: player, progress: model.progress, vm: model.viewModel)
+            }
+            .frame(maxWidth: 560)
+            .layoutPriority(1)
+            VolumeView(player: player, vm: model.viewModel)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .frame(minHeight: 72)
+        .background(.bar)
+        .accessibilityIdentifier("frame.player")
+    }
+}
+
+private struct SongView: View {
+    let player: PlayerBarState
+    let model: FrameModel
+
+    var body: some View {
+        HStack(spacing: 12) {
+            CoverView(url: player.coverUrl, size: 52, headers: model.imageHeaders)
+            VStack(alignment: .leading, spacing: 2) {
+                Button { model.viewModel.navigate(route: player.titleRoute) } label: {
+                    Text(player.title).font(.body.weight(.medium)).lineLimit(1)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("pb.title")
+                Text(player.artist).font(.caption).foregroundColor(.secondary).lineLimit(1)
+                    .accessibilityIdentifier("pb.artist")
+            }
+        }
+    }
+}
+
+private struct ControlsView: View {
+    let player: PlayerBarState
+    let vm: FrameViewModel
+
+    var body: some View {
+        HStack(spacing: 18) {
+            if player.controls == .controls {
+                Button { vm.previous() } label: { Image(systemName: "backward.fill") }
+                    .help(FT.PREVIOUS)
+                    .accessibilityLabel(FT.PREVIOUS)
+                    .accessibilityIdentifier("pb.prev")
+                Button { vm.playPause() } label: {
+                    Image(systemName: player.playing ? "pause.fill" : "play.fill").font(.title2)
+                }
+                .help(player.playLabel)
+                .accessibilityLabel(player.playLabel)
+                .accessibilityIdentifier("pb.play")
+                Button { vm.next() } label: { Image(systemName: "forward.fill") }
+                    .help(FT.NEXT)
+                    .accessibilityLabel(FT.NEXT)
+                    .accessibilityIdentifier("pb.next")
+            }
+            if player.heart {
+                Button { vm.toggleLike() } label: {
+                    Image(systemName: player.liked ? "heart.fill" : "heart")
+                        .foregroundColor(player.liked ? .accentColor : .secondary)
+                }
+                .help(player.heartLabel)
+                .accessibilityLabel(player.heartLabel)
+                .accessibilityIdentifier("pb.heart")
+            }
+        }
+        .buttonStyle(.borderless)
+        .frame(minHeight: 28)
+    }
+}
+
+private struct SeekBarView: View {
+    let player: PlayerBarState
+    let progress: PlayerProgress
+    let vm: FrameViewModel
+    /// Where the knob is while it is dragged (the room isn't told until it is let go).
+    @State private var dragging: Double?
+
+    var body: some View {
+        let duration = max(progress.durationMs, 1)
+        HStack(spacing: 8) {
+            Text(progress.position).font(.caption2.monospacedDigit()).foregroundColor(.secondary)
+                .accessibilityIdentifier("pb.pos")
+            Slider(
+                value: Binding(
+                    get: { dragging ?? min(max(progress.positionMs, 0), duration) },
+                    set: { dragging = $0 }
+                ),
+                in: 0...duration,
+                onEditingChanged: { editing in
+                    if !editing, let d = dragging {
+                        vm.seek(positionMs: d)
+                        dragging = nil
+                    }
+                }
+            )
+            .disabled(!player.canSeek)
+            .controlSize(.small)
+            .accessibilityLabel(FT.POSITION)
+            .accessibilityIdentifier("pb.seek")
+            Text(progress.duration).font(.caption2.monospacedDigit()).foregroundColor(.secondary)
+                .accessibilityIdentifier("pb.dur")
+        }
+    }
+}
+
+private struct VolumeView: View {
+    let player: PlayerBarState
+    let vm: FrameViewModel
+
+    var body: some View {
+        HStack(spacing: 8) {
+            // A click mutes or unmutes; the context menu (right-click, long press) has the two mute choices.
+            Button { vm.toggleMute() } label: {
+                Image(systemName: player.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                    .foregroundColor(player.muted ? .accentColor : .primary)
+                    .frame(width: 22)
+            }
+            .buttonStyle(.borderless)
+            .help(player.muteHint)
+            .accessibilityLabel(player.muteLabel)
+            .accessibilityIdentifier("pb.mute")
+            .contextMenu {
+                ForEach(player.muteMenu, id: \.self) { kind in
+                    Button(kind.label) { vm.muteMenu(kind: kind) }
+                }
+            }
+            Slider(
+                value: Binding(get: { Double(player.volume) }, set: { vm.setVolume(slider: Int32($0.rounded())) }),
+                in: 0...100
+            )
+            .controlSize(.small)
+            .frame(maxWidth: 130)
+            .accessibilityLabel(FT.VOLUME)
+            .accessibilityIdentifier("pb.volume")
+            PlayerMenuView(player: player, vm: vm)
+        }
+    }
+}
+
+/// The ⋯ menu: Audio Only, Requests-only mode, Show QR code, Now Playing View, Fullscreen (by the shared state).
+struct PlayerMenuView: View {
+    let player: PlayerBarState
+    let vm: FrameViewModel
+
+    var body: some View {
+        Menu {
+            ForEach(player.menu, id: \.kind) { item in
+                if let checked = item.checked?.boolValue {
+                    Toggle(item.label, isOn: Binding(get: { checked }, set: { vm.menu(kind: item.kind, on: KotlinBoolean(value: $0)) }))
+                        .disabled(!item.enabled)
+                        .help(item.hint ?? "")
+                } else {
+                    Button(item.label) { vm.menu(kind: item.kind, on: nil) }
+                        .disabled(!item.enabled)
+                        .help(item.hint ?? "")
+                }
+            }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+        }
+        .menuStyle(.borderlessButton)
+        #if os(macOS)
+        .menuIndicator(.hidden)
+        #endif
+        .fixedSize()
+        .help(FT.MORE)
+        .accessibilityLabel(FT.MORE)
+        .accessibilityIdentifier("pb.menu")
+    }
+}

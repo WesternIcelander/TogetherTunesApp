@@ -8,33 +8,24 @@ import UIKit
 /// The debug screen's texts (shared).
 private let T = DebugViewModel.companion
 
-/// Runs the shared `DebugViewModel` (the A3 debug screen: add a server, sign in, pick a room, listen with the debug
-/// overlay, play / pause / next where allowed) for SwiftUI. Temporary scaffolding: A4's frame replaces it and keeps
-/// it in a debug menu.
+/// Runs a shared `DebugViewModel` (the A3 debug screen: add a server, sign in, pick a room, listen with the debug
+/// overlay, play / pause / next where allowed) for SwiftUI. The app frame (A4) shows it for signing in (until A8's
+/// real screens) and from the account menu's Debug; the model starts the view model and closes it when it goes.
 @MainActor
 final class DebugModel: ObservableObject {
     @Published private(set) var state: DebugScreen = DebugScreen.Loading.shared
     let viewModel: DebugViewModel
-    let players = AVPlatformPlayerFactory()
+    let players: AVPlatformPlayerFactory
     private let deviceName: String?
     private var observer: Task<Void, Never>?
     private var signIn: Task<Void, Never>?
 
-    init() {
+    /// The app's debug screen `viewModel`, on the app's `players`.
+    init(viewModel: DebugViewModel, players: AVPlatformPlayerFactory) {
         AudioSession.configure()
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("TogetherTunes", isDirectory: true)
+        self.viewModel = viewModel
+        self.players = players
         deviceName = DebugModel.currentDeviceName()
-        viewModel = DebugViewModel(
-            serverListPath: support.appendingPathComponent("servers.json").path,
-            tokens: KeychainTokenStore(),
-            players: players,
-            // AVPlayer can't send the bearer header: signed media URLs.
-            signedUrls: true,
-            canPlay: { mime in KotlinBoolean(value: AVURLAsset.isPlayableExtendedMIMEType(mime)) },
-            prefs: FileKeyValueStore(dir: support.appendingPathComponent("prefs", isDirectory: true).path),
-            deviceName: deviceName
-        )
         observer = Task { [weak self, viewModel] in
             for await state in viewModel.state {
                 self?.state = state
@@ -64,7 +55,7 @@ final class DebugModel: ObservableObject {
         }
     }
 
-    private static func currentDeviceName() -> String? {
+    static func currentDeviceName() -> String? {
         #if os(iOS)
         return UIDevice.current.name
         #else
@@ -81,7 +72,7 @@ final class DebugModel: ObservableObject {
 
 /// The debug screen for `DebugModel`'s state.
 struct DebugScreenView: View {
-    @StateObject private var model = DebugModel()
+    @ObservedObject var model: DebugModel
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
