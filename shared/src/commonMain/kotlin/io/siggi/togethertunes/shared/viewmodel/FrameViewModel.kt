@@ -11,11 +11,13 @@ import io.siggi.togethertunes.shared.api.model.Me
 import io.siggi.togethertunes.shared.api.model.Room
 import io.siggi.togethertunes.shared.api.model.RoomState
 import io.siggi.togethertunes.shared.api.model.TimelineState
+import io.siggi.togethertunes.shared.api.model.OutputView
 import io.siggi.togethertunes.shared.frame.FrameApi
 import io.siggi.togethertunes.shared.frame.FrameRoom
 import io.siggi.togethertunes.shared.frame.FrameRoomOpener
 import io.siggi.togethertunes.shared.frame.FrameRooms
 import io.siggi.togethertunes.shared.frame.LocalAutoplay
+import io.siggi.togethertunes.shared.frame.ManageRoomApi
 import io.siggi.togethertunes.shared.frame.OverlayLayoutApi
 import io.siggi.togethertunes.shared.api.model.OverlayLayout
 import io.siggi.togethertunes.shared.frame.RoomOutputsApi
@@ -293,6 +295,8 @@ class FrameViewModel(
     outputsApi: RoomOutputsApi? = null,
     /** The room's QR overlay layout for the Now Playing View's Show QR code (null: offered by the room's mode alone, never drawn). */
     private val overlayApi: OverlayLayoutApi? = null,
+    /** Manage Room's server calls (null: Manage Room shows only its title). */
+    manageApi: ManageRoomApi? = null,
 ) {
     private val libraryApi: LibraryApi? = libraryApi
 
@@ -307,6 +311,9 @@ class FrameViewModel(
 
     /** The item pages in the middle ([ItemPages.page] for an item route), or null without an [ItemApi]. */
     val items: ItemPages? = itemApi?.let { ItemPages(it, scope, itemHost()) }
+
+    /** Manage Room in the middle ([ManageRooms.page] for a Manage Room route), or null without a [ManageRoomApi]. */
+    val manage: ManageRooms? = manageApi?.let { ManageRooms(it, scope, manageHost(), if (tickMs > 0) ManageRoomViewModel.LIVE_TICK_MS else 0L) }
 
     /** The Library tab's playlists: their dots, menus, questions, order and the others' autoplay playlists. */
     val playlistManager: PlaylistManager = PlaylistManager(playlistApi, scope, playlistHost(), nowMs)
@@ -395,6 +402,7 @@ class FrameViewModel(
         addLink?.cancel()
         library?.close()
         items?.close()
+        manage?.close()
     }
 
     // ---- Navigation ----
@@ -740,6 +748,18 @@ class FrameViewModel(
             previewDucked = on
             applyVolume()
         }
+    }
+
+    /** Manage Room's view of the frame. */
+    private fun manageHost(): ManageRoomHost = object : ManageRoomHost {
+        override val myUserId: String get() = me?.id?.ifEmpty { null } ?: user?.id.orEmpty()
+
+        override fun navigate(route: Route) = this@FrameViewModel.navigate(route)
+
+        override fun roomsChanged() = refreshRooms()
+
+        override fun liveOutputs(roomId: String): List<OutputView>? =
+            room?.state?.value?.takeIf { it.room.id == roomId && !it.room.alone }?.outputs
     }
 
     /** A link was added: the list shown loads again with the notice, and the sidebar's counts follow. */

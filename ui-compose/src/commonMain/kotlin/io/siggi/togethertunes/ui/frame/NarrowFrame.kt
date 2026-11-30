@@ -75,8 +75,12 @@ import io.siggi.togethertunes.shared.viewmodel.LibraryListViewModel
 import io.siggi.togethertunes.shared.viewmodel.ItemLoad
 import io.siggi.togethertunes.shared.viewmodel.ItemPageViewModel
 import io.siggi.togethertunes.shared.viewmodel.ItemPages
+import io.siggi.togethertunes.shared.viewmodel.ManageLoad
+import io.siggi.togethertunes.shared.viewmodel.ManageRoomViewModel
+import io.siggi.togethertunes.shared.viewmodel.ManageRooms
 import io.siggi.togethertunes.shared.viewmodel.LibraryLists
 import io.siggi.togethertunes.ui.library.ItemPageContent
+import io.siggi.togethertunes.ui.rooms.ManageRoomContent
 import io.siggi.togethertunes.shared.viewmodel.SongInteractionState
 import io.siggi.togethertunes.ui.library.ListHeader
 import io.siggi.togethertunes.ui.library.LibraryPlaylistRow
@@ -132,6 +136,7 @@ fun Frame(
     cover: CoverImage = noCover,
     lists: LibraryLists? = null,
     items: ItemPages? = null,
+    manage: ManageRooms? = null,
 ) {
     val currentVideo by rememberUpdatedState(video)
     val movableVideo = remember { movableContentOf { m: Modifier -> currentVideo(m) } }
@@ -140,9 +145,9 @@ fun Frame(
         val currentOnNarrow by rememberUpdatedState(onNarrow)
         LaunchedEffect(narrow) { currentOnNarrow(narrow) }
         if (narrow) {
-            NarrowFrame(state, progress, nav, actions, movableVideo, Modifier.fillMaxSize(), cover, lists, items)
+            NarrowFrame(state, progress, nav, actions, movableVideo, Modifier.fillMaxSize(), cover, lists, items, manage)
         } else {
-            WideFrame(state, progress, nav.route, actions, movableVideo, Modifier.fillMaxSize(), cover, lists, items)
+            WideFrame(state, progress, nav.route, actions, movableVideo, Modifier.fillMaxSize(), cover, lists, items, manage)
         }
     }
 }
@@ -162,6 +167,7 @@ fun NarrowFrame(
     cover: CoverImage = noCover,
     lists: LibraryLists? = null,
     items: ItemPages? = null,
+    manage: ManageRooms? = null,
 ) {
     val top = nav.top
     // A library list: its view model (kept while it shows) and its title once loaded (a playlist's name).
@@ -170,7 +176,10 @@ fun NarrowFrame(
     // An item page: its view model and its title once loaded.
     val itemVm = if (listVm == null) (top as? NavEntry.Screen)?.route?.let { items?.page(it) } else null
     val itemTitle = itemVm?.let { vm -> vm.state.collectAsState().value.takeIf { it.load == ItemLoad.READY }?.title }
-    val title = listState?.title ?: itemTitle ?: screenTitle(top, actions)
+    // Manage Room: its view model and the room's name once loaded.
+    val manageVm = if (listVm == null && itemVm == null) (top as? NavEntry.Screen)?.route?.let { manage?.page(it) } else null
+    val manageTitle = manageVm?.let { vm -> vm.state.collectAsState().value.takeIf { it.load != ManageLoad.LOADING && it.load != ManageLoad.FAILED }?.title }
+    val title = listState?.title ?: itemTitle ?: manageTitle ?: screenTitle(top, actions)
     // A fresh scroll position per screen; the bar's title follows the large title (item LARGE_TITLE).
     val list = remember(top) { LazyListState() }
     val searchBar = top is NavEntry.Screen && top.route is Route.Search
@@ -184,7 +193,7 @@ fun NarrowFrame(
             HorizontalDivider()
             RoomSubTabs(nav, state, actions)
             Box(Modifier.weight(1f).fillMaxWidth().testTag("narrow.screen")) {
-                NarrowScreen(top, title, state, progress, list, actions, video, cover, listVm, listState, itemVm)
+                NarrowScreen(top, title, state, progress, list, actions, video, cover, listVm, listState, itemVm, manageVm)
             }
             if (nav.tab != MobileTab.NOW) {
                 HorizontalDivider()
@@ -312,6 +321,7 @@ private fun NarrowScreen(
     listVm: LibraryListViewModel?,
     listState: LibraryListState?,
     itemVm: ItemPageViewModel? = null,
+    manageVm: ManageRoomViewModel? = null,
 ) {
     if (top is NavEntry.Pane && top.pane == MobilePane.NOW) {
         NowPlayingScreen(state, progress, actions, video, cover)
@@ -356,6 +366,10 @@ private fun NarrowScreen(
                 }
                 if (itemVm != null) {
                     item(key = "item.page") { ItemPageContent(itemVm, actions::navigate, cover, wide = false, showTitle = false) }
+                    return@LazyColumn
+                }
+                if (manageVm != null) {
+                    item(key = "manage.page") { ManageRoomContent(manageVm, actions::navigate, wide = false, showTitle = false) }
                     return@LazyColumn
                 }
                 when (top) {

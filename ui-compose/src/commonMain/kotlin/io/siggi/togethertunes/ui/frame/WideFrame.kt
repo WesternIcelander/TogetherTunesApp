@@ -85,8 +85,10 @@ import io.siggi.togethertunes.ui.rooms.LeaveDialog
 import io.siggi.togethertunes.ui.rooms.roomListItems
 import io.siggi.togethertunes.ui.rooms.roomsScreenItems
 import io.siggi.togethertunes.shared.viewmodel.ItemPages
+import io.siggi.togethertunes.shared.viewmodel.ManageRooms
 import io.siggi.togethertunes.shared.viewmodel.LibraryLists
 import io.siggi.togethertunes.ui.library.ItemPageScreen
+import io.siggi.togethertunes.ui.rooms.ManageRoomScreen
 import io.siggi.togethertunes.ui.library.LibraryListScreen
 import io.siggi.togethertunes.ui.library.LibraryPlaylistRow
 import io.siggi.togethertunes.ui.library.AddFromLinkDialogs
@@ -247,6 +249,7 @@ fun WideFrame(
     cover: CoverImage = noCover,
     lists: LibraryLists? = null,
     items: ItemPages? = null,
+    manage: ManageRooms? = null,
 ) {
     val now = state.nowView
     if (now != null) {
@@ -270,7 +273,7 @@ fun WideFrame(
                         RoomViewScreen(state, state.roomView!!, state.panel!!, actions, video, cover, windowHeight,
                             Modifier.weight(1f).fillMaxHeight().testTag("frame.middle"))
                     } else {
-                        Middle(state, route, actions, lists, items, cover, Modifier.weight(1f).fillMaxHeight())
+                        Middle(state, route, actions, lists, items, manage, cover, Modifier.weight(1f).fillMaxHeight())
                     }
                     val panel = state.panel
                     if (wide && panel != null && !roomView) {
@@ -441,13 +444,26 @@ private fun SideLink(label: String, selected: Boolean, badge: String? = null, ta
 // ---- Middle ----
 
 @Composable
-private fun Middle(state: FrameState, route: Route, actions: FrameActions, lists: LibraryLists?, items: ItemPages?, cover: CoverImage, modifier: Modifier) {
+private fun Middle(
+    state: FrameState,
+    route: Route,
+    actions: FrameActions,
+    lists: LibraryLists?,
+    items: ItemPages?,
+    manage: ManageRooms?,
+    cover: CoverImage,
+    modifier: Modifier,
+) {
     lists?.list(route)?.let { vm ->
         LibraryListScreen(vm, actions::navigate, cover, modifier.testTag("frame.middle"))
         return
     }
     items?.page(route)?.let { vm ->
         ItemPageScreen(vm, actions::navigate, cover, modifier.testTag("frame.middle"))
+        return
+    }
+    manage?.page(route)?.let { vm ->
+        ManageRoomScreen(vm, actions::navigate, modifier.testTag("frame.middle"))
         return
     }
     val roomsVm = actions.rooms

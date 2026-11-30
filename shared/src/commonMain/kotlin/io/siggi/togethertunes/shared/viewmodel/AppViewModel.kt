@@ -15,7 +15,9 @@ import io.siggi.togethertunes.shared.frame.SessionRoomsApi
 import io.siggi.togethertunes.shared.frame.RoomPanelApi
 import io.siggi.togethertunes.shared.frame.SessionRoomPanelApi
 import io.siggi.togethertunes.shared.frame.RoomOutputsApi
+import io.siggi.togethertunes.shared.frame.ManageRoomApi
 import io.siggi.togethertunes.shared.frame.OverlayLayoutApi
+import io.siggi.togethertunes.shared.frame.SessionManageRoomApi
 import io.siggi.togethertunes.shared.frame.SessionOverlayLayoutApi
 import io.siggi.togethertunes.shared.frame.SessionRoomOutputsApi
 import io.siggi.togethertunes.shared.listen.SignedUrlsStatus
@@ -113,6 +115,8 @@ class AppViewModel(
     private val outputsApi: (AccountSession) -> RoomOutputsApi = { SessionRoomOutputsApi(it) },
     /** The Now Playing View's QR overlay layout (tests pass fakes). */
     private val overlayApi: (AccountSession) -> OverlayLayoutApi = { SessionOverlayLayoutApi(it) },
+    /** Manage Room's server calls (tests pass fakes). */
+    private val manageApi: (AccountSession) -> ManageRoomApi = { SessionManageRoomApi(it) },
 ) {
     private var ownsScope = false
 
@@ -256,6 +260,7 @@ class AppViewModel(
             panelApi = panelApi(session),
             outputsApi = outputsApi(session),
             overlayApi = overlayApi(session),
+            manageApi = manageApi(session),
             localRooms = localRooms(session, account?.displayName?.ifEmpty { account.username }.orEmpty(), opener),
         )
         mutableScreen.value = AppScreen.Frame(frame, server?.name.orEmpty())

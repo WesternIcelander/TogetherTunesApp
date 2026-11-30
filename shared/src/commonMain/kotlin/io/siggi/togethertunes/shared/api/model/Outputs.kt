@@ -54,11 +54,34 @@ data class OutputStopped(val reason: String, val at: Long = 0, val idleMinutes: 
 data class OutputList(val items: List<OutputRow> = emptyList())
 
 /**
- * The server switches behind a room's settings (`GET /api/rooms/{id}/server-switches`, owner and moderators).
- * Only what the apps use so far; unknown keys are ignored.
+ * The server switches behind a room's settings (`GET /api/rooms/{id}/server-switches`, owner and moderators): what
+ * Manage Room greys out, forces or caps. Unknown keys are ignored; a missing switch counts as on.
  */
 @Serializable
-data class ServerSwitches(val outputs: OutputSwitches = OutputSwitches())
+data class ServerSwitches(
+    val outputs: OutputSwitches = OutputSwitches(),
+    val guests: GuestSwitches = GuestSwitches(),
+    val overlay: OverlaySwitches = OverlaySwitches(),
+    val autoplay: AutoplayCaps = AutoplayCaps(),
+)
+
+/** The guests' capabilities on this server (`guests.enabled` off turns them all off). */
+@Serializable
+data class GuestSwitches(
+    val enabled: Boolean = true,
+    val canVote: Boolean = true,
+    val canRequestLibrary: Boolean = true,
+    val canUpload: Boolean = true,
+    val canYoutube: Boolean = true,
+)
+
+/** The QR overlay on this server; [videoOverlay]: the room owner may re-encode videos with it (null: an older server). */
+@Serializable
+data class OverlaySwitches(val enabled: Boolean = true, val videoOverlay: Boolean? = null)
+
+/** The server's caps on `autoplay.stopAfterMinutes` (normally, and while stream listeners count). */
+@Serializable
+data class AutoplayCaps(val maxStopAfterMinutes: Int? = null, val maxStopAfterMinutesWithListeners: Int? = null)
 
 @Serializable
 data class OutputSwitches(
