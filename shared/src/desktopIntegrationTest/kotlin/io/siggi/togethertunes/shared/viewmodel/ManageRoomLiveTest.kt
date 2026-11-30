@@ -100,6 +100,11 @@ class ManageRoomLiveTest {
                     vm.setQuestionInput("2")
                     vm.answer(true)
                 }
+                // The answer sends the timeout in its own coroutine; the Bans tab loads once (as on the web), so
+                // wait until the server has it before opening the tab.
+                withTimeout(10_000) {
+                    while (api.bans(roomId, null).items.none { it.person.id == bob }) delay(50)
+                }
 
                 // Bans: the timeout, then Unban.
                 scope.launchAndWait { vm.selectTab(ManageTab.BANS) }
