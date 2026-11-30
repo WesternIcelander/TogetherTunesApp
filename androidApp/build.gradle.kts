@@ -1,4 +1,4 @@
-// The Android app: Jetpack Compose with Material 3 (screens from `ui-compose/`), Media3 / ExoPlayer later.
+// The Android app: Jetpack Compose with Material 3 (screens from `ui-compose/`), Media3 / ExoPlayer for playback.
 // AGP 9 has Kotlin built in, so there is no kotlin-android plugin.
 plugins {
     alias(libs.plugins.android.application)
@@ -43,6 +43,12 @@ dependencies {
     // Custom Tabs for the app login (system browser, never a web view).
     implementation(libs.androidx.browser)
     implementation(libs.kotlinx.coroutines.android)
+    // The player (player/ExoPlatformPlayer): ExoPlayer, OkHttp for the bearer header, the video surface in
+    // Compose, and the media session service for background playback.
+    implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.datasource.okhttp)
+    implementation(libs.androidx.media3.ui.compose)
+    implementation(libs.androidx.media3.session)
 
     // Unit tests on the JVM (`:androidApp:testDebugUnitTest`), e.g. the device table.
     testImplementation(libs.kotlin.test)

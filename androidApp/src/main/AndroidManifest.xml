@@ -2,6 +2,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Background playback (player/PlaybackService): a foreground service of type mediaPlayback while
+         something plays, and ExoPlayer's wake and Wi-Fi locks (C.WAKE_MODE_NETWORK) while it streams. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- Package visibility (Android 11+): find browsers, and those that support Custom Tabs, for the app login. -->
     <queries>
@@ -54,6 +59,17 @@
                     android:path="/callback" />
             </intent-filter>
         </activity>
+
+        <!-- Background playback and the media session (notification, lock screen, headphone buttons, other
+             controllers). Exported so the system and media controllers can connect to the session. -->
+        <service
+            android:name=".player.PlaybackService"
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+            </intent-filter>
+        </service>
     </application>
 
 </manifest>

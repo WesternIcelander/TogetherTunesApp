@@ -13,5 +13,8 @@
         <activity
             android:name=".DeviceLoginCheckActivity"
             android:exported="true" />
+        <activity
+            android:name=".PlayerCheckActivity"
+            android:exported="true" />
     </application>
 </manifest>
