@@ -1,9 +1,28 @@
 package io.siggi.togethertunes.shared.viewmodel
 
+import io.siggi.togethertunes.shared.alone.AloneSession
+import io.siggi.togethertunes.shared.alone.ApiPlaysSender
+import io.siggi.togethertunes.shared.alone.PlayReporter
 import io.siggi.togethertunes.shared.alone.UuidV7Generator
+import io.siggi.togethertunes.shared.api.model.Actor
+import io.siggi.togethertunes.shared.api.model.ActorKind
+import io.siggi.togethertunes.shared.api.model.RoomItem
+import io.siggi.togethertunes.shared.frame.AloneFrameRoom
+import io.siggi.togethertunes.shared.frame.AloneMedia
+import io.siggi.togethertunes.shared.frame.LocalFrameRooms
+import io.siggi.togethertunes.shared.frame.RoomsApi
+import io.siggi.togethertunes.shared.frame.SessionRoomsApi
+import io.siggi.togethertunes.shared.listen.SignedUrlsStatus
+import io.siggi.togethertunes.shared.listen.bearerMedia
+import io.siggi.togethertunes.shared.prefs.MemoryKeyValueStore
+import io.siggi.togethertunes.shared.prefs.PrefixedKeyValueStore
+import io.siggi.togethertunes.shared.sync.ChosenSourceResolver
+import io.siggi.togethertunes.shared.sync.maxGainDbOf
+import kotlin.concurrent.Volatile
 import io.siggi.togethertunes.shared.auth.TokenStore
 import io.siggi.togethertunes.shared.frame.FrameApi
 import io.siggi.togethertunes.shared.frame.FrameRoom
+import io.siggi.togethertunes.shared.frame.FrameRoomOpener
 import io.siggi.togethertunes.shared.frame.ListenFrameRoom
 import io.siggi.togethertunes.shared.frame.SessionFrameApi
 import io.siggi.togethertunes.shared.library.ItemApi
@@ -80,6 +99,8 @@ class AppViewModel(
     private val itemApi: (AccountSession) -> ItemApi = { SessionItemApi(it) },
     /** Makes the item page's own player (the trim preview, apart from the room's players); null: none. */
     private val previewPlayers: (() -> io.siggi.togethertunes.shared.player.PreviewPlayer)? = null,
+    /** The room list's server calls (tests pass fakes). */
+    private val roomsApi: (AccountSession) -> RoomsApi = { SessionRoomsApi(it) },
 ) {
     private var ownsScope = false
 
@@ -201,9 +222,10 @@ class AppViewModel(
         val key = session.serverId + "/" + session.userId
         val nav = navigator?.takeIf { it.first == key }?.second ?: Navigator().also { navigator = key to it }
         lateinit var frame: FrameViewModel
+        val opener = FrameRoomOpener { ref -> openRoom?.invoke(session, ref) ?: defaultRoom(session, ref) }
         frame = FrameViewModel(
             api = frameApi(session),
-            rooms = { ref -> openRoom?.invoke(session, ref) ?: defaultRoom(session, ref) },
+            rooms = opener,
             scope = scope,
             nav = nav,
             prefs = playback.prefs,
@@ -218,6 +240,8 @@ class AppViewModel(
             linkImportApi = linkImportApi(session),
             itemApi = itemApi(session),
             previewPlayers = previewPlayers,
+            roomsApi = roomsApi(session),
+            localRooms = localRooms(session, account?.displayName?.ifEmpty { account.username }.orEmpty(), opener),
         )
         mutableScreen.value = AppScreen.Frame(frame, server?.name.orEmpty())
         frame.start()
@@ -284,6 +308,70 @@ class AppViewModel(
     } catch (_: Exception) {
         null
     }
+
+    /**
+     * Local alone mode and room switching for [session]'s account: its alone state, the room it was in and the
+     * plays still to report are kept in the prefs under the server and account; finished alone plays are sent
+     * to `POST /api/me/plays` (and whatever is left from earlier runs at once).
+     */
+    private fun localRooms(session: AccountSession, name: String, opener: FrameRoomOpener): LocalFrameRooms {
+        val store = PrefixedKeyValueStore(playback.prefs ?: MemoryKeyValueStore(), "account." + session.serverId + "." + session.userId + ".") // not-ui
+        val reporter = PlayReporter(store, ApiPlaysSender(session.api))
+        val flush = {
+            scope.launch {
+                try {
+                    reporter.flush()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Kept for the next play.
+                }
+            }
+        }
+        val alone = AloneSession(store, user = Actor(ActorKind.USER, session.userId, name), onPlayFinished = { p -> reporter.enqueue(p); flush() })
+        flush()
+        return LocalFrameRooms(alone, store, opener, windowId, scope, playback.dispatcher) { s ->
+            AloneFrameRoom(s, playback.players, aloneMedia(session), scope, playback.dispatcher).also { it.start() }
+        }
+    }
+
+    /**
+     * Local alone mode's media for [session] on the players' scope: signed URLs where the players can't send
+     * headers (an entry waits while they are fetched), otherwise the bearer header (nothing loads until the
+     * token is read).
+     */
+    private fun aloneMedia(session: AccountSession): (CoroutineScope) -> AloneMedia = { playerScope ->
+        val maxGainDb = maxGainDbOf(playback.maxGain)
+        if (playback.signedUrls) {
+            val signed = session.signedMedia(playerScope)
+            val resolver = ChosenSourceResolver(playback.canPlay, maxGainDb, signed::media).also { it.onFailed = signed::failed }
+            AloneMedia(resolver, waitForSource = { _, item -> signedPending(signed.status(item.id, item.audioUrl ?: item.videoUrl ?: "")) }, clear = signed::clear)
+        } else {
+            val token = TokenHolder()
+            playerScope.launch {
+                token.value = try {
+                    tokens.get(session.serverId, session.userId)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+                token.read = true
+            }
+            val bearer = bearerMedia(session.baseUrl) { token.value }
+            val resolver = ChosenSourceResolver(playback.canPlay, maxGainDb) { item: RoomItem, chosen -> if (token.read) bearer(item, chosen) else null }
+            AloneMedia(resolver, waitForSource = { _, _ -> !token.read })
+        }
+    }
+
+    private class TokenHolder {
+        @Volatile var value: String? = null
+
+        @Volatile var read = false
+    }
+
+    private fun signedPending(status: SignedUrlsStatus): Boolean =
+        status == SignedUrlsStatus.NONE || status == SignedUrlsStatus.FETCHING || status == SignedUrlsStatus.RETRYING
 
     private fun defaultRoom(session: AccountSession, ref: String): FrameRoom =
         ListenFrameRoom(session, tokens, ref, windowId, playback, scope).also { it.start() }

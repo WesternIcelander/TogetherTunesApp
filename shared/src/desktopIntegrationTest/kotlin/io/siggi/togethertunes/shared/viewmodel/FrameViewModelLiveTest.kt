@@ -176,8 +176,11 @@ class FrameViewModelLiveTest {
             withContext(dispatcher) { frame.playPause() }
             frame.await { it.player.playing }
 
+            // Leave asks fork or restore; restore plays the local alone state again.
             withContext(dispatcher) { frame.leave() }
-            frame.await { it.panel == null }
+            frame.await { it.leave != null }
+            withContext(dispatcher) { frame.leaveAnswer(io.siggi.togethertunes.shared.alone.LeaveChoice.RESTORE) }
+            frame.await { it.panel?.title == FrameViewModel.ON_YOUR_OWN && it.leave == null }
         } finally {
             adder.close()
             withContext(dispatcher) { app.close() }

@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -76,6 +78,11 @@ import io.siggi.togethertunes.shared.viewmodel.AccountAction
 import io.siggi.togethertunes.shared.viewmodel.FrameState
 import io.siggi.togethertunes.shared.viewmodel.FrameViewModel
 import io.siggi.togethertunes.shared.viewmodel.FrameViewModel.Companion as T
+import io.siggi.togethertunes.shared.alone.LeaveChoice
+import io.siggi.togethertunes.shared.viewmodel.RoomsViewModel
+import io.siggi.togethertunes.ui.rooms.LeaveDialog
+import io.siggi.togethertunes.ui.rooms.roomListItems
+import io.siggi.togethertunes.ui.rooms.roomsScreenItems
 import io.siggi.togethertunes.shared.viewmodel.ItemPages
 import io.siggi.togethertunes.shared.viewmodel.LibraryLists
 import io.siggi.togethertunes.ui.library.ItemPageScreen
@@ -146,6 +153,12 @@ interface FrameActions {
 
     /** The Add from link dialog (null: none). */
     val addLink: AddFromLinkViewModel? get() = null
+
+    /** The room list and New Room (null: the sidebar's rooms only). */
+    val rooms: RoomsViewModel? get() = null
+
+    /** The answer to Leave's fork / restore question (null: Cancel). */
+    fun leaveAnswer(choice: LeaveChoice?) {}
 }
 
 /** [vm]'s actions. */
@@ -176,6 +189,8 @@ fun frameActions(vm: FrameViewModel): FrameActions = object : FrameActions {
     override fun isThisRoom(ref: String): Boolean = vm.isThisRoom(ref)
     override val playlists: PlaylistManager get() = vm.playlistManager
     override val addLink: AddFromLinkViewModel? get() = vm.addLink
+    override val rooms: RoomsViewModel get() = vm.roomsList
+    override fun leaveAnswer(choice: LeaveChoice?) = vm.leaveAnswer(choice)
 }
 
 /** Draws a cover ([url] absolute, null: none) in a [size] square. */
@@ -236,6 +251,7 @@ fun WideFrame(
     }
     PlaylistDialogs(state.sidebar.playlistDialog, actions.playlists)
     AddFromLinkDialogs(actions.addLink)
+    LeaveDialog(state.leave, actions::leaveAnswer)
 }
 
 private val SIDEBAR_WIDTH = 256.dp
@@ -329,13 +345,23 @@ private fun Sidebar(sidebar: SidebarState, actions: FrameActions, modifier: Modi
         }
         val list = rememberLazyListState()
         val reorder = rememberPlaylistReorder(sidebar, actions.playlists, list)
+        val roomsState = actions.rooms?.state?.collectAsState()?.value
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp).let { m -> reorder?.let { m.reorderContainer(it) } ?: m },
             state = list,
         ) {
             when (sidebar.tab) {
                 SidebarTab.LIBRARY -> libraryItems(sidebar, actions, reorder)
-                SidebarTab.ROOMS -> roomItems(sidebar, actions)
+                SidebarTab.ROOMS -> {
+                    val vm = actions.rooms
+                    if (vm != null && roomsState != null) {
+                        roomListItems(roomsState, vm, "sidebar.rooms") { r ->
+                            SideLink(r.name, r.current, badge = r.listeners.toString(), tag = "sidebar.room." + r.id) { actions.navigate(r.route) }
+                        }
+                    } else {
+                        roomItems(sidebar, actions)
+                    }
+                }
             }
         }
     }
@@ -385,7 +411,19 @@ private fun Middle(state: FrameState, route: Route, actions: FrameActions, lists
         ItemPageScreen(vm, actions::navigate, cover, modifier.testTag("frame.middle"))
         return
     }
-    // The other screens come with A5 (the item page), A6 (rooms), A7 (search) and A8 (account): their titles here.
+    val roomsVm = actions.rooms
+    if (route is Route.Rooms && roomsVm != null) {
+        val roomsState by roomsVm.state.collectAsState()
+        LazyColumn(modifier.testTag("frame.middle"), contentPadding = PaddingValues(vertical = 16.dp)) {
+            item(key = "title") {
+                Text(actions.title(route), style = MaterialTheme.typography.headlineMedium,
+                    modifier = Modifier.padding(horizontal = 16.dp).testTag("middle.title"))
+            }
+            roomsScreenItems(roomsState, roomsVm, actions::navigate)
+        }
+        return
+    }
+    // The other screens come with A6 (the room view), A7 (search) and A8 (account): their titles here.
     Column(modifier.verticalScroll(rememberScrollState()).padding(24.dp).testTag("frame.middle")) {
         Text(actions.title(route), style = MaterialTheme.typography.headlineMedium, modifier = Modifier.testTag("middle.title"))
         Spacer(Modifier.height(16.dp))

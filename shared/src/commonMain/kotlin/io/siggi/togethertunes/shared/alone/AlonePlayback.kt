@@ -43,6 +43,11 @@ class AlonePlayback(
     private val sources: SourceResolver,
     private val scheduler: Scheduler,
     private val now: () -> Double,
+    /**
+     * Whether an entry whose source isn't there yet should wait for it rather than be skipped: signed URLs
+     * still being fetched ([io.siggi.togethertunes.shared.listen.SignedMediaUrls]). Asked again every tick.
+     */
+    private val waitForSource: (entryId: String, item: io.siggi.togethertunes.shared.api.model.RoomItem) -> Boolean = { _, _ -> false },
 ) {
     private var player: PlatformPlayer? = null
     private var loadedEntry: String? = null
@@ -144,7 +149,7 @@ class AlonePlayback(
         val target = positionAt(t, now())
         val source = sources.sourceFor(cur.entryId, cur.item, SourceChoice(audioOnly = audioOnly))
         if (source == null) {
-            session.failed(cur.entryId)
+            if (!waitForSource(cur.entryId, cur.item)) session.failed(cur.entryId)
             return
         }
         if (loadedEntry != cur.entryId || loadedSource != source.media) {

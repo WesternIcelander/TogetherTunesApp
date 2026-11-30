@@ -1,6 +1,11 @@
 package io.siggi.togethertunes.shared.viewmodel
 
+import io.siggi.togethertunes.shared.alone.LOCAL_ALONE_ROOM_ID
+import io.siggi.togethertunes.shared.alone.LeaveChoice
+import io.siggi.togethertunes.shared.alone.LeaveOffer
+import io.siggi.togethertunes.shared.alone.leaveOffer
 import io.siggi.togethertunes.shared.api.ApiException
+import io.siggi.togethertunes.shared.api.model.CursorPage
 import io.siggi.togethertunes.shared.api.model.ActorKind
 import io.siggi.togethertunes.shared.api.model.Me
 import io.siggi.togethertunes.shared.api.model.Room
@@ -10,6 +15,10 @@ import io.siggi.togethertunes.shared.api.model.TimelineState
 import io.siggi.togethertunes.shared.frame.FrameApi
 import io.siggi.togethertunes.shared.frame.FrameRoom
 import io.siggi.togethertunes.shared.frame.FrameRoomOpener
+import io.siggi.togethertunes.shared.frame.FrameRooms
+import io.siggi.togethertunes.shared.frame.RoomsApi
+import io.siggi.togethertunes.shared.frame.displayName
+import io.siggi.togethertunes.shared.frame.isAlone
 import io.siggi.togethertunes.shared.library.ItemApi
 import io.siggi.togethertunes.shared.library.LibraryApi
 import io.siggi.togethertunes.shared.library.LinkImportApi
@@ -31,6 +40,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.math.max
@@ -99,8 +110,12 @@ data class SidebarState(
     val library: List<SidebarEntry> = emptyList(),
     val playlists: List<SidebarPlaylist> = emptyList(),
     val rooms: List<SidebarRoom> = emptyList(),
-    /** "Loading…", "No rooms." or why the list couldn't be loaded; null while it shows rooms. */
+    /** "Loading…", "No rooms yet." / "No room matches." or why the list couldn't be loaded; null while it shows rooms. */
     val roomsStatus: String? = null,
+    /** The Rooms tab's search ([RoomsViewModel.setQuery]). */
+    val roomsQuery: String = "",
+    /** "New Room +" shows (`rooms.create`; [RoomsViewModel.openNewRoom]). */
+    val newRoom: Boolean = false,
     /** + New Playlist shows (the playlists can be managed). */
     val newPlaylist: Boolean = false,
     /** Other people's playlists selected for autoplay in the room open here ("Autoplay from others"). */
@@ -236,6 +251,8 @@ data class FrameState(
     val player: PlayerBarState,
     /** A refused action or a failed request, until the next one. */
     val error: String? = null,
+    /** Leave's fork / restore question (or a deleted room's, which can't be cancelled), until answered. */
+    val leave: LeaveOffer? = null,
 )
 
 /**
@@ -243,9 +260,14 @@ data class FrameState(
  *
  * - **Navigation** through [navigate] (links, the sidebar, the search field, the account menu); a room's
  *   view or Now Playing View opens that room here unless it is the one open (by slug or id), like the web
- *   shell. [leave] leaves it (A6 adds the fork / restore choice and local alone mode).
+ *   shell.
+ * - **Rooms** ([localRooms], A6): local alone mode plays whenever no room is open (the panel says "On your
+ *   own"); opening a room joins it and sets the local state aside; [leave] asks fork or restore ([leaveAnswer])
+ *   and plays alone again; a room deleted while open asks the same without Cancel; New Room ([roomsList])
+ *   joins the new room and moves the local song and queue in. At [start] the room the user was in when the
+ *   app last ran is joined again. Without [localRooms] (tests) rooms just open and close.
  * - **Sidebar:** the Library entries with the Uncategorized count and the user's playlists (loaded at
- *   [start] and again after a like, [refreshLibrary]), and the rooms of `GET /api/rooms`.
+ *   [start] and again after a like, [refreshLibrary]), and the room list ([roomsList]).
  * - **Right panel** while a room is open: its name ("On your own" while alone), Leave, the tabs, and the
  *   rows of the queue, Recents and the people.
  * - **Player bar:** by `you.canSkip` the controls or only the listener's mute and heart; the seek bar; the
@@ -283,6 +305,10 @@ class FrameViewModel(
     /** Makes the item page's player (the trim preview; null: no player on the page). */
     private val previewPlayers: (() -> io.siggi.togethertunes.shared.player.PreviewPlayer)? = null,
     nowMs: () -> Double = MonotonicClock::nowMs,
+    /** The room list's server calls (null: [FrameApi.rooms], without search or New Room). */
+    roomsApi: RoomsApi? = null,
+    /** Local alone mode and room switching (null: rooms just open and close, no alone mode). */
+    private val localRooms: FrameRooms? = null,
 ) {
     /** The library lists in the middle ([LibraryLists.list] for a list route), or null without [libraryApi]. */
     val library: LibraryLists? = libraryApi?.let { LibraryLists(it, scope, prefs, titleOf = ::title, host = songHost()) }
@@ -298,9 +324,10 @@ class FrameViewModel(
 
     /** The Library tab's playlists: their dots, menus, questions, order and the others' autoplay playlists. */
     val playlistManager: PlaylistManager = PlaylistManager(playlistApi, scope, playlistHost(), nowMs)
+    /** The room list (the sidebar's Rooms tab, the Rooms screen) and New Room. */
+    val roomsList: RoomsViewModel = RoomsViewModel(roomsApi ?: FrameApiRooms(api), scope, roomsHost())
+
     private var uncategorized = 0
-    private var roomList: List<Room>? = null
-    private var roomsError: String? = null
     private var sidebarTab = SidebarTab.LIBRARY
     private var panelTab = PanelTab.QUEUE
     private val likes = HashMap<String, Boolean>()
@@ -314,9 +341,17 @@ class FrameViewModel(
     private var error: String? = null
 
     private var room: FrameRoom? = null
+
+    /** The room being switched to (joined, or alone: [ALONE_PENDING]) while [localRooms] works. */
+    private var pendingRef: String? = null
+    private val switching = Mutex()
+    private var leaveQuestion: LeaveOffer? = null
     private var roomJob: Job? = null
     private var tickJob: Job? = null
     private var snap: RoomSnapshot? = null
+
+    /** The name of the room open here as last seen (for a deleted room's question). */
+    private var lastName: String? = null
     private var started = false
     private var closed = false
 
@@ -336,11 +371,20 @@ class FrameViewModel(
     fun start() {
         if (started) return
         started = true
-        roomOf(nav.state.value.route)?.let { openRoom(it) }
+        val startRef = roomOf(nav.state.value.route)
+        val lr = localRooms
+        val away = lr?.away
+        when {
+            startRef != null -> openRoom(startRef)
+            lr == null -> Unit
+            away != null -> switchRoom(away.room) { lr.join(away.room, away.name) }
+            else -> switchRoom(ALONE_PENDING) { lr.alone() }
+        }
         scope.launch { loadMe() }
         scope.launch { loadLibrary() }
-        scope.launch { loadRooms() }
+        loadRooms()
         scope.launch { nav.state.collect { redraw() } }
+        scope.launch { roomsList.state.collect { redraw() } }
     }
 
     /** Stops the room and everything else. */
@@ -348,6 +392,7 @@ class FrameViewModel(
         if (closed) return
         closed = true
         closeRoom()
+        roomsList.close()
         addLink?.cancel()
         library?.close()
         items?.close()
@@ -389,8 +434,8 @@ class FrameViewModel(
 
     /** A bottom tab chosen (the web's `tabAction`): the Room tab shows This Room while a room is open here. */
     fun selectTab(tab: MobileTab) {
-        nav.selectTab(tab, room?.ref)
-        if (tab == MobileTab.ROOM) scope.launch { loadRooms() }
+        nav.selectTab(tab, roomRefForTab())
+        if (tab == MobileTab.ROOM) loadRooms()
         error = null
         redraw()
     }
@@ -402,9 +447,9 @@ class FrameViewModel(
     fun selectRoomSubTab(sub: RoomSubTab) {
         val s = nav.state.value
         if (s.tab != MobileTab.ROOM || s.roomSubTab == sub) return
-        if (sub == RoomSubTab.THIS_ROOM && room == null) return
+        if (sub == RoomSubTab.THIS_ROOM && roomRefForTab() == null) return
         // Choosing the Room tab again switches between the two (Navigator.selectTab with the room open here).
-        if (sub == RoomSubTab.ROOMS && room == null) nav.selectTab(MobileTab.ROOM) else nav.selectTab(MobileTab.ROOM, room?.ref)
+        if (sub == RoomSubTab.ROOMS && roomRefForTab() == null) nav.selectTab(MobileTab.ROOM) else nav.selectTab(MobileTab.ROOM, roomRefForTab())
         redraw()
     }
 
@@ -437,8 +482,9 @@ class FrameViewModel(
         if (!isThisRoom(ref)) openRoom(ref)
     }
 
-    /** Whether [ref] (slug or id) is the room open here. */
+    /** Whether [ref] (slug or id) is the room open here (or being joined). */
     fun isThisRoom(ref: String): Boolean {
+        if (pendingRef != null && pendingRef == ref) return true
         val r = room ?: return false
         if (r.ref == ref) return true
         val info = r.state.value?.room ?: return false
@@ -449,7 +495,7 @@ class FrameViewModel(
 
     fun selectSidebarTab(tab: SidebarTab) {
         sidebarTab = tab
-        if (tab == SidebarTab.ROOMS) scope.launch { loadRooms() }
+        if (tab == SidebarTab.ROOMS) loadRooms()
         redraw()
     }
 
@@ -463,14 +509,40 @@ class FrameViewModel(
         scope.launch { loadLibrary() }
     }
 
-    fun refreshRooms() {
-        scope.launch { loadRooms() }
+    fun refreshRooms() = loadRooms()
+
+    /**
+     * The panel's Leave: asks fork or restore ([state]'s `leave`, answered by [leaveAnswer]); local alone mode
+     * has nothing to leave. Without [localRooms] the room just closes.
+     */
+    fun leave() {
+        val r = room ?: return
+        if (localRooms == null) {
+            closeRoom()
+            redraw()
+            return
+        }
+        if (r.isAlone()) return
+        leaveQuestion = leaveOffer(r.displayName(), deleted = false)
+        redraw()
     }
 
-    /** Leaves the room open here (the panel's Leave). */
-    fun leave() {
-        closeRoom()
-        redraw()
+    /**
+     * The answer to the leave question: [choice] leaves the room and plays alone (the room's song and queue,
+     * or what played before); null cancels (not possible after the room was deleted).
+     */
+    fun leaveAnswer(choice: LeaveChoice?) {
+        val q = leaveQuestion ?: return
+        val lr = localRooms ?: return
+        if (choice == null) {
+            if (q.cancellable) {
+                leaveQuestion = null
+                redraw()
+            }
+            return
+        }
+        leaveQuestion = null
+        switchRoom(ALONE_PENDING) { lr.leave(choice) }
     }
 
     // ---- Player bar ----
@@ -571,7 +643,7 @@ class FrameViewModel(
         is Route.Room, is Route.NowPlaying, is Route.RoomManage -> {
             val ref = route.roomRef.orEmpty()
             val name = if (isThisRoom(ref)) room?.state?.value?.room?.name else null
-            val roomName = name ?: roomList?.firstOrNull { it.id == ref || it.slug == ref }?.name ?: ref
+            val roomName = name ?: roomsList.state.value.rows.firstOrNull { it.id == ref || it.route == Route.Room(ref) }?.name ?: ref
             when (route) {
                 is Route.NowPlaying -> NOW_PLAYING
                 is Route.RoomManage -> MANAGE_ROOM
@@ -659,7 +731,8 @@ class FrameViewModel(
 
     /** The playlist management's view of the frame. */
     private fun playlistHost(): PlaylistHost = object : PlaylistHost {
-        override val roomId: String? get() = room?.state?.value?.room?.id?.ifEmpty { null }
+        // Local alone mode has no server autoplay selection.
+        override val roomId: String? get() = room?.takeIf { !it.isAlone() }?.state?.value?.room?.id?.ifEmpty { null }
         override val myId: String? get() = me?.id ?: user?.id
         override val route: Route get() = nav.state.value.route
 
@@ -689,17 +762,109 @@ class FrameViewModel(
         val loadsMedia: Boolean,
     )
 
+    /** The room a route opens: a room's view or Now Playing View (never local alone mode's own ref). */
     private fun roomOf(route: Route): String? = when (route) {
         is Route.Room -> route.ref
         is Route.NowPlaying -> route.ref
         else -> null
+    }?.takeIf { it != LOCAL_ALONE_ROOM_ID }
+
+    /** The room list's view of the frame. */
+    private fun roomsHost(): RoomsHost = object : RoomsHost {
+        override val me: Me? get() = this@FrameViewModel.me
+        override fun isThisRoom(ref: String): Boolean = this@FrameViewModel.isThisRoom(ref)
+        override fun navigate(route: Route) = this@FrameViewModel.navigate(route)
+        override fun created(room: Room) = newRoom(room)
+    }
+
+    /** The ref the Room tab's This Room shows: the room open here or being joined (not local alone mode). */
+    private fun roomRefForTab(): String? {
+        pendingRef?.let { return if (it == ALONE_PENDING) null else it }
+        val r = room ?: return null
+        return if (r.isAlone()) null else r.ref
     }
 
     private fun openRoom(ref: String) {
         if (closed) return
+        val lr = localRooms
+        if (lr == null) {
+            closeRoom()
+            attach(rooms.open(ref))
+            return
+        }
+        val name = roomsList.state.value.rows.firstOrNull { it.id == ref || it.route == Route.Room(ref) }?.name.orEmpty()
+        switchRoom(ref) { lr.join(ref, name) }
+    }
+
+    /**
+     * Closes the room shown (local playback stops first) and shows what [op] gives once it is there; one
+     * switch at a time, in the order asked. [target] counts as the room open here meanwhile.
+     */
+    private fun switchRoom(target: String, op: suspend () -> FrameRoom) {
+        if (closed) return
         closeRoom()
-        val r = rooms.open(ref)
+        leaveQuestion = null
+        pendingRef = target
+        redraw()
+        scope.launch {
+            switching.withLock {
+                if (closed) return@withLock
+                val r = try {
+                    op()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    showError(message(e))
+                    null
+                }
+                if (pendingRef == target) pendingRef = null
+                if (r == null) return@withLock
+                if (closed) r.close() else attach(r)
+            }
+        }
+    }
+
+    /**
+     * New Room: the room was created on the server; join it (its view shows) and move the local current song
+     * and queue in through the room's messages. Songs the room refuses are named in the error line.
+     */
+    private fun newRoom(created: Room) {
+        val ref = created.slug.ifEmpty { created.id }
+        val lr = localRooms
+        if (lr == null || closed) {
+            navigate(Route.Room(ref))
+            return
+        }
+        closeRoom()
+        leaveQuestion = null
+        pendingRef = ref
+        nav.navigate(Route.Room(ref))
+        error = null
+        redraw()
+        scope.launch {
+            switching.withLock {
+                if (closed) return@withLock
+                try {
+                    val moved = lr.newRoom(ref, created.name) { r -> scope.launch { if (closed) r.close() else attach(r) } }
+                    if (moved.refused.isNotEmpty()) showError(NOT_ALL_MOVED)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    showError(message(e))
+                } finally {
+                    if (pendingRef == ref) pendingRef = null
+                    redraw()
+                }
+            }
+        }
+    }
+
+    /** Shows [r] as the room open here. */
+    private fun attach(r: FrameRoom) {
+        if (room === r) return
+        closeRoom()
         room = r
+        roomsList.redraw()
         applyVolume()
         roomJob = scope.launch {
             combine(
@@ -718,6 +883,11 @@ class FrameViewModel(
             }.collect { s ->
                 if (room !== r) return@collect
                 snap = s
+                if (s.stopped == ROOM_DELETED && localRooms != null && !r.isAlone() && leaveQuestion?.cancellable != false) {
+                    // The room is gone: fork or restore, without Cancel (the web asks the same).
+                    leaveQuestion = leaveOffer(lastName ?: r.ref, deleted = true)
+                }
+                s.state?.room?.name?.let { lastName = it }
                 playlistManager.roomChanged()
                 s.state?.current?.item?.let { loadLike(it) }
                 tick()
@@ -736,6 +906,7 @@ class FrameViewModel(
     }
 
     private fun closeRoom() {
+        lastName = null
         roomJob?.cancel()
         tickJob?.cancel()
         roomJob = null
@@ -743,6 +914,7 @@ class FrameViewModel(
         room?.close()
         room = null
         snap = null
+        roomsList.redraw()
         playlistManager.roomChanged()
         mute.current(null)
         mutableProgress.value = PlayerProgress()
@@ -795,6 +967,7 @@ class FrameViewModel(
             me = m
             user = FrameUser(m.id, m.name.ifEmpty { m.displayName }.ifEmpty { m.username }, m.username, m.avatarUrl)
             library?.hostChanged()
+            roomsList.redraw()
             redraw()
         } catch (e: CancellationException) {
             throw e
@@ -819,21 +992,7 @@ class FrameViewModel(
         playlistManager.loadSelections(force = true)
     }
 
-    private suspend fun loadRooms() {
-        if (roomList == null) {
-            roomsError = null
-            redraw()
-        }
-        try {
-            roomList = api.rooms()
-            roomsError = null
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            roomsError = message(e)
-        }
-        redraw()
-    }
+    private fun loadRooms() = roomsList.load()
 
     private fun showError(text: String) {
         error = text
@@ -856,6 +1015,7 @@ class FrameViewModel(
             panel = if (r != null) buildPanel(r, s) else null,
             player = buildPlayer(r, s, route),
             error = error,
+            leave = leaveQuestion,
         )
     }
 
@@ -872,28 +1032,17 @@ class FrameViewModel(
             )
         }
         val own = pm.ownRows(route)
-        val list = roomList
-        val roomsRows = list.orEmpty().map { rm ->
-            SidebarRoom(
-                id = rm.id,
-                name = rm.name,
-                route = Route.Room(rm.slug.ifEmpty { rm.id }),
-                listeners = rm.listeners,
-                current = isThisRoom(rm.id) || (rm.slug.isNotEmpty() && isThisRoom(rm.slug)),
-            )
-        }
-        val status = when {
-            roomsError != null -> roomsError
-            list == null -> LOADING
-            list.isEmpty() -> NO_ROOMS
-            else -> null
-        }
+        val rs = roomsList.state.value
+        val roomsRows = rs.rows.map { rm -> SidebarRoom(id = rm.id, name = rm.name, route = rm.route, listeners = rm.listeners, current = rm.current) }
+        val status = rs.status
         return SidebarState(
             tab = sidebarTab,
             library = library,
             playlists = own,
             rooms = roomsRows,
             roomsStatus = status,
+            roomsQuery = rs.query,
+            newRoom = rs.canCreate,
             newPlaylist = pm.manages,
             others = pm.othersRows(),
             playlistMenu = pm.openMenu,
@@ -1034,8 +1183,15 @@ class FrameViewModel(
         const val ON_YOUR_OWN = "On your own"
         const val CONNECTING = "Connecting…"
         const val LOADING = "Loading…"
-        const val NO_ROOMS = "No rooms."
+        const val NO_ROOMS = RoomListRules.NO_ROOMS_YET
+        const val NOT_ALL_MOVED = "Some songs couldn't be moved into the new room."
+        const val ROOM_DELETED = "room_deleted" // not-ui
+
+        /** [pendingRef] while switching to local alone mode. */
+        private const val ALONE_PENDING = "(alone)" // not-ui
         const val LEAVE = "Leave"
+        const val LEAVE_TITLE = "Leave the room"
+        const val CANCEL = "Cancel"
         const val JOIN = "Join"
         const val NOW_PLAYING = "Now Playing"
         const val REQUESTS = "Requests"
@@ -1072,4 +1228,11 @@ class FrameViewModel(
         /** The permission to import links (`library.youtube`): Find a music video… in the song menu. */
         const val IMPORT_LINKS_PERMISSION = "library.youtube" // not-ui
     }
+}
+
+/** The room list over [FrameApi.rooms] (no search, no New Room): frames made without a [RoomsApi]. */
+private class FrameApiRooms(private val api: FrameApi) : RoomsApi {
+    override suspend fun rooms(q: String?, cursor: String?, limit: Int): CursorPage<Room> = CursorPage(api.rooms())
+
+    override suspend fun create(body: CreateRoomBody): Room = throw ApiException(0, "not_supported", FrameViewModel.ERROR)
 }

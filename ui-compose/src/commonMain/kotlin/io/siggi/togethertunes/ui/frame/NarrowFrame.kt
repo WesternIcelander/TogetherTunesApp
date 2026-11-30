@@ -92,6 +92,9 @@ import io.siggi.togethertunes.ui.library.SongSelectionBar
 import io.siggi.togethertunes.ui.library.libraryListActions
 import io.siggi.togethertunes.ui.library.libraryListItems
 import io.siggi.togethertunes.shared.viewmodel.MobilePane
+import io.siggi.togethertunes.ui.rooms.LeaveDialog
+import io.siggi.togethertunes.ui.rooms.roomListItems
+import io.siggi.togethertunes.ui.rooms.roomsScreenItems
 import io.siggi.togethertunes.shared.viewmodel.MobileTab
 import io.siggi.togethertunes.shared.viewmodel.NavEntry
 import io.siggi.togethertunes.shared.viewmodel.NavState
@@ -192,6 +195,7 @@ fun NarrowFrame(
     }
     PlaylistDialogs(state.sidebar.playlistDialog, actions.playlists)
     AddFromLinkDialogs(actions.addLink)
+    LeaveDialog(state.leave, actions::leaveAnswer)
 }
 
 /** The large title's bottom edge, from the top of the list (the bar's bottom edge); scrolled away: above it. */
@@ -319,6 +323,8 @@ private fun NarrowScreen(
     val libraryPane = top is NavEntry.Pane && top.pane == MobilePane.LIBRARY
     val playlistReorder = if (libraryPane) rememberPlaylistReorder(state.sidebar, actions.playlists, list) else null
     val reorder = entryReorder ?: playlistReorder
+    val roomsVm = actions.rooms
+    val roomsState = roomsVm?.state?.collectAsState()?.value
     Column(Modifier.fillMaxSize()) {
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth().let { m -> reorder?.let { m.reorderContainer(it) } ?: m }.testTag("narrow.list"),
@@ -344,11 +350,21 @@ private fun NarrowScreen(
             when (top) {
                 is NavEntry.Pane -> when (top.pane) {
                     MobilePane.LIBRARY -> libraryList(state, actions, playlistReorder)
-                    MobilePane.ROOMS -> roomList(state, actions)
+                    MobilePane.ROOMS -> if (roomsVm != null && roomsState != null) {
+                        roomListItems(roomsState, roomsVm, "narrow.rooms") { r ->
+                            Link(r.name, badge = r.listeners.toString(), tag = "narrow.room." + r.id) { actions.navigate(r.route) }
+                        }
+                    } else {
+                        roomList(state, actions)
+                    }
                     MobilePane.ACCOUNT -> accountList(state, actions)
                     MobilePane.NOW -> Unit
                 }
-                is NavEntry.Screen -> routeScreen(top.route, state, actions, cover)
+                is NavEntry.Screen -> if (top.route is Route.Rooms && roomsVm != null && roomsState != null) {
+                    roomsScreenItems(roomsState, roomsVm, actions::navigate)
+                } else {
+                    routeScreen(top.route, state, actions, cover)
+                }
             }
         }
         listVm?.let { SongSelectionBar(songState, it.songs) }
