@@ -70,6 +70,9 @@ interface LibraryListActions {
 
     /** The rows a drag starting on [key] carries. */
     fun dragKeys(key: String): List<String> = listOf(key)
+
+    /** "+ Add from link". */
+    fun addFromLink() = Unit
 }
 
 /** [vm]'s actions, with [navigate] the frame's. */
@@ -81,6 +84,7 @@ fun libraryListActions(vm: LibraryListViewModel, navigate: (Route) -> Unit): Lib
     override val songs: SongInteractions get() = vm.songs
     override fun moveEntries(keys: List<String>, before: String?) = vm.moveEntries(keys, before)
     override fun dragKeys(key: String): List<String> = vm.dragKeys(key)
+    override fun addFromLink() = vm.addFromLink()
 }
 
 /**
@@ -248,7 +252,7 @@ fun ListHeader(
                     modifier = Modifier.testTag("list.summary"),
                 )
             }
-            actions.songs?.let { s -> SongHeaderActions(state, songs, s, wide) }
+            actions.songs?.let { s -> SongHeaderActions(state, songs, s, wide, onAddLink = actions::addFromLink) }
         }
     }
 }

@@ -79,11 +79,13 @@ import io.siggi.togethertunes.shared.viewmodel.FrameViewModel.Companion as T
 import io.siggi.togethertunes.shared.viewmodel.LibraryLists
 import io.siggi.togethertunes.ui.library.LibraryListScreen
 import io.siggi.togethertunes.ui.library.LibraryPlaylistRow
+import io.siggi.togethertunes.ui.library.AddFromLinkDialogs
 import io.siggi.togethertunes.ui.library.PlaylistDialogs
 import io.siggi.togethertunes.ui.library.ReorderState
 import io.siggi.togethertunes.ui.library.playlistItems
 import io.siggi.togethertunes.ui.library.rememberPlaylistReorder
 import io.siggi.togethertunes.ui.library.reorderContainer
+import io.siggi.togethertunes.shared.viewmodel.AddFromLinkViewModel
 import io.siggi.togethertunes.shared.viewmodel.PlaylistManager
 import androidx.compose.foundation.lazy.rememberLazyListState
 import io.siggi.togethertunes.shared.viewmodel.MobileTab
@@ -139,6 +141,9 @@ interface FrameActions {
 
     /** The Library tab's playlist management (null: the playlists only open). */
     val playlists: PlaylistManager? get() = null
+
+    /** The Add from link dialog (null: none). */
+    val addLink: AddFromLinkViewModel? get() = null
 }
 
 /** [vm]'s actions. */
@@ -168,6 +173,7 @@ fun frameActions(vm: FrameViewModel): FrameActions = object : FrameActions {
     override fun title(route: Route): String = vm.title(route)
     override fun isThisRoom(ref: String): Boolean = vm.isThisRoom(ref)
     override val playlists: PlaylistManager get() = vm.playlistManager
+    override val addLink: AddFromLinkViewModel? get() = vm.addLink
 }
 
 /** Draws a cover ([url] absolute, null: none) in a [size] square. */
@@ -226,6 +232,7 @@ fun WideFrame(
         }
     }
     PlaylistDialogs(state.sidebar.playlistDialog, actions.playlists)
+    AddFromLinkDialogs(actions.addLink)
 }
 
 private val SIDEBAR_WIDTH = 256.dp

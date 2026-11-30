@@ -45,6 +45,12 @@ interface SongHost {
 
     /** [itemId] isn't liked any more (Remove from Liked Songs): the player bar's heart follows. */
     fun unliked(itemId: String)
+
+    /** "+ Add from link" can be offered: links can be imported (`library.youtube`) and the frame has the dialog. */
+    val canAddFromLink: Boolean get() = false
+
+    /** Opens the Add from link dialog for [options]. */
+    fun addFromLink(options: AddLinkOptions) = Unit
 }
 
 /** A song row's open menu: the row, its title (the menu's heading) and the entries. */
@@ -533,6 +539,9 @@ class SongInteractions(
 
     /** Shows why an action on the list failed (the error line), until the next action. */
     fun showError(text: String) = update { it.copy(error = text, notice = null) }
+
+    /** Shows what an action on the list did (the notice line, "Added."), until the next one. */
+    fun showNotice(text: String) = update { it.copy(notice = text, error = null) }
 
     private fun update(f: (SongInteractionState) -> SongInteractionState) {
         mutableState.value = f(mutableState.value)

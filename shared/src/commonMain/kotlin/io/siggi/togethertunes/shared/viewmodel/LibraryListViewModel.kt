@@ -37,7 +37,8 @@ import kotlin.time.Instant
 // episodes), paging, and the "Loading…" / empty / failed + Try again states, with the web's texts. The song
 // interactions (clicks, double-click, multi-select, the song menu, Add All) are [LibraryListViewModel.songs]
 // (SongInteractions); an own playlist's rows move in its own order ([LibraryListViewModel.moveEntries]); the
-// sidebar's playlist management is PlaylistManager. Add from link comes with its A5 step.
+// sidebar's playlist management is PlaylistManager. "+ Add from link" ([LibraryListState.addLink]) opens the frame's
+// AddFromLinkViewModel.
 // UI-free: every platform draws [LibraryListState].
 
 /** A row of a list: an item (a library entry, a playlist entry, an episode). */
@@ -107,6 +108,11 @@ data class LibraryListState(
     val othersPlaylist: Boolean = false,
     /** An own playlist (or Liked Songs) shown in its own order (# ascending): its rows drag into a new order. */
     val ownPlaylist: Boolean = false,
+    /**
+     * "+ Add from link" shows (All My Songs, an own playlist or Liked Songs, for people who may import links), and
+     * where it adds; null: no button.
+     */
+    val addLink: AddLinkOptions? = null,
 ) {
     /** The rows drag into a new order (`…/entries/move`): an own playlist sorted by # ascending. */
     val canReorder: Boolean get() = ownPlaylist && load == ListLoad.READY && sort.canReorder
@@ -146,7 +152,7 @@ class LibraryListViewModel(
     private val dateText: (Long) -> String = ::addedDateText,
     initialTitle: String = screenTitle(route),
     /** The frame (the room open here, the account); null: adds say "Open a room first". */
-    host: SongHost? = null,
+    private val host: SongHost? = null,
     nowMs: () -> Double = MonotonicClock::nowMs,
 ) {
     private val list: String = listName(route)
@@ -164,6 +170,9 @@ class LibraryListViewModel(
     val songs: SongInteractions = SongInteractions(route, api, scope, host, { mutableState.value.rows }, nowMs, reload = { reload() })
 
     private var job: Job? = null
+
+    /** Where "+ Add from link" adds on this list once loaded, before the account's rights are applied. */
+    private var addLinkTarget: AddLinkOptions? = null
     private var started = false
     private var closed = false
     private var cursor: String? = null
@@ -263,6 +272,21 @@ class LibraryListViewModel(
         }
     }
 
+    /** "+ Add from link": opens the frame's Add from link dialog for this list. */
+    fun addFromLink() {
+        val target = mutableState.value.addLink ?: return
+        if (!closed) host?.addFromLink(target)
+    }
+
+    /** The account's rights may have changed (they loaded): "+ Add from link" shows or goes. */
+    fun hostChanged() {
+        if (closed) return
+        val shown = addLinkShown()
+        if (mutableState.value.addLink != shown) mutableState.value = mutableState.value.copy(addLink = shown)
+    }
+
+    private fun addLinkShown(): AddLinkOptions? = addLinkTarget?.takeIf { host?.canAddFromLink == true }
+
     /** The rows a drag starting on [key] carries: the selected rows (in list order) when it is one of them. */
     fun dragKeys(key: String): List<String> {
         val selected = songs.state.value.selected
@@ -313,8 +337,10 @@ class LibraryListViewModel(
             paged != null -> {
                 val page = api.libraryPage(paged.first, paged.second + mutableState.value.sort.params, null, PAGE_SIZE)
                 cursor = page.nextCursor
+                addLinkTarget = if (route is Route.Songs) AddLinkOptions() else null
                 mutableState.value = mutableState.value.copy(
                     load = ListLoad.READY,
+                    addLink = addLinkShown(),
                     summary = if (route is Route.Uncategorized) UNCATEGORIZED_SUMMARY else "",
                     sections = listOf(LibrarySection(null, entryRows(page.items, 0))),
                     emptyText = emptyText(route),
@@ -384,6 +410,7 @@ class LibraryListViewModel(
 
     private fun showPlaylist(p: PlaylistWithEntries, own: Boolean, owner: String?) {
         playlist = p
+        addLinkTarget = if (own) AddLinkOptions(playlistId = p.id) else null
         songs.playlistLoaded(p.id, own, likes = p.builtin == PlaylistBuiltin.LIKES, entries = p.entries.size)
         mutableState.value = mutableState.value.copy(
             load = ListLoad.READY,
@@ -396,6 +423,7 @@ class LibraryListViewModel(
             emptyText = if (own) EMPTY_OWN_PLAYLIST else EMPTY_PLAYLIST,
             othersPlaylist = !own,
             ownPlaylist = own,
+            addLink = addLinkShown(),
         )
     }
 
@@ -529,6 +557,18 @@ class LibraryLists(
     /** Loads the list shown again (after a change elsewhere). */
     fun reload() {
         current?.reload()
+    }
+
+    /** The account's rights loaded: the list shown updates what depends on them ("+ Add from link"). */
+    fun hostChanged() {
+        current?.hostChanged()
+    }
+
+    /** A link was added from the list shown: it loads again with [text] ("Added.") as its notice. */
+    fun linkAdded(text: String) {
+        val vm = current ?: return
+        vm.reload()
+        vm.songs.showNotice(text)
     }
 
     /** Stops the list's requests. */

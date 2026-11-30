@@ -10,6 +10,8 @@ import io.siggi.togethertunes.shared.library.LibraryApi
 import io.siggi.togethertunes.shared.library.SessionLibraryApi
 import io.siggi.togethertunes.shared.library.PlaylistApi
 import io.siggi.togethertunes.shared.library.SessionPlaylistApi
+import io.siggi.togethertunes.shared.library.LinkImportApi
+import io.siggi.togethertunes.shared.library.SessionLinkImportApi
 import io.siggi.togethertunes.shared.player.PlatformPlayerFactory
 import io.siggi.togethertunes.shared.prefs.KeyValueStore
 import io.siggi.togethertunes.shared.servers.FileServerListStorage
@@ -69,6 +71,8 @@ class AppViewModel(
     private val libraryApi: (AccountSession) -> LibraryApi = { SessionLibraryApi(it) },
     /** The playlist management's server calls (tests pass fakes). */
     private val playlistApi: (AccountSession) -> PlaylistApi = { SessionPlaylistApi(it) },
+    /** Add from link's import (tests pass fakes). */
+    private val linkImportApi: (AccountSession) -> LinkImportApi = { SessionLinkImportApi(it) },
 ) {
     private var ownsScope = false
 
@@ -197,6 +201,7 @@ class AppViewModel(
             onFullscreen = onFullscreen,
             libraryApi = libraryApi(session),
             playlistApi = playlistApi(session),
+            linkImportApi = linkImportApi(session),
         )
         mutableScreen.value = AppScreen.Frame(frame, server?.name.orEmpty())
         frame.start()

@@ -76,6 +76,7 @@ import io.siggi.togethertunes.shared.viewmodel.LibraryLists
 import io.siggi.togethertunes.shared.viewmodel.SongInteractionState
 import io.siggi.togethertunes.ui.library.ListHeader
 import io.siggi.togethertunes.ui.library.LibraryPlaylistRow
+import io.siggi.togethertunes.ui.library.AddFromLinkDialogs
 import io.siggi.togethertunes.ui.library.PlaylistDialogs
 import io.siggi.togethertunes.ui.library.ReorderState
 import io.siggi.togethertunes.ui.library.playlistItems
@@ -181,6 +182,7 @@ fun NarrowFrame(
         }
     }
     PlaylistDialogs(state.sidebar.playlistDialog, actions.playlists)
+    AddFromLinkDialogs(actions.addLink)
 }
 
 /** The large title's bottom edge, from the top of the list (the bar's bottom edge); scrolled away: above it. */

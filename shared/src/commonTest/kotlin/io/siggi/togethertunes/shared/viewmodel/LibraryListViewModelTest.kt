@@ -451,4 +451,51 @@ class LibraryListViewModelTest {
         api.pages = mapOf("" to CursorPage(listOf(LibraryEntry(item("i1", "Alpha"), 1))))
         assertFalse(vm(Route.Songs).state.value.canReorder)
     }
+
+    private class AddLinkHost(var allowed: Boolean) : SongHost {
+        override val room: io.siggi.togethertunes.shared.frame.FrameRoom? = null
+        override val signedIn = true
+        override val canImportLinks get() = allowed
+        override val canAddFromLink get() = allowed
+        val opened = mutableListOf<AddLinkOptions>()
+        override fun libraryChanged() = Unit
+        override fun unliked(itemId: String) = Unit
+        override fun addFromLink(options: AddLinkOptions) {
+            opened += options
+        }
+    }
+
+    @Test
+    fun addFromLinkShowsOnAllMySongsAndOwnPlaylistsForPeopleWhoMayImportLinks() {
+        val host = AddLinkHost(allowed = false)
+        fun hosted(route: Route) = LibraryListViewModel(route, api, scope, prefs, mutableMapOf(), dateText = { "d$it" }, host = host).also { it.start() }
+        val songs = hosted(Route.Songs)
+        assertNull(songs.state.value.addLink, "not before the rights allow it")
+        host.allowed = true
+        songs.hostChanged()
+        assertEquals(AddLinkOptions(), songs.state.value.addLink, "All My Songs adds to the library only")
+        songs.addFromLink()
+        assertEquals(listOf(AddLinkOptions()), host.opened)
+        assertEquals(AddLinkOptions(playlistId = "p1"), hosted(Route.Playlist("p1")).state.value.addLink)
+        assertEquals(AddLinkOptions(playlistId = "likes"), hosted(Route.Liked).state.value.addLink)
+        assertNull(hosted(Route.Playlist("p9", room = "r1")).state.value.addLink, "not on another person's playlist")
+        assertNull(hosted(Route.Movies).state.value.addLink)
+        assertNull(hosted(Route.Uncategorized).state.value.addLink)
+        host.allowed = false
+        songs.hostChanged()
+        assertNull(songs.state.value.addLink)
+        songs.addFromLink()
+        assertEquals(1, host.opened.size)
+    }
+
+    @Test
+    fun aLinkAddedReloadsTheListWithItsNotice() {
+        val lists = LibraryLists(api, scope, prefs, dateText = { "d$it" })
+        api.playlist = PlaylistWithEntries("p1", "Road trip")
+        val vm = lists.list(Route.Playlist("p1"))!!
+        assertEquals(listOf("playlist p1"), api.calls)
+        lists.linkAdded("Added.")
+        assertEquals(listOf("playlist p1", "playlist p1"), api.calls)
+        assertEquals("Added.", vm.songs.state.value.notice)
+    }
 }

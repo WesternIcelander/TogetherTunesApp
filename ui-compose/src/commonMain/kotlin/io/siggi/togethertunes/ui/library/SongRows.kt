@@ -57,6 +57,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import io.siggi.togethertunes.shared.viewmodel.AddFromLinkViewModel
 import io.siggi.togethertunes.shared.viewmodel.LibraryListState
 import io.siggi.togethertunes.shared.viewmodel.LibraryRow
 import io.siggi.togethertunes.shared.viewmodel.Mods
@@ -260,15 +261,26 @@ internal fun Modifier.selectedBackground(selected: Boolean): Modifier = composed
 
 /** The header's song actions: Add All: In Order / Shuffled (an own playlist with songs), and Select (narrow). */
 @Composable
-internal fun SongHeaderActions(state: LibraryListState, songState: SongInteractionState, songs: SongInteractions, wide: Boolean) {
+internal fun SongHeaderActions(
+    state: LibraryListState,
+    songState: SongInteractionState,
+    songs: SongInteractions,
+    wide: Boolean,
+    /** "+ Add from link" (shown while [LibraryListState.addLink] is set). */
+    onAddLink: () -> Unit = {},
+) {
     val select = !wide && state.rows.isNotEmpty()
-    if (!songState.addAll && !select) return
+    val addLink = state.addLink != null
+    if (!songState.addAll && !select && !addLink) return
     FlowRow(
         Modifier.padding(top = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
+        if (addLink) {
+            OutlinedButton(onClick = onAddLink, modifier = Modifier.testTag("list.addLink")) { Text(AddFromLinkViewModel.BUTTON) }
+        }
         if (songState.addAll) {
             Text(S.ADD_ALL, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedButton(onClick = { songs.addAll(shuffle = false) }, enabled = !songState.addingAll, modifier = Modifier.testTag("list.addAll.inOrder")) {

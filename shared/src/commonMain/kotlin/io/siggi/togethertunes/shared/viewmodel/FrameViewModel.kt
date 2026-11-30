@@ -11,6 +11,7 @@ import io.siggi.togethertunes.shared.frame.FrameApi
 import io.siggi.togethertunes.shared.frame.FrameRoom
 import io.siggi.togethertunes.shared.frame.FrameRoomOpener
 import io.siggi.togethertunes.shared.library.LibraryApi
+import io.siggi.togethertunes.shared.library.LinkImportApi
 import io.siggi.togethertunes.shared.library.PlaylistApi
 import io.siggi.togethertunes.shared.time.MonotonicClock
 import io.siggi.togethertunes.shared.nav.Route
@@ -274,6 +275,8 @@ class FrameViewModel(
     libraryApi: LibraryApi? = null,
     /** The playlist management's server calls (null: the playlists only open). */
     playlistApi: PlaylistApi? = null,
+    /** Add from link's import (null: no "+ Add from link"). */
+    linkImportApi: LinkImportApi? = null,
     nowMs: () -> Double = MonotonicClock::nowMs,
 ) {
     /** The library lists in the middle ([LibraryLists.list] for a list route), or null without [libraryApi]. */
@@ -281,6 +284,9 @@ class FrameViewModel(
 
     private var me: Me? = null
     private var user: FrameUser? = initialUser
+
+    /** The Add from link dialog (with its classify question), or null without a [LinkImportApi]. */
+    val addLink: AddFromLinkViewModel? = linkImportApi?.let { AddFromLinkViewModel(it, scope, onAdded = { _, text, _ -> linkAdded(text) }, nowMs = nowMs) }
 
     /** The Library tab's playlists: their dots, menus, questions, order and the others' autoplay playlists. */
     val playlistManager: PlaylistManager = PlaylistManager(playlistApi, scope, playlistHost(), nowMs)
@@ -331,6 +337,7 @@ class FrameViewModel(
         if (closed) return
         closed = true
         closeRoom()
+        addLink?.cancel()
         library?.close()
     }
 
@@ -598,6 +605,18 @@ class FrameViewModel(
             likes[itemId] = false
             redraw()
         }
+
+        override val canAddFromLink: Boolean get() = addLink != null && canImportLinks
+
+        override fun addFromLink(options: AddLinkOptions) {
+            addLink?.open(options)
+        }
+    }
+
+    /** A link was added: the list shown loads again with the notice, and the sidebar's counts follow. */
+    private fun linkAdded(text: String) {
+        library?.linkAdded(text)
+        refreshLibrary()
     }
 
     /** The playlist management's view of the frame. */
@@ -737,6 +756,7 @@ class FrameViewModel(
             val m = api.me()
             me = m
             user = FrameUser(m.id, m.name.ifEmpty { m.displayName }.ifEmpty { m.username }, m.username, m.avatarUrl)
+            library?.hostChanged()
             redraw()
         } catch (e: CancellationException) {
             throw e
