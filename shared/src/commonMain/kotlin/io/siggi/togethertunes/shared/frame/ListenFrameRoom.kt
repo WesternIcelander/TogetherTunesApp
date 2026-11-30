@@ -126,6 +126,9 @@ class ListenFrameRoom(
 
     override suspend fun request(msg: JsonObject): JsonObject = client.request(msg)
 
+    override suspend fun request(msg: JsonObject, progress: ((stage: String, text: String) -> Unit)?): JsonObject =
+        client.request(msg, progress?.let { p -> io.siggi.togethertunes.shared.room.RequestProgress { stage, text -> p(stage, text) } })
+
     override fun setAudioOnly(on: Boolean) = onPlayerThread { controller?.setAudioOnly(on) }
 
     override fun setRequestsOnly(on: Boolean) = onPlayerThread { controller?.switchMode(if (on) RoomMode.REMOTE else RoomMode.LISTEN) }

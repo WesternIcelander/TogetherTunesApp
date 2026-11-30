@@ -336,6 +336,7 @@ class RoomPanelUiTest {
             TogetherTunesTheme { NarrowFrame(st, PlayerProgressStub, nav, actions, video = {}) }
         }
         onNodeWithTag("narrow.leave").assertIsDisplayed()
+        onNodeWithTag("narrow.list").performScrollToNode(hasTestTag("entry.vote.q:e1"))
         onNodeWithTag("entry.vote.q:e1").performClick()
         onNodeWithTag("narrow.list").performScrollToNode(hasTestTag("person.user:u2"))
         onNodeWithTag("person.more.user:u2").performClick()

@@ -14,6 +14,8 @@ import io.siggi.togethertunes.shared.frame.RoomsApi
 import io.siggi.togethertunes.shared.frame.SessionRoomsApi
 import io.siggi.togethertunes.shared.frame.RoomPanelApi
 import io.siggi.togethertunes.shared.frame.SessionRoomPanelApi
+import io.siggi.togethertunes.shared.frame.RoomOutputsApi
+import io.siggi.togethertunes.shared.frame.SessionRoomOutputsApi
 import io.siggi.togethertunes.shared.listen.SignedUrlsStatus
 import io.siggi.togethertunes.shared.listen.bearerMedia
 import io.siggi.togethertunes.shared.prefs.MemoryKeyValueStore
@@ -105,6 +107,8 @@ class AppViewModel(
     private val roomsApi: (AccountSession) -> RoomsApi = { SessionRoomsApi(it) },
     /** The right panel's server calls (tests pass fakes). */
     private val panelApi: (AccountSession) -> RoomPanelApi = { SessionRoomPanelApi(it) },
+    /** The room view's output calls (tests pass fakes). */
+    private val outputsApi: (AccountSession) -> RoomOutputsApi = { SessionRoomOutputsApi(it) },
 ) {
     private var ownsScope = false
 
@@ -246,6 +250,7 @@ class AppViewModel(
             previewPlayers = previewPlayers,
             roomsApi = roomsApi(session),
             panelApi = panelApi(session),
+            outputsApi = outputsApi(session),
             localRooms = localRooms(session, account?.displayName?.ifEmpty { account.username }.orEmpty(), opener),
         )
         mutableScreen.value = AppScreen.Frame(frame, server?.name.orEmpty())

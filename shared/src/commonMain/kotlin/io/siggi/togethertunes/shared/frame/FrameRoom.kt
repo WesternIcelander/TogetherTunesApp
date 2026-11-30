@@ -71,6 +71,12 @@ interface FrameRoom {
     suspend fun request(msg: JsonObject): JsonObject
 
     /**
+     * [request] with [progress] getting the request's `request.progress` stages (`stage`, `text`), e.g. a link's
+     * lookup; rooms that send none just answer.
+     */
+    suspend fun request(msg: JsonObject, progress: ((stage: String, text: String) -> Unit)?): JsonObject = request(msg)
+
+    /**
      * Adds [item] to the queue: a request ([DoubleClickAction.REQUEST], [DoubleClickAction.QUEUE]) or alone Play
      * now ([requestQueueItem]). Local alone mode (A6) adds to its own queue instead.
      */

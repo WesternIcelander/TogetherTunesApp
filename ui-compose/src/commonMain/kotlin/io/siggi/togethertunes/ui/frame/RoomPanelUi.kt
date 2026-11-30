@@ -95,7 +95,7 @@ class PanelDrag(val requests: ReorderState, val fromPlaylist: ReorderState) {
 
 /** The [PanelDrag] of [panel]'s queue in [list]: null while the queue can't be moved (by the control mode). */
 @Composable
-fun rememberPanelDrag(panel: PanelState?, vm: RoomPanel?, list: LazyListState): PanelDrag? {
+fun rememberPanelDrag(panel: PanelState?, vm: RoomPanel?, list: LazyListState?): PanelDrag? {
     val requests = rememberReorderState(list)
     val fromPlaylist = rememberReorderState(list)
     if (panel == null || vm == null || !panel.canMoveQueue) return null
@@ -123,6 +123,8 @@ fun LazyListScope.panelItems(
     prefix: String = "",
     /** The status and the read-only notice show (false: another tab in the same list showed them). */
     header: Boolean = true,
+    /** Vote to skip and Next episode under Now Playing (false: the room view has them under the video). */
+    nowButtons: Boolean = true,
 ) {
     if (header) panel.status?.let { s -> item(key = prefix + "status") { Muted(s) } }
     if (panel.status != null && panel.nowPlaying == null && panel.requests.isEmpty() && panel.people.isEmpty()) return
@@ -135,23 +137,18 @@ fun LazyListScope.panelItems(
         }
     }
     when (tab) {
-        PanelTab.QUEUE -> queueItems(panel, cover, actions, drag, prefix)
+        PanelTab.QUEUE -> queueItems(panel, cover, actions, drag, prefix, nowButtons)
         PanelTab.RECENTS -> {
             nowPlayingItems(panel, cover, actions, prefix, buttons = false)
-            item(key = prefix + "h:earlier") { SectionTitle(T.EARLIER) }
-            when {
-                panel.earlierStatus != null -> item(key = prefix + "earlier.status") { Muted(panel.earlierStatus!!) }
-                panel.earlier.isEmpty() -> item(key = prefix + "earlier.empty") { Muted(RoomPanel.NOTHING_PLAYED_YET) }
-                else -> items(panel.earlier, key = { prefix + it.key }) { EntryRow(it, cover, actions) }
-            }
+            earlierItems(panel, cover, actions, prefix)
         }
         PanelTab.ROOM -> peopleItems(panel, cover, actions, prefix)
     }
 }
 
-private fun LazyListScope.queueItems(panel: PanelState, cover: CoverImage, actions: FrameActions, drag: PanelDrag?, prefix: String) {
+private fun LazyListScope.queueItems(panel: PanelState, cover: CoverImage, actions: FrameActions, drag: PanelDrag?, prefix: String, nowButtons: Boolean) {
     if (panel.suggestionsPlace == SuggestionsPlace.ABOVE) suggestionItems(panel, cover, actions, prefix)
-    nowPlayingItems(panel, cover, actions, prefix, buttons = true)
+    nowPlayingItems(panel, cover, actions, prefix, buttons = true, voteSkip = nowButtons)
     item(key = prefix + "h:req") { SectionTitle(T.REQUESTS) }
     if (panel.requests.isEmpty()) {
         item(key = prefix + "req.empty") { Muted(RoomPanel.NO_REQUESTS) }
@@ -159,19 +156,7 @@ private fun LazyListScope.queueItems(panel: PanelState, cover: CoverImage, actio
         items(panel.requests, key = { prefix + it.key }) { EntryRow(it, cover, actions, drag?.requests) }
     }
     item(key = prefix + "h:auto") { SectionTitle(T.FROM_PLAYLIST) }
-    panel.autoplayStopped?.let { text ->
-        item(key = prefix + "autoplayStopped") {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("$text.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f).testTag("panel.autoplayStopped"))
-                if (panel.resumeAutoplay) {
-                    TextButton(onClick = { actions.panel?.resumeAutoplay() }, modifier = Modifier.testTag("panel.resumeAutoplay")) {
-                        Text(RoomPanel.RESUME_AUTOPLAY)
-                    }
-                }
-            }
-        }
-    }
+    panel.autoplayStopped?.let { text -> item(key = prefix + "autoplayStopped") { AutoplayStoppedRow(panel, text, actions) } }
     if (panel.fromPlaylist.isEmpty()) {
         item(key = prefix + "auto.empty") { Muted(RoomPanel.NOTHING_FROM_PLAYLISTS) }
     } else {
@@ -185,7 +170,14 @@ private fun LazyListScope.suggestionItems(panel: PanelState, cover: CoverImage, 
     items(panel.suggestions, key = { prefix + it.key }) { EntryRow(it, cover, actions) }
 }
 
-private fun LazyListScope.nowPlayingItems(panel: PanelState, cover: CoverImage, actions: FrameActions, prefix: String, buttons: Boolean) {
+private fun LazyListScope.nowPlayingItems(
+    panel: PanelState,
+    cover: CoverImage,
+    actions: FrameActions,
+    prefix: String,
+    buttons: Boolean,
+    voteSkip: Boolean = buttons,
+) {
     item(key = prefix + "h:now") { SectionTitle(T.NOW_PLAYING) }
     val now = panel.nowPlaying
     if (now == null) {
@@ -193,22 +185,108 @@ private fun LazyListScope.nowPlayingItems(panel: PanelState, cover: CoverImage, 
     } else {
         item(key = prefix + now.key) { EntryRow(if (buttons) now else now.copy(skip = false), cover, actions) }
     }
+    if (voteSkip && (panel.voteSkip != null || panel.nextEpisode)) {
+        item(key = prefix + "now.buttons") { NowButtons(panel, actions) }
+    }
+}
+
+/** Vote to skip and Next episode (under Now Playing, or under the room view's video). */
+@Composable
+internal fun NowButtons(panel: PanelState, actions: FrameActions, modifier: Modifier = Modifier) {
     val vs = panel.voteSkip
-    if (buttons && (vs != null || panel.nextEpisode)) {
-        item(key = prefix + "now.buttons") {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (vs != null) {
-                    OutlinedButton(onClick = { actions.panel?.voteSkip() }, enabled = vs.enabled, modifier = Modifier.testTag("panel.voteSkip")) {
-                        Text(vs.label)
-                    }
-                }
-                if (panel.nextEpisode) {
-                    OutlinedButton(onClick = { actions.panel?.nextEpisode() }, modifier = Modifier.testTag("panel.nextEpisode")
-                        .semantics { contentDescription = RoomPanel.NEXT_EPISODE_HINT }) {
-                        Text(RoomPanel.NEXT_EPISODE)
-                    }
-                }
+    if (vs == null && !panel.nextEpisode) return
+    Row(modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (vs != null) {
+            OutlinedButton(onClick = { actions.panel?.voteSkip() }, enabled = vs.enabled, modifier = Modifier.testTag("panel.voteSkip")) {
+                Text(vs.label)
             }
+        }
+        if (panel.nextEpisode) {
+            OutlinedButton(onClick = { actions.panel?.nextEpisode() }, modifier = Modifier.testTag("panel.nextEpisode")
+                .semantics { contentDescription = RoomPanel.NEXT_EPISODE_HINT }) {
+                Text(RoomPanel.NEXT_EPISODE)
+            }
+        }
+    }
+}
+
+/** "Autoplay stopped…" in From Playlist, with Resume autoplay where the user may. */
+@Composable
+private fun AutoplayStoppedRow(panel: PanelState, text: String, actions: FrameActions) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("$text.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f).testTag("panel.autoplayStopped"))
+        if (panel.resumeAutoplay) {
+            TextButton(onClick = { actions.panel?.resumeAutoplay() }, modifier = Modifier.testTag("panel.resumeAutoplay")) {
+                Text(RoomPanel.RESUME_AUTOPLAY)
+            }
+        }
+    }
+}
+
+/** Earlier: the room's history with hearts (the room view's people column; the narrow This Room). */
+fun LazyListScope.earlierItems(panel: PanelState, cover: CoverImage, actions: FrameActions, prefix: String = "") {
+    item(key = prefix + "h:earlier") { SectionTitle(T.EARLIER) }
+    when {
+        panel.earlierStatus != null -> item(key = prefix + "earlier.status") { Muted(panel.earlierStatus!!) }
+        panel.earlier.isEmpty() -> item(key = prefix + "earlier.empty") { Muted(RoomPanel.NOTHING_PLAYED_YET) }
+        else -> items(panel.earlier, key = { prefix + it.key }) { EntryRow(it, cover, actions) }
+    }
+}
+
+// ---- The same parts outside a lazy list (the room view's columns) ----
+
+/**
+ * The queue as a plain column (the wide room view): suggestions above or below, Now Playing (its vote to skip is
+ * under the video), Requests and From Playlist; [drag] moves the rows.
+ */
+@Composable
+internal fun QueueColumn(panel: PanelState, cover: CoverImage, actions: FrameActions, drag: PanelDrag?, modifier: Modifier = Modifier) {
+    Column(modifier.testTag("rv.queue")) {
+        if (panel.suggestionsPlace == SuggestionsPlace.ABOVE) SuggestionsColumn(panel, cover, actions)
+        SectionTitle(T.NOW_PLAYING)
+        val now = panel.nowPlaying
+        if (now == null) Muted(RoomPanel.NOTHING_IS_PLAYING) else EntryRow(now, cover, actions)
+        SectionTitle(T.REQUESTS)
+        if (panel.requests.isEmpty()) Muted(RoomPanel.NO_REQUESTS)
+        for (r in panel.requests) androidx.compose.runtime.key(r.key) { EntryRow(r, cover, actions, drag?.requests) }
+        SectionTitle(T.FROM_PLAYLIST)
+        panel.autoplayStopped?.let { AutoplayStoppedRow(panel, it, actions) }
+        if (panel.fromPlaylist.isEmpty()) Muted(RoomPanel.NOTHING_FROM_PLAYLISTS)
+        for (r in panel.fromPlaylist) androidx.compose.runtime.key(r.key) { EntryRow(r, cover, actions, drag?.fromPlaylist) }
+        if (panel.suggestionsPlace == SuggestionsPlace.BELOW) SuggestionsColumn(panel, cover, actions)
+    }
+}
+
+@Composable
+private fun SuggestionsColumn(panel: PanelState, cover: CoverImage, actions: FrameActions) {
+    SectionTitle(panel.suggestionsTitle)
+    for (r in panel.suggestions) androidx.compose.runtime.key(r.key) { EntryRow(r, cover, actions) }
+}
+
+/** The people with Manage Room above them, as a plain column (the room view). */
+@Composable
+internal fun PeopleColumn(panel: PanelState, cover: CoverImage, actions: FrameActions, modifier: Modifier = Modifier) {
+    Column(modifier.testTag("rv.people")) {
+        val manage = panel.manage
+        val route = panel.manageRoute
+        if (manage != null && route != null) {
+            TextButton(onClick = { actions.navigate(route) }, modifier = Modifier.testTag("panel.manage")) { Text(manage.label) }
+        }
+        if (panel.presence.isNotEmpty()) Muted(panel.presence)
+        for (p in panel.people) androidx.compose.runtime.key(p.key) { PersonRow(p, panel, cover, actions) }
+    }
+}
+
+/** Earlier as a plain column (the room view). */
+@Composable
+internal fun EarlierColumn(panel: PanelState, cover: CoverImage, actions: FrameActions, modifier: Modifier = Modifier) {
+    Column(modifier.testTag("rv.earlier")) {
+        SectionTitle(T.EARLIER)
+        when {
+            panel.earlierStatus != null -> Muted(panel.earlierStatus!!)
+            panel.earlier.isEmpty() -> Muted(RoomPanel.NOTHING_PLAYED_YET)
+            else -> for (r in panel.earlier) androidx.compose.runtime.key(r.key) { EntryRow(r, cover, actions) }
         }
     }
 }
@@ -419,7 +497,7 @@ private fun Small(text: String, tag: String, modifier: Modifier = Modifier) {
 
 /** A person: the avatar (picture or letter), the name (with the guest badge), how they follow the room, and ⋯. */
 @Composable
-private fun PersonRow(p: PanelPerson, panel: PanelState, cover: CoverImage, actions: FrameActions) {
+internal fun PersonRow(p: PanelPerson, panel: PanelState, cover: CoverImage, actions: FrameActions) {
     val vm = actions.panel
     val open = panel.personMenu?.takeIf { it.key == p.key }
     val press = if (p.moderate && vm != null) {

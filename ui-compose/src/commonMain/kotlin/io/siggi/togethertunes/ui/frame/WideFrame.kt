@@ -101,6 +101,7 @@ import io.siggi.togethertunes.shared.viewmodel.MobileTab
 import io.siggi.togethertunes.shared.viewmodel.MuteMenuKind
 import io.siggi.togethertunes.shared.viewmodel.NARROW_MAX_WIDTH
 import io.siggi.togethertunes.shared.viewmodel.RoomPanel
+import io.siggi.togethertunes.shared.viewmodel.RoomViewModel
 import io.siggi.togethertunes.shared.viewmodel.PanelState
 import io.siggi.togethertunes.shared.viewmodel.PanelTab
 import io.siggi.togethertunes.shared.viewmodel.PlayerBarState
@@ -168,6 +169,9 @@ interface FrameActions {
 
     /** A panel tab's heading double-clicked: the room view. */
     fun openRoomView() {}
+
+    /** The room view's Request Link and quick output buttons (null: they only show). */
+    val roomView: RoomViewModel? get() = null
 }
 
 /** [vm]'s actions. */
@@ -203,6 +207,7 @@ fun frameActions(vm: FrameViewModel): FrameActions = object : FrameActions {
     override val panel: RoomPanel get() = vm.panel
     override fun toggleLikeOf(itemId: String) = vm.toggleLike(itemId)
     override fun openRoomView() = vm.openRoomView()
+    override val roomView: RoomViewModel get() = vm.roomView
 }
 
 /** Draws a cover ([url] absolute, null: none) in a [size] square. */
@@ -241,6 +246,9 @@ fun WideFrame(
     Surface(modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val wide = maxWidth >= NARROW_MAX_WIDTH.dp
+            val windowHeight = maxHeight
+            // The room view of the room open here hides the right panel; its video moves into the view.
+            val roomView = roomViewShown(state, route, actions)
             Column(Modifier.fillMaxSize()) {
                 Header(state, route, actions)
                 HorizontalDivider()
@@ -249,9 +257,14 @@ fun WideFrame(
                         Sidebar(state.sidebar, actions, Modifier.width(SIDEBAR_WIDTH).fillMaxHeight())
                         VerticalDivider()
                     }
-                    Middle(state, route, actions, lists, items, cover, Modifier.weight(1f).fillMaxHeight())
+                    if (roomView) {
+                        RoomViewScreen(state, state.roomView!!, state.panel!!, actions, video, cover, windowHeight,
+                            Modifier.weight(1f).fillMaxHeight().testTag("frame.middle"))
+                    } else {
+                        Middle(state, route, actions, lists, items, cover, Modifier.weight(1f).fillMaxHeight())
+                    }
                     val panel = state.panel
-                    if (wide && panel != null) {
+                    if (wide && panel != null && !roomView) {
                         VerticalDivider()
                         RightPanel(panel, state.error, actions, video, cover, Modifier.width(PANEL_WIDTH).fillMaxHeight())
                     }
@@ -266,6 +279,10 @@ fun WideFrame(
     LeaveDialog(state.leave, actions::leaveAnswer)
     PersonDialogs(state.panel?.personDialog, actions.panel)
 }
+
+/** Whether [route] is the room view of the room open here (shown once its state is there). */
+internal fun roomViewShown(state: FrameState, route: Route, actions: FrameActions): Boolean =
+    route is Route.Room && state.panel != null && state.roomView != null && actions.isThisRoom(route.ref)
 
 private val SIDEBAR_WIDTH = 256.dp
 private val PANEL_WIDTH = 320.dp

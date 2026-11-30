@@ -329,49 +329,57 @@ private fun NarrowScreen(
     val panelDrag = if (roomScreen) rememberPanelDrag(state.panel, actions.panel, list) else null
     val roomsVm = actions.rooms
     val roomsState = roomsVm?.state?.collectAsState()?.value
-    Column(Modifier.fillMaxSize()) {
-        LazyColumn(
-            Modifier.weight(1f).fillMaxWidth().let { m -> reorder?.let { m.reorderContainer(it) } ?: m }.panelDragContainer(panelDrag).testTag("narrow.list"),
-            state = list,
-        ) {
-            item(key = LARGE_TITLE) {
-                Text(
-                    title,
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp).testTag("narrow.largeTitle"),
-                )
+    // This Room (the room view): the video area stays at the top and everything scrolls under it.
+    val roomView = top is NavEntry.Screen && roomViewShown(state, top.route, actions)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val stageMax = maxHeight * 0.4f
+        Column(Modifier.fillMaxSize()) {
+            if (roomView) {
+                RoomStageView(state.roomView!!, state.panel!!, actions, video, cover, stageMax, Modifier.padding(horizontal = 8.dp).padding(top = 8.dp))
             }
-            if (listActions != null && listState != null) {
-                item(key = "list.header") { ListHeader(listState, listActions, cover, wide = false, showTitle = false, songState) }
-                libraryListItems(listState, listActions, cover, wide = false, songState, entryReorder)
-                return@LazyColumn
-            }
-            if (itemVm != null) {
-                item(key = "item.page") { ItemPageContent(itemVm, actions::navigate, cover, wide = false, showTitle = false) }
-                return@LazyColumn
-            }
-            when (top) {
-                is NavEntry.Pane -> when (top.pane) {
-                    MobilePane.LIBRARY -> libraryList(state, actions, playlistReorder)
-                    MobilePane.ROOMS -> if (roomsVm != null && roomsState != null) {
-                        roomListItems(roomsState, roomsVm, "narrow.rooms") { r ->
-                            Link(r.name, badge = r.listeners.toString(), tag = "narrow.room." + r.id) { actions.navigate(r.route) }
+            LazyColumn(
+                Modifier.weight(1f).fillMaxWidth().let { m -> reorder?.let { m.reorderContainer(it) } ?: m }.panelDragContainer(panelDrag).testTag("narrow.list"),
+                state = list,
+            ) {
+                item(key = LARGE_TITLE) {
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp).testTag("narrow.largeTitle"),
+                    )
+                }
+                if (listActions != null && listState != null) {
+                    item(key = "list.header") { ListHeader(listState, listActions, cover, wide = false, showTitle = false, songState) }
+                    libraryListItems(listState, listActions, cover, wide = false, songState, entryReorder)
+                    return@LazyColumn
+                }
+                if (itemVm != null) {
+                    item(key = "item.page") { ItemPageContent(itemVm, actions::navigate, cover, wide = false, showTitle = false) }
+                    return@LazyColumn
+                }
+                when (top) {
+                    is NavEntry.Pane -> when (top.pane) {
+                        MobilePane.LIBRARY -> libraryList(state, actions, playlistReorder)
+                        MobilePane.ROOMS -> if (roomsVm != null && roomsState != null) {
+                            roomListItems(roomsState, roomsVm, "narrow.rooms") { r ->
+                                Link(r.name, badge = r.listeners.toString(), tag = "narrow.room." + r.id) { actions.navigate(r.route) }
+                            }
+                        } else {
+                            roomList(state, actions)
                         }
-                    } else {
-                        roomList(state, actions)
+                        MobilePane.ACCOUNT -> accountList(state, actions)
+                        MobilePane.NOW -> Unit
                     }
-                    MobilePane.ACCOUNT -> accountList(state, actions)
-                    MobilePane.NOW -> Unit
-                }
-                is NavEntry.Screen -> if (top.route is Route.Rooms && roomsVm != null && roomsState != null) {
-                    roomsScreenItems(roomsState, roomsVm, actions::navigate)
-                } else {
-                    routeScreen(top.route, state, actions, cover, panelDrag)
+                    is NavEntry.Screen -> if (top.route is Route.Rooms && roomsVm != null && roomsState != null) {
+                        roomsScreenItems(roomsState, roomsVm, actions::navigate)
+                    } else {
+                        routeScreen(top.route, state, actions, cover, panelDrag)
+                    }
                 }
             }
+            listVm?.let { SongSelectionBar(songState, it.songs) }
         }
-        listVm?.let { SongSelectionBar(songState, it.songs) }
     }
     listVm?.let { SongDialogs(songState, it.songs) }
 }
@@ -424,15 +432,20 @@ private fun LazyListScope.routeScreen(route: Route, state: FrameState, actions: 
                     Button(onClick = { actions.join(route.ref) }, modifier = Modifier.padding(16.dp).testTag("narrow.join")) { Text(T.JOIN) }
                 }
             } else {
-                // This Room: Leave, the queue and the people (the room view's video and Request Link come with its step).
+                // This Room, the room view (its video area is above the list): Leave, the request parts (quick
+                // output buttons, Request Link, the viewer URL) right under the video, the queue, the people, Earlier.
                 if (panel.canLeave) {
                     item(key = "leave") {
                         TextButton(onClick = actions::leave, modifier = Modifier.padding(horizontal = 8.dp).testTag("narrow.leave")) { Text(T.LEAVE) }
                     }
                 }
-                panelItems(panel, PanelTab.QUEUE, cover, actions, drag, prefix = "q.")
+                state.roomView?.let { rv ->
+                    item(key = "request") { RequestParts(rv, actions, Modifier.padding(horizontal = 16.dp)) }
+                }
+                panelItems(panel, PanelTab.QUEUE, cover, actions, drag, prefix = "q.", nowButtons = state.roomView == null)
                 item(key = "h:people") { SectionTitle(PanelTab.ROOM.label) }
                 panelItems(panel, PanelTab.ROOM, cover, actions, prefix = "r.", header = false)
+                earlierItems(panel, cover, actions, prefix = "e.")
                 state.error?.let { e ->
                     item(key = "error") {
                         Text(e, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,

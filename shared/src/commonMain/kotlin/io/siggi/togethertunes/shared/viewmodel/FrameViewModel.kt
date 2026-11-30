@@ -16,6 +16,7 @@ import io.siggi.togethertunes.shared.frame.FrameRoom
 import io.siggi.togethertunes.shared.frame.FrameRoomOpener
 import io.siggi.togethertunes.shared.frame.FrameRooms
 import io.siggi.togethertunes.shared.frame.LocalAutoplay
+import io.siggi.togethertunes.shared.frame.RoomOutputsApi
 import io.siggi.togethertunes.shared.frame.RoomPanelApi
 import io.siggi.togethertunes.shared.alone.roomItemOf
 import io.siggi.togethertunes.shared.api.model.PlaylistBuiltin
@@ -211,6 +212,8 @@ data class FrameState(
     val error: String? = null,
     /** Leave's fork / restore question (or a deleted room's, which can't be cancelled), until answered. */
     val leave: LeaveOffer? = null,
+    /** The room view's own parts while a room is open here (its queue, people and Earlier are [panel]'s). */
+    val roomView: RoomViewState? = null,
 )
 
 /**
@@ -269,6 +272,8 @@ class FrameViewModel(
     private val localRooms: FrameRooms? = null,
     /** The right panel's server calls: Recents alone and the moderation menu (null: neither). */
     panelApi: RoomPanelApi? = null,
+    /** The room view's output calls: the quick output buttons (null: none). */
+    outputsApi: RoomOutputsApi? = null,
 ) {
     private val libraryApi: LibraryApi? = libraryApi
 
@@ -293,6 +298,8 @@ class FrameViewModel(
     private var sidebarTab = SidebarTab.LIBRARY
     /** The right panel's queue, Recents and people, and their actions. */
     val panel: RoomPanel = RoomPanel(panelApi, scope, panelHost())
+    /** The room view's video area, Request Link and quick output buttons, and their actions. */
+    val roomView: RoomViewModel = RoomViewModel(outputsApi, scope, roomViewHost(), nowMs, if (tickMs > 0) RoomViewModel.LOOKUP_TICK_MS else 0L)
     private var autoplayJob: Job? = null
     private var watchJob: Job? = null
 
@@ -733,6 +740,13 @@ class FrameViewModel(
         override fun changed() = redraw()
     }
 
+    /** The room view's view of the frame. */
+    private fun roomViewHost(): RoomViewHost = object : RoomViewHost {
+        override val room: FrameRoom? get() = this@FrameViewModel.room
+        override fun absoluteUrl(path: String): String = api.absoluteUrl(path)
+        override fun changed() = redraw()
+    }
+
     /** The right panel's view of the frame. */
     private fun panelHost(): PanelHost = object : PanelHost {
         override val room: FrameRoom? get() = this@FrameViewModel.room
@@ -923,6 +937,7 @@ class FrameViewModel(
         autoplayJob = null
         autoplayLoaded.clear()
         panel.roomChanged()
+        roomView.roomChanged()
         room?.close()
         room = null
         snap = null
@@ -1051,6 +1066,8 @@ class FrameViewModel(
         if (closed) return
         val s = build()
         mutableState.value = s
+        // The room view's outputs load after drawing (an answer draws again).
+        room?.let { roomView.afterDraw(it, snap?.state) }
         // The panel's hearts: whether each song is liked is asked once (a redraw follows the answer).
         val p = s.panel ?: return
         if (!canHeartNow()) return
@@ -1061,14 +1078,16 @@ class FrameViewModel(
         val route = nav.state.value.route
         val s = snap
         val r = room
+        val panelState = if (r != null) buildPanel(r, s) else null
         return FrameState(
             user = user,
             accountMenu = accountMenu(me, debugMenu),
             sidebar = buildSidebar(route),
-            panel = if (r != null) buildPanel(r, s) else null,
+            panel = panelState,
             player = buildPlayer(r, s, route),
             error = error,
             leave = leaveQuestion,
+            roomView = if (r != null) roomView.build(r, s?.state, panelState?.video == true) else null,
         )
     }
 
