@@ -23,6 +23,7 @@ struct WideFrameView: View {
             PlayerBarView(model: model)
         }
         .playlistDialogs(model)
+        .addLinkDialogs(model)
         .onChange(of: searchRouteQuery) { q in
             // The field shows the search shown (and empties when another screen is chosen).
             searchText = q

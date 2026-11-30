@@ -17,6 +17,7 @@ struct NarrowFrameView: View {
     var body: some View {
         tabs
             .playlistDialogs(model)
+            .addLinkDialogs(model)
             .sheet(isPresented: $menuShown) {
                 PlayerMenuSheet(model: model) { menuShown = false }
             }

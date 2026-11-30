@@ -253,7 +253,7 @@ private struct ListHeaderView: View {
         return true
         #else
         let s = list.state
-        return s.backToShows || s.playlistHeader || list.songs.addAll || !s.summary.isEmpty || (frame.state.error != nil && !(wide && frame.state.panel != nil))
+        return s.backToShows || s.playlistHeader || list.songs.addAll || s.addLink != nil || !s.summary.isEmpty || (frame.state.error != nil && !(wide && frame.state.panel != nil))
             || list.songs.notice != nil || list.songs.error != nil || s.loadingText != nil || s.failure != nil || s.isEmpty
         #endif
     }
@@ -269,6 +269,27 @@ private struct ListHeaderView: View {
             texts
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// + Add from link and Add All's buttons.
+    @ViewBuilder
+    private var actionRow: some View {
+        if list.state.addLink != nil {
+            Button(AT.BUTTON) { list.viewModel.addFromLink() }
+                .lineLimit(1)
+                .accessibilityIdentifier("list.addLink")
+        }
+        if list.songs.addAll {
+            HStack(spacing: 8) {
+                Text(ST.ADD_ALL).font(.caption).foregroundColor(.secondary)
+                Button(ST.IN_ORDER) { list.interactions.addAll(shuffle: false) }
+                    .accessibilityIdentifier("list.addAll.inOrder")
+                Button(ST.SHUFFLED) { list.interactions.addAll(shuffle: true) }
+                    .accessibilityIdentifier("list.addAll.shuffled")
+            }
+            .lineLimit(1)
+            .disabled(list.songs.addingAll)
+        }
     }
 
     private var texts: some View {
@@ -288,18 +309,19 @@ private struct ListHeaderView: View {
             if !s.summary.isEmpty {
                 Text(s.summary).foregroundColor(.secondary).accessibilityIdentifier("list.summary")
             }
-            if list.songs.addAll {
-                // Add All (an own playlist with songs): to the room's queue in order or shuffled.
-                HStack(spacing: 8) {
-                    Text(ST.ADD_ALL).font(.caption).foregroundColor(.secondary)
-                    Button(ST.IN_ORDER) { list.interactions.addAll(shuffle: false) }
-                        .accessibilityIdentifier("list.addAll.inOrder")
-                    Button(ST.SHUFFLED) { list.interactions.addAll(shuffle: true) }
-                        .accessibilityIdentifier("list.addAll.shuffled")
+            if s.addLink != nil || list.songs.addAll {
+                // The action row: + Add from link (All My Songs, own playlists and Liked Songs, with the right to add
+                // links), then Add All (an own playlist with songs): to the room's queue in order or shuffled. Narrow:
+                // Add All goes under the button (one row doesn't fit beside the cover).
+                if wide {
+                    HStack(spacing: 8) { actionRow }
+                        .buttonStyle(.bordered)
+                        .padding(.top, 2)
+                } else {
+                    VStack(alignment: .leading, spacing: 8) { actionRow }
+                        .buttonStyle(.bordered)
+                        .padding(.top, 2)
                 }
-                .buttonStyle(.bordered)
-                .disabled(list.songs.addingAll)
-                .padding(.top, 2)
             }
             if let error = frame.state.error, !(wide && frame.state.panel != nil) {
                 Text(error).font(.callout).foregroundColor(.red).accessibilityIdentifier("middle.error")

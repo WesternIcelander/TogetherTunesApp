@@ -83,11 +83,14 @@ final class FrameModel: ObservableObject {
     @Published private(set) var nav: NavState
     /// The account's bearer header for covers (nil until known).
     @Published private(set) var imageHeaders: [String: String]?
+    /// The Add from link dialog (nil when the frame has none).
+    let addLink: AddLinkModel?
     private var tasks: [Task<Void, Never>] = []
 
     init(viewModel: FrameViewModel, players: AVPlatformPlayerFactory) {
         self.viewModel = viewModel
         self.players = players
+        addLink = viewModel.addLink.map { AddLinkModel(vm: $0) }
         state = viewModel.state.value
         progress = viewModel.progress.value
         nav = viewModel.nav.state.value
