@@ -925,6 +925,15 @@ Steps:
     3. Then the rest of the file, from the position to the end and then from the start to the position, in the background, so the cached file becomes complete and later plays (or a seek back) are local.
     - A file whose `moov` turns out to be at the end (not expected from this server, but uploads' originals may be like that) works too: the player asks for that range first, and the reader fetches whatever is asked for first.
   - **Seeks:** a seek moves the read-ahead to the new position, and the downloaded blocks stay.
+  - **Reads of bytes that aren't stored yet wait**, like a slow stream:
+    - The missing range goes to the front of the queue, and the background download of that file yields.
+    - The bytes are handed to the waiting read **as they arrive** from the in-flight response, not after the whole block or request is written.
+    - Meanwhile the player plays from its buffer, and shows buffering if the buffer runs dry. The sync engine treats that as a waiting player, and re-seeks when the data is back (as with A2/A3's stuck seeks).
+  - **Cancellation:** a seek away, a file switch or an unload cancels the player's pending reads (ExoPlayer `close()`, mpv's `cancel_fn`, the resource loader's `didCancel`). Their urgent priority goes away and the download returns to background order.
+  - **Errors:** a waiting read never hangs.
+    - It fails with an I/O error after a timeout, or at once when the app already knows it's offline.
+    - The player's error then goes to the existing handling: a retry or reload online, or offline the room fork / alone mode moving on to the next entry it has locally.
+  - **Offline:** only complete files count as available offline. A partially cached entry is treated as not local, so playback never stops partway through a song.
   - **Which files:** the file the player picks (`audio.m4a`, `audio-only.m4a`, `mezz.mp4` or the original), by the same source choice as before (A2).
   - **Signed URLs:** none are needed, since the reader sends the bearer header itself. Signed URLs stay as the fallback when the reader can't be used.
   - **The file's media version is part of its key**, so a new version never mixes blocks with the old one.
@@ -935,7 +944,10 @@ Steps:
     - seeks backwards and forwards;
     - two readers of one file;
     - a restart resuming from the map;
-    - no byte fetched twice (the fake server counts the bytes served).
+    - no byte fetched twice (the fake server counts the bytes served);
+    - a read waiting on a slow block getting its bytes as they arrive;
+    - cancellation;
+    - the timeout and the offline fail-fast.
 - [ ] Play while downloading, the players: each player reads through the shared range reader with a small adapter, so the stores, the order and the counting stay in `shared/`:
   - **Apple (AVPlayer):** an `AVAssetResourceLoaderDelegate` on a custom URL scheme (`ttcache://…`) answers AVPlayer's content-information and data requests from the range reader. The item's real content length and type come from the server's answer.
   - **Android (ExoPlayer):** a custom `DataSource` over the range reader (not ExoPlayer's own `SimpleCache`, so there is one store format on every platform).
