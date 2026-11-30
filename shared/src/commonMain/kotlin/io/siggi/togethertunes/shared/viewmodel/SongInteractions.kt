@@ -84,6 +84,8 @@ data class SongInteractionState(
     val addAll: Boolean = false,
     /** Add All is running (its buttons are disabled). */
     val addingAll: Boolean = false,
+    /** Counts the items whose linked media have loaded ([SongInteractions.loadLinks]): a native menu built from [SongInteractions.menuFor] is built again. */
+    val linksLoaded: Int = 0,
 )
 
 /**
@@ -111,6 +113,7 @@ class SongInteractions(
     private var setting: String? = null
     private var settingLoaded = false
     private val links = HashMap<String, List<ItemLink>>()
+    private val loadingLinks = HashSet<String>()
     private var playlistId: String? = null
     private var closed = false
 
@@ -215,6 +218,22 @@ class SongInteractions(
         update { it.copy(selecting = on).withSelection() }
     }
 
+    /**
+     * The selection is now exactly [keys] (a native list's or table's own selection: Shift / Cmd-click and the arrow
+     * keys in a Mac table, the checkmarks of an edit mode). Rows still selected keep their place in the selection;
+     * the new ones follow in the list's order. Keys of rows the list doesn't have are ignored.
+     */
+    fun setSelected(keys: Set<String>) {
+        val order = keys()
+        val now = selection.toSet()
+        if (now == keys.intersect(order.toSet())) return
+        for (k in now) if (k !in keys) selection.toggle(k)
+        val added = order.filter { it in keys && !selection.has(it) }
+        for (k in added) selection.toggle(k)
+        if (added.isNotEmpty()) anchor = added.last() else if (selection.size == 0) anchor = null
+        update { it.withSelection() }
+    }
+
     /** Selects or deselects [key] (a checkbox, a tap in the Select mode). */
     fun toggleSelected(key: String) {
         selection.toggle(key)
@@ -286,6 +305,38 @@ class SongInteractions(
     fun closeMenu() = update { it.copy(menu = null) }
 
     /**
+     * [row]'s menu as known now, for a native menu that is built when it shows (SwiftUI's `contextMenu` and `Menu`):
+     * the song's own entries and, once [loadLinks] has loaded them, its linked media's (until then neither those
+     * nor Find a music video…, which needs to know there is no linked video). Choose with [chooseFor].
+     */
+    fun menuFor(row: LibraryRow): List<SongMenuEntry> = menuEntries(row, links[row.itemId])
+
+    /** Whether [row]'s linked media are known ([menuFor] has its whole menu). */
+    fun linksKnown(row: LibraryRow): Boolean = links.containsKey(row.itemId)
+
+    /**
+     * Loads [row]'s linked media once (none when that fails), for [menuFor]; [SongInteractionState.linksLoaded] then
+     * counts up so the menu is built again. Called when a native menu shows or is about to (the pointer over a row).
+     */
+    fun loadLinks(row: LibraryRow) {
+        val id = row.itemId
+        if (closed || links.containsKey(id) || !loadingLinks.add(id)) return
+        scope.launch {
+            val linked = try {
+                api.itemLinks(id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            } finally {
+                loadingLinks.remove(id)
+            }
+            links[id] = linked
+            update { it.copy(linksLoaded = it.linksLoaded + 1) }
+        }
+    }
+
+    /**
      * [entry] of the open menu was chosen: does it (adds, Open through [open], removals, Select); a copy or an
      * external link is returned for the platform to do.
      */
@@ -293,6 +344,16 @@ class SongInteractions(
         val menu = mutableState.value.menu ?: return null
         update { it.copy(menu = null) }
         val row = rows().firstOrNull { it.key == menu.key } ?: return null
+        return chooseFor(row, entry, wide, open)
+    }
+
+    /**
+     * [entry] of [row]'s native menu ([menuFor]) was chosen: as [choose]. The menu was the system's, so nothing
+     * of [SongInteractionState.menu] is involved.
+     */
+    fun chooseFor(row: LibraryRow, entry: SongMenuEntry, wide: Boolean, open: (Route) -> Unit): SongEffect? {
+        if (closed || rows().none { it.key == row.key }) return null
+        if (mutableState.value.menu != null) update { it.copy(menu = null) }
         val item = row.summary
         val linked = links[row.itemId].orEmpty()
         fun target(id: String): ItemSummary = linked.firstOrNull { it.item?.id == id }?.item?.let { l ->
@@ -340,15 +401,16 @@ class SongInteractions(
 
     // ---- Internals ----
 
-    private fun menuEntries(row: LibraryRow, linked: List<ItemLink>): List<SongMenuEntry> {
+    /** [row]'s menu with its linked media [linked]; null: not known yet (no linked entries, no Find a music video…). */
+    private fun menuEntries(row: LibraryRow, linked: List<ItemLink>?): List<SongMenuEntry> {
         val room = host?.room
         return songMenuEntries(
             room = room != null,
             alone = room?.isAlone() == true,
             place = place,
             signedIn = host?.signedIn == true,
-            importLinks = host?.canImportLinks == true,
-            links = linked,
+            importLinks = host?.canImportLinks == true && linked != null,
+            links = linked.orEmpty(),
         ).filter { e ->
             // Remove from playlist needs the entry (a playlist's row).
             !(e is SongMenuEntry.Song && e.action == SongAction.REMOVE_FROM_PLAYLIST && row.entryId == null)

@@ -147,7 +147,9 @@ private struct NarrowScreenView: View {
                 .navigationTitle(p.pane.title)
                 .navigationBarTitleDisplayMode(.large)
         case .screen(let s):
-            if let search = s.route as? Route.Search {
+            if let lists = model.viewModel.library, isLibraryList(route: s.route) {
+                LibraryListScreen(frame: model, lists: lists, route: s.route, wide: false)
+            } else if let search = s.route as? Route.Search {
                 list { errorRow }
                     .navigationTitle(model.title(s.route))
                     .navigationBarTitleDisplayMode(.large)

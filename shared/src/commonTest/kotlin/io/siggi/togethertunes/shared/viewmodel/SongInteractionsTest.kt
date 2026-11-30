@@ -466,4 +466,67 @@ class SongInteractionsTest {
         e.api.playlist = PlaylistWithEntries("p2", "Empty")
         assertEquals(false, e.vm(Route.Playlist("p2")).songs.state.value.addAll)
     }
+
+    @Test
+    fun aNativeMenuIsTheOwnEntriesUntilTheLinksHaveLoadedThenTheWholeMenu() = env { e ->
+        e.api.links = mapOf("i1" to listOf(
+            ItemLink("l1", "music_video", LinkedItem("mv1", "One (Video)", status = "ready", mediaType = "music_video")),
+        ))
+        e.host.canImportLinks = true
+        val vm = e.vm(Route.Playlist("p1"))
+        val songs = vm.songs
+        val one = e.row(vm, "e1")
+        val two = e.row(vm, "e2")
+        assertEquals(false, songs.linksKnown(one))
+        assertEquals(listOf("Add to Queue", "Open", "Copy link", "Remove from playlist", "Select"), songs.menuFor(two).map { it.label },
+            "no Find a music video… before it is known there is no linked video")
+        songs.loadLinks(one)
+        songs.loadLinks(one)
+        songs.loadLinks(two)
+        runCurrent()
+        assertEquals(1, e.api.calls.count { it == "links i1" }, "loaded once")
+        assertEquals(2, songs.state.value.linksLoaded)
+        assertEquals(true, songs.linksKnown(one))
+        assertEquals(listOf("Add to Queue", "Add Music Video to Queue", "Open", "Copy link", "Remove from playlist", "Select"),
+            songs.menuFor(one).map { it.label })
+        assertTrue(songs.menuFor(two).contains(SongMenuEntry.FindVideo))
+        // chosen from the native menu: the linked video is requested, Copy link is the platform's
+        songs.chooseFor(one, songs.menuFor(one)[1], wide = true) { e.opened += it }
+        runCurrent()
+        assertEquals(listOf("add mv1"), e.room.summary())
+        assertEquals(SongEffect.Copy("https://tunes.example/items/i2"), songs.chooseFor(two, SongMenuEntry.Song(SongAction.COPY_LINK), wide = true) { })
+        songs.chooseFor(two, SongMenuEntry.Song(SongAction.OPEN), wide = true) { e.opened += it }
+        assertEquals(listOf<Route>(Route.Item("i2")), e.opened)
+        assertNull(songs.state.value.menu)
+        // a failed load is an empty list (no linked entries), as for the shared menu
+        e.api.links = emptyMap()
+        e.host.canImportLinks = false
+    }
+
+    @Test
+    fun aNativeSelectionReplacesTheSelectionAndKeepsTheListOrderForTheAdds() = env { e ->
+        val vm = e.vm()
+        val songs = vm.songs
+        songs.setSelected(setOf("3", "1"))
+        assertEquals(setOf("1", "3"), songs.state.value.selected)
+        assertEquals("2 songs selected", songs.state.value.barText)
+        songs.setSelected(setOf("3", "2", "nope"))
+        assertEquals(setOf("2", "3"), songs.state.value.selected, "rows the list doesn't have are ignored")
+        // Shift-click from the anchor (the row the native change added, 2) still works after it
+        songs.click(e.row(vm, "1"), Mods(shift = true), onTitle = true, wide = true) { }
+        assertEquals(setOf("1", "2"), songs.state.value.selected)
+        songs.click(e.row(vm, "3"), Mods(ctrl = true), onTitle = true, wide = true) { }
+        songs.addSelected()
+        runCurrent()
+        assertEquals(listOf("add i1", "add i2", "add i3"), e.room.summary())
+        songs.setSelected(emptySet())
+        assertNull(songs.state.value.barText)
+        // in the Select mode an empty selection keeps the bar
+        songs.setSelecting(true)
+        songs.setSelected(setOf("2"))
+        assertEquals("1 selected", songs.state.value.barText)
+        songs.setSelected(emptySet())
+        assertEquals("Tap songs to select them", songs.state.value.barText)
+        assertEquals(true, songs.state.value.selecting)
+    }
 }

@@ -1,0 +1,89 @@
+import Shared
+import SwiftUI
+#if os(iOS)
+import UIKit
+#else
+import AppKit
+#endif
+
+/// The library lists' texts (shared).
+let LT = LibraryListViewModel.companion
+/// The song interactions' texts (shared).
+let ST = SongInteractions.companion
+
+/// One library list for SwiftUI: the shared `LibraryListViewModel` of `route` (from the frame's `LibraryLists`, which
+/// keeps only the list shown), its state and its song interactions' state. A screen that shows again (a tab chosen
+/// again, a pop back to it) takes the list's view model again: when another list was shown in between, that is a
+/// new one and the list loads again, as on the web.
+@MainActor
+final class LibraryListModel: ObservableObject {
+    let route: Route
+    private let lists: LibraryLists
+    private(set) var viewModel: LibraryListViewModel
+    @Published private(set) var state: LibraryListState
+    @Published private(set) var songs: SongInteractionState
+    private var tasks: [Task<Void, Never>] = []
+
+    /// `route` must be a library list (`isLibraryList`).
+    init(lists: LibraryLists, route: Route, viewModel: LibraryListViewModel) {
+        self.lists = lists
+        self.route = route
+        self.viewModel = viewModel
+        state = viewModel.state.value
+        songs = viewModel.songs.state.value
+        observe()
+    }
+
+    /// The screen shows (again): the list kept for its route.
+    func appear() {
+        guard let vm = lists.list(route: route), vm !== viewModel else { return }
+        viewModel = vm
+        state = vm.state.value
+        songs = vm.songs.state.value
+        observe()
+    }
+
+    var interactions: SongInteractions { viewModel.songs }
+
+    /// The row with `key`, if the list has it.
+    func row(_ key: String) -> LibraryRow? { state.rows.first { $0.key == key } }
+
+    private func observe() {
+        for t in tasks { t.cancel() }
+        let vm = viewModel
+        tasks = [
+            Task { [weak self] in
+                for await s in vm.state { self?.state = s }
+            },
+            Task { [weak self] in
+                for await s in vm.songs.state { self?.songs = s }
+            },
+        ]
+    }
+
+    deinit {
+        for t in tasks { t.cancel() }
+    }
+}
+
+/// The modifier keys held now (a click's Shift / Ctrl / Cmd on the Mac; none on iOS, where touch multi-selects in
+/// the Select mode).
+func currentMods() -> Mods {
+    #if os(macOS)
+    let f = NSEvent.modifierFlags
+    return Mods(shift: f.contains(.shift), ctrl: f.contains(.control), meta: f.contains(.command))
+    #else
+    return Mods.companion.NONE
+    #endif
+}
+
+/// Copies `text` to the system clipboard; whether that worked.
+func copyToClipboard(_ text: String) -> Bool {
+    #if os(iOS)
+    UIPasteboard.general.string = text
+    return true
+    #else
+    NSPasteboard.general.clearContents()
+    return NSPasteboard.general.setString(text, forType: .string)
+    #endif
+}

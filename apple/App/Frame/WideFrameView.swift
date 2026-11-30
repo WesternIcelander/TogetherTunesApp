@@ -203,13 +203,24 @@ private struct SidebarView: View {
 
 // ---- Middle ----
 
-/// The middle: the screen shown. The screens themselves come with A5 (library), A6 (rooms), A7 (search) and A8
-/// (account); for now its title, the room list, and Join on a room's view that isn't open here.
+/// The middle: the screen shown. The library lists are `LibraryListScreen`; the other screens come with A5 (the
+/// item page), A6 (rooms), A7 (search) and A8 (account): for now their title, the room list, and Join on a room's
+/// view that isn't open here.
 private struct MiddleView: View {
     @ObservedObject var model: FrameModel
 
     var body: some View {
         let route = model.route
+        if let lists = model.viewModel.library, isLibraryList(route: route) {
+            LibraryListScreen(frame: model, lists: lists, route: route, wide: true)
+                .id(route.path)
+        } else {
+            screen(route)
+        }
+    }
+
+    /// The screens that aren't built yet: their titles, the room list and Join.
+    private func screen(_ route: Route) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 #if os(macOS)
