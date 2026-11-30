@@ -85,6 +85,8 @@ class LibraryListTest {
         override suspend fun unlike(itemId: String) = Unit
         override suspend fun playlistsHolding(itemId: String): List<String> = emptyList()
         override suspend fun removeFromLibrary(itemId: String) = Unit
+        override suspend fun moveEntries(playlistId: String, entryIds: List<String>, before: String?): PlaylistWithEntries =
+            throw ApiException(409, "conflict", "Not here")
     }
 
     private val api = FakeApi()
@@ -262,6 +264,7 @@ class LibraryListTest {
             "navigate" -> { navigated += (args[0] as Route).path; Unit }
             "title" -> screenTitle(args[0] as Route)
             "isThisRoom" -> false
+            "getPlaylists" -> null
             "hashCode" -> 0
             "equals" -> false
             "toString" -> "recorder"

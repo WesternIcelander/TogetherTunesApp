@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -62,6 +64,12 @@ interface LibraryListActions {
 
     /** The rows' interactions (null: the rows only open their items). */
     val songs: SongInteractions? get() = null
+
+    /** The playlist's rows [keys] dropped before [before] (null: at the end). */
+    fun moveEntries(keys: List<String>, before: String?) = Unit
+
+    /** The rows a drag starting on [key] carries. */
+    fun dragKeys(key: String): List<String> = listOf(key)
 }
 
 /** [vm]'s actions, with [navigate] the frame's. */
@@ -71,6 +79,24 @@ fun libraryListActions(vm: LibraryListViewModel, navigate: (Route) -> Unit): Lib
     override fun loadMore() = vm.loadMore()
     override fun retry() = vm.retry()
     override val songs: SongInteractions get() = vm.songs
+    override fun moveEntries(keys: List<String>, before: String?) = vm.moveEntries(keys, before)
+    override fun dragKeys(key: String): List<String> = vm.dragKeys(key)
+}
+
+/**
+ * The drag that reorders an own playlist's rows while it is in its own order ([LibraryListState.canReorder]) and
+ * not in the Select mode; null otherwise. [list] scrolls near its edges while a row is dragged.
+ */
+@Composable
+fun rememberEntryReorder(state: LibraryListState, songs: SongInteractionState, actions: LibraryListActions, list: LazyListState): ReorderState? {
+    val reorder = rememberReorderState(list)
+    if (!state.canReorder || songs.selecting || actions.songs == null) {
+        if (reorder.dragging != null) reorder.cancel()
+        return null
+    }
+    reorder.keys = state.rows.map { it.key }
+    reorder.onDrop = { moved, before -> actions.moveEntries(moved, before) }
+    return reorder
 }
 
 /** The wide layout's list for [vm]: its own scrolling column, the header first, and the selection bar below it. */
@@ -79,10 +105,16 @@ fun LibraryListScreen(vm: LibraryListViewModel, navigate: (Route) -> Unit, cover
     val state by vm.state.collectAsState()
     val songState by vm.songs.state.collectAsState()
     val actions = libraryListActions(vm, navigate)
+    val list = rememberLazyListState()
+    val reorder = rememberEntryReorder(state, songState, actions, list)
     Column(modifier.fillMaxSize().testTag("list.screen")) {
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(24.dp)) {
+        LazyColumn(
+            Modifier.weight(1f).fillMaxWidth().let { m -> reorder?.let { m.reorderContainer(it) } ?: m },
+            state = list,
+            contentPadding = PaddingValues(24.dp),
+        ) {
             item(key = "list.header") { ListHeader(state, actions, cover, wide = true, showTitle = true, songState) }
-            libraryListItems(state, actions, cover, wide = true, songState)
+            libraryListItems(state, actions, cover, wide = true, songState, reorder)
         }
         SongSelectionBar(songState, vm.songs)
     }
@@ -99,6 +131,8 @@ fun LazyListScope.libraryListItems(
     cover: CoverImage,
     wide: Boolean,
     songs: SongInteractionState = SongInteractionState(),
+    /** An own playlist's rows drag into a new order ([rememberEntryReorder]). */
+    reorder: ReorderState? = null,
 ) {
     songs.notice?.let { n -> item(key = "list.notice") { Muted(n, Modifier.testTag("list.notice")) } }
     songs.error?.let { e ->
@@ -146,7 +180,7 @@ fun LazyListScope.libraryListItems(
             }
         }
         items(section.rows, key = { "row:" + it.key }) { row ->
-            SongRowBox(row, actions, songs, wide) { gestures, titleModifier, onMore ->
+            SongRowBox(row, actions, songs, wide, reorder, actions::dragKeys) { gestures, titleModifier, onMore ->
                 if (wide) {
                     WideRow(row, cover, gestures, titleModifier, songs, onMore, actions.songs != null)
                 } else {

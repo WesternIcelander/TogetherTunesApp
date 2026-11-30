@@ -469,7 +469,8 @@ class SongInteractions(
 
     private fun keys(): List<String> = rows().map { it.key }
 
-    private fun showError(text: String) = update { it.copy(error = text, notice = null) }
+    /** Shows why an action on the list failed (the error line), until the next action. */
+    fun showError(text: String) = update { it.copy(error = text, notice = null) }
 
     private fun update(f: (SongInteractionState) -> SongInteractionState) {
         mutableState.value = f(mutableState.value)

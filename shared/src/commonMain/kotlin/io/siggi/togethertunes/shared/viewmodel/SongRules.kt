@@ -10,7 +10,7 @@ import io.siggi.togethertunes.shared.api.model.WaitingEntry
 // a title opens its item page, what double-click adds, Play now's place in the queue, the desktop's
 // multi-select (Shift / Ctrl / Cmd-click) and the Select mode's selection (`mobile.ts` `Selection`), and the
 // song menu's entries by place and room. The double-click action itself is `doubleClickAction`
-// (alone/AloneItems.kt). The playlist and queue-entry menus come with their steps (A5 playlists, A6 rooms).
+// (alone/AloneItems.kt). The playlist rules are PlaylistRules.kt; the queue-entry menu comes with A6.
 // Pure logic, ported with the web's test cases (SongRulesTest); the server enforces every rule.
 
 /**

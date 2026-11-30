@@ -278,4 +278,28 @@ class NavigatorTest {
         n.setNarrow(true)
         assertEquals(listOf(pane(MobilePane.LIBRARY), screen(Route.Songs)), n.state.value.stack(MobileTab.LIBRARY))
     }
+
+    @Test
+    fun aDeletedPlaylistLeavesTheHistoryAndTheStacks() {
+        val nav = Navigator(Route.Songs)
+        nav.navigate(Route.Playlist("p1"))
+        nav.navigate(Route.Movies)
+        nav.navigate(Route.Playlist("p1"))
+        nav.forget(Route.Playlist("p1"), Route.Songs)
+        var s = nav.state.value
+        assertEquals(listOf(Route.Songs, Route.Movies, Route.Songs), s.history, "shown: All My Songs instead")
+        assertEquals(listOf(NavEntry.Pane(MobilePane.LIBRARY), NavEntry.Screen(Route.Songs), NavEntry.Screen(Route.Movies)), s.stack(MobileTab.LIBRARY))
+        // not shown: it only goes
+        nav.navigate(Route.Playlist("p2"))
+        nav.navigate(Route.Liked)
+        nav.forget(Route.Playlist("p2"), Route.Songs)
+        s = nav.state.value
+        assertEquals(Route.Liked, s.route)
+        assertEquals(listOf(Route.Songs, Route.Movies, Route.Songs, Route.Liked), s.history)
+        // the last screen: the fallback stays
+        val only = Navigator(Route.Playlist("p3"))
+        only.forget(Route.Playlist("p3"), Route.Songs)
+        assertEquals(listOf(Route.Songs), only.state.value.history)
+        assertEquals(listOf(NavEntry.Pane(MobilePane.LIBRARY)), only.state.value.stack(MobileTab.LIBRARY))
+    }
 }

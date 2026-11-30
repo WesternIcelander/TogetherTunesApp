@@ -3,8 +3,6 @@ package io.siggi.togethertunes.shared.viewmodel
 import io.siggi.togethertunes.shared.api.ApiException
 import io.siggi.togethertunes.shared.api.model.ActorKind
 import io.siggi.togethertunes.shared.api.model.Me
-import io.siggi.togethertunes.shared.api.model.Playlist
-import io.siggi.togethertunes.shared.api.model.PlaylistBuiltin
 import io.siggi.togethertunes.shared.api.model.Room
 import io.siggi.togethertunes.shared.api.model.RoomItem
 import io.siggi.togethertunes.shared.api.model.RoomState
@@ -13,6 +11,8 @@ import io.siggi.togethertunes.shared.frame.FrameApi
 import io.siggi.togethertunes.shared.frame.FrameRoom
 import io.siggi.togethertunes.shared.frame.FrameRoomOpener
 import io.siggi.togethertunes.shared.library.LibraryApi
+import io.siggi.togethertunes.shared.library.PlaylistApi
+import io.siggi.togethertunes.shared.time.MonotonicClock
 import io.siggi.togethertunes.shared.nav.Route
 import io.siggi.togethertunes.shared.prefs.KeyValueStore
 import io.siggi.togethertunes.shared.room.QueueSections
@@ -49,11 +49,38 @@ enum class SidebarTab(val label: String) {
     ROOMS("Rooms"),
 }
 
-/** An entry of the Library tab: a library list, with a [count] (Uncategorized Items while there are any). */
-data class SidebarEntry(val route: Route, val label: String, val count: Int? = null, val selected: Boolean = false)
+/**
+ * An entry of the Library tab: a library list, with a [count] (Uncategorized Items while there are any). Liked
+ * Songs is drawn as its [playlist] row once that exists (its autoplay dot and menu).
+ */
+data class SidebarEntry(
+    val route: Route,
+    val label: String,
+    val count: Int? = null,
+    val selected: Boolean = false,
+    val playlist: SidebarPlaylist? = null,
+)
 
-/** One of the user's playlists in the Library tab. */
-data class SidebarPlaylist(val id: String, val name: String, val route: Route, val selected: Boolean = false)
+/** One of the user's playlists (or Liked Songs, [builtin]) in the Library tab ([PlaylistManager]). */
+data class SidebarPlaylist(
+    val id: String,
+    val name: String,
+    val route: Route,
+    /** Its screen is the one shown. */
+    val selected: Boolean = false,
+    /** Liked Songs (never renamed, deleted or dragged). */
+    val builtin: Boolean = false,
+    /** The autoplay dot: null without a room open here (no dot), else whether it is selected there. */
+    val autoplay: Boolean? = null,
+    /** It drags up and down in the sidebar (`PUT /api/playlists/order`). */
+    val draggable: Boolean = false,
+) {
+    /** The dot's accessibility label and tooltip, the row's tooltip, the ⋯ button's label. */
+    val dotLabel: String get() = PlaylistManager.dotLabel(name, autoplay == true)
+    val dotHint: String get() = PlaylistManager.dotHint(autoplay == true)
+    val hint: String? get() = PlaylistManager.rowHint(autoplay)
+    val moreLabel: String get() = PlaylistManager.moreFor(name)
+}
 
 /** A room in the Rooms tab, with its listener count; [current] is the room open here. */
 data class SidebarRoom(
@@ -72,6 +99,16 @@ data class SidebarState(
     val rooms: List<SidebarRoom> = emptyList(),
     /** "Loading…", "No rooms." or why the list couldn't be loaded; null while it shows rooms. */
     val roomsStatus: String? = null,
+    /** + New Playlist shows (the playlists can be managed). */
+    val newPlaylist: Boolean = false,
+    /** Other people's playlists selected for autoplay in the room open here ("Autoplay from others"). */
+    val others: List<OthersAutoplayRow> = emptyList(),
+    /** The open playlist menu. */
+    val playlistMenu: PlaylistMenuState? = null,
+    /** A playlist question (New, Rename, Delete) or alert waiting for an answer. */
+    val playlistDialog: PlaylistDialog? = null,
+    /** Why the last playlist action failed (the line under the playlists). */
+    val playlistError: String? = null,
 )
 
 /** The right panel's tabs; [narrowLabel] is the Now Playing tab's name for the queue ("Up Next"). */
@@ -235,13 +272,18 @@ class FrameViewModel(
     private val onFullscreen: () -> Unit = {},
     /** The library lists' server calls (null: the middle shows only the screens' titles). */
     libraryApi: LibraryApi? = null,
+    /** The playlist management's server calls (null: the playlists only open). */
+    playlistApi: PlaylistApi? = null,
+    nowMs: () -> Double = MonotonicClock::nowMs,
 ) {
     /** The library lists in the middle ([LibraryLists.list] for a list route), or null without [libraryApi]. */
     val library: LibraryLists? = libraryApi?.let { LibraryLists(it, scope, prefs, titleOf = ::title, host = songHost()) }
 
     private var me: Me? = null
     private var user: FrameUser? = initialUser
-    private var playlists: List<Playlist> = emptyList()
+
+    /** The Library tab's playlists: their dots, menus, questions, order and the others' autoplay playlists. */
+    val playlistManager: PlaylistManager = PlaylistManager(playlistApi, scope, playlistHost(), nowMs)
     private var uncategorized = 0
     private var roomList: List<Room>? = null
     private var roomsError: String? = null
@@ -504,7 +546,7 @@ class FrameViewModel(
      * playlist's or the room's name once known.
      */
     fun title(route: Route): String = when (route) {
-        is Route.Playlist -> playlists.firstOrNull { it.id == route.id }?.name ?: library?.loadedTitle(route) ?: PLAYLIST
+        is Route.Playlist -> playlistManager.playlists.firstOrNull { it.id == route.id && route.room == null }?.name ?: library?.loadedTitle(route) ?: PLAYLIST
         is Route.Show -> route.name
         is Route.Room, is Route.NowPlaying, is Route.RoomManage -> {
             val ref = route.roomRef.orEmpty()
@@ -558,6 +600,28 @@ class FrameViewModel(
         }
     }
 
+    /** The playlist management's view of the frame. */
+    private fun playlistHost(): PlaylistHost = object : PlaylistHost {
+        override val roomId: String? get() = room?.state?.value?.room?.id?.ifEmpty { null }
+        override val myId: String? get() = me?.id ?: user?.id
+        override val route: Route get() = nav.state.value.route
+
+        override fun navigate(route: Route) = this@FrameViewModel.navigate(route)
+
+        override fun forget(route: Route) {
+            nav.forget(route, Route.Songs)
+            redraw()
+        }
+
+        override suspend fun reloadLibrary() = loadLibrary()
+
+        override fun reloadList(route: Route) {
+            library?.reload()
+        }
+
+        override fun changed() = redraw()
+    }
+
     private class RoomSnapshot(
         val state: RoomState?,
         val stopped: String?,
@@ -597,6 +661,7 @@ class FrameViewModel(
             }.collect { s ->
                 if (room !== r) return@collect
                 snap = s
+                playlistManager.roomChanged()
                 s.state?.current?.item?.let { loadLike(it) }
                 tick()
                 redraw()
@@ -621,6 +686,7 @@ class FrameViewModel(
         room?.close()
         room = null
         snap = null
+        playlistManager.roomChanged()
         mute.current(null)
         mutableProgress.value = PlayerProgress()
     }
@@ -683,7 +749,7 @@ class FrameViewModel(
         try {
             val lists = api.playlists()
             val count = api.uncategorizedCount()
-            playlists = lists
+            playlistManager.setPlaylists(lists)
             uncategorized = count
             redraw()
         } catch (e: CancellationException) {
@@ -691,6 +757,7 @@ class FrameViewModel(
         } catch (_: Exception) {
             // Shown as it was; the next refresh tries again.
         }
+        playlistManager.loadSelections(force = true)
     }
 
     private suspend fun loadRooms() {
@@ -734,18 +801,18 @@ class FrameViewModel(
     }
 
     private fun buildSidebar(route: Route): SidebarState {
+        val pm = playlistManager
+        val likes = pm.likesRow(route)
         val library = LIBRARY_LINKS.map { l ->
             SidebarEntry(
                 route = l.route,
                 label = l.label,
                 count = if (l.route == Route.Uncategorized && uncategorized > 0) uncategorized else null,
                 selected = route == l.route || (route is Route.Show && l.route == Route.Shows),
+                playlist = if (l.route == Route.Liked) likes else null,
             )
         }
-        val own = playlists.filter { it.builtin != PlaylistBuiltin.LIKES }.map { p ->
-            val pr = Route.Playlist(p.id)
-            SidebarPlaylist(p.id, p.name, pr, selected = route is Route.Playlist && route.id == p.id)
-        }
+        val own = pm.ownRows(route)
         val list = roomList
         val roomsRows = list.orEmpty().map { rm ->
             SidebarRoom(
@@ -762,7 +829,18 @@ class FrameViewModel(
             list.isEmpty() -> NO_ROOMS
             else -> null
         }
-        return SidebarState(sidebarTab, library, own, roomsRows, status)
+        return SidebarState(
+            tab = sidebarTab,
+            library = library,
+            playlists = own,
+            rooms = roomsRows,
+            roomsStatus = status,
+            newPlaylist = pm.manages,
+            others = pm.othersRows(),
+            playlistMenu = pm.openMenu,
+            playlistDialog = pm.openDialog,
+            playlistError = pm.lastError,
+        )
     }
 
     private fun buildPanel(r: FrameRoom, s: RoomSnapshot?): PanelState {

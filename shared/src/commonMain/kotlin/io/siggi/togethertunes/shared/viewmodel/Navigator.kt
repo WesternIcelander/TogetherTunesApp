@@ -314,6 +314,23 @@ class Navigator(start: Route = Route.Songs) {
         if (s.canGoBack) back() else navigate(Route.Room(ref))
     }
 
+    /**
+     * [route] is gone (a deleted playlist): it leaves the wide history and every narrow back stack. When the wide
+     * layout showed it, [fallback] shows instead (the web replaces it with All My Songs); a narrow tab that
+     * showed it shows the screen below it.
+     */
+    fun forget(route: Route, fallback: Route) {
+        val s = mutableState.value
+        val shown = s.route == route
+        var history = s.history.filter { it != route }
+        if (shown || history.isEmpty()) {
+            history = if (history.lastOrNull() == fallback) history else history + fallback
+        }
+        val entry = NavEntry.Screen(route)
+        val stacks = s.stacks.mapValues { (tab, stack) -> stack.filter { it != entry }.ifEmpty { listOf(rootOf(tab)) } }
+        set(s.copy(history = history, stacks = stacks))
+    }
+
     private fun set(s: NavState) {
         mutableState.value = s
         onChange?.invoke(s)

@@ -75,6 +75,13 @@ import io.siggi.togethertunes.shared.viewmodel.LibraryListViewModel
 import io.siggi.togethertunes.shared.viewmodel.LibraryLists
 import io.siggi.togethertunes.shared.viewmodel.SongInteractionState
 import io.siggi.togethertunes.ui.library.ListHeader
+import io.siggi.togethertunes.ui.library.LibraryPlaylistRow
+import io.siggi.togethertunes.ui.library.PlaylistDialogs
+import io.siggi.togethertunes.ui.library.ReorderState
+import io.siggi.togethertunes.ui.library.playlistItems
+import io.siggi.togethertunes.ui.library.rememberEntryReorder
+import io.siggi.togethertunes.ui.library.rememberPlaylistReorder
+import io.siggi.togethertunes.ui.library.reorderContainer
 import io.siggi.togethertunes.ui.library.SongDialogs
 import io.siggi.togethertunes.ui.library.SongSelectionBar
 import io.siggi.togethertunes.ui.library.libraryListActions
@@ -173,6 +180,7 @@ fun NarrowFrame(
             BottomTabs(nav.tab, actions)
         }
     }
+    PlaylistDialogs(state.sidebar.playlistDialog, actions.playlists)
 }
 
 /** The large title's bottom edge, from the top of the list (the bar's bottom edge); scrolled away: above it. */
@@ -293,8 +301,17 @@ private fun NarrowScreen(
         return
     }
     val songState = listVm?.songs?.state?.collectAsState()?.value ?: SongInteractionState()
+    val listActions = listVm?.let { libraryListActions(it, actions::navigate) }
+    // A playlist's rows or, on the Library pane, the playlists drag into a new order.
+    val entryReorder = if (listState != null && listActions != null) rememberEntryReorder(listState, songState, listActions, list) else null
+    val libraryPane = top is NavEntry.Pane && top.pane == MobilePane.LIBRARY
+    val playlistReorder = if (libraryPane) rememberPlaylistReorder(state.sidebar, actions.playlists, list) else null
+    val reorder = entryReorder ?: playlistReorder
     Column(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("narrow.list"), state = list) {
+        LazyColumn(
+            Modifier.weight(1f).fillMaxWidth().let { m -> reorder?.let { m.reorderContainer(it) } ?: m }.testTag("narrow.list"),
+            state = list,
+        ) {
             item(key = LARGE_TITLE) {
                 Text(
                     title,
@@ -303,15 +320,14 @@ private fun NarrowScreen(
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp).testTag("narrow.largeTitle"),
                 )
             }
-            if (listVm != null && listState != null) {
-                val listActions = libraryListActions(listVm, actions::navigate)
+            if (listActions != null && listState != null) {
                 item(key = "list.header") { ListHeader(listState, listActions, cover, wide = false, showTitle = false, songState) }
-                libraryListItems(listState, listActions, cover, wide = false, songState)
+                libraryListItems(listState, listActions, cover, wide = false, songState, entryReorder)
                 return@LazyColumn
             }
             when (top) {
                 is NavEntry.Pane -> when (top.pane) {
-                    MobilePane.LIBRARY -> libraryList(state, actions)
+                    MobilePane.LIBRARY -> libraryList(state, actions, playlistReorder)
                     MobilePane.ROOMS -> roomList(state, actions)
                     MobilePane.ACCOUNT -> accountList(state, actions)
                     MobilePane.NOW -> Unit
@@ -324,14 +340,22 @@ private fun NarrowScreen(
     listVm?.let { SongDialogs(songState, it.songs) }
 }
 
-private fun LazyListScope.libraryList(state: FrameState, actions: FrameActions) {
+private fun LazyListScope.libraryList(state: FrameState, actions: FrameActions, reorder: ReorderState?) {
     items(state.sidebar.library, key = { "lib:" + it.route.path }) { e ->
-        Link(e.label, badge = e.count?.toString(), tag = "narrow.lib." + e.route.path) { actions.navigate(e.route) }
+        val p = e.playlist
+        if (p != null && actions.playlists != null) {
+            LibraryPlaylistRow(p, state.sidebar, actions.playlists, narrow = true, navigate = actions::navigate)
+        } else {
+            Link(e.label, badge = e.count?.toString(), tag = "narrow.lib." + e.route.path) { actions.navigate(e.route) }
+        }
     }
-    // + New Playlist comes with the playlist step (A5).
-    items(state.sidebar.playlists, key = { "pl:" + it.id }) { p ->
-        Link(p.name, tag = "narrow.playlist." + p.id) { actions.navigate(p.route) }
+    if (actions.playlists == null) {
+        items(state.sidebar.playlists, key = { "pl:" + it.id }) { p ->
+            Link(p.name, tag = "narrow.playlist." + p.id) { actions.navigate(p.route) }
+        }
+        return
     }
+    playlistItems(state.sidebar, actions.playlists, reorder, narrow = true, navigate = actions::navigate)
 }
 
 private fun LazyListScope.roomList(state: FrameState, actions: FrameActions) {

@@ -100,6 +100,8 @@ class SongRowsTest {
         override suspend fun removeFromLibrary(itemId: String) {
             calls += "removeFromLibrary $itemId"
         }
+        override suspend fun moveEntries(playlistId: String, entryIds: List<String>, before: String?): PlaylistWithEntries =
+            throw ApiException(409, "conflict", "Not here")
     }
 
     private class FakeRoom : FrameRoom {

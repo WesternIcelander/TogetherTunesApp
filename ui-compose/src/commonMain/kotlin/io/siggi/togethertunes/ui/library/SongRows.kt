@@ -88,7 +88,10 @@ private class RowPlaces {
 
 /**
  * A song row with its interactions and its menu: [content] draws the row with the [gestures] modifier on the
- * whole row, the title modifier on the title cell (wide), and the ⋯ button's action.
+ * whole row, the title modifier on the title cell (wide), and the ⋯ button's action. With [reorder] (an own
+ * playlist in its own order) the row drags into a new place: with the mouse by moving it while pressed, on touch
+ * by moving it after a long press (a long press let go without moving opens the menu, as before); the rows a drag
+ * carries are [dragKeys]'s.
  */
 @Composable
 internal fun SongRowBox(
@@ -96,6 +99,8 @@ internal fun SongRowBox(
     actions: LibraryListActions,
     songState: SongInteractionState,
     wide: Boolean,
+    reorder: ReorderState? = null,
+    dragKeys: (String) -> List<String> = { listOf(it) },
     content: @Composable (gestures: Modifier, titleModifier: Modifier, onMore: () -> Unit) -> Unit,
 ) {
     val songs = actions.songs
@@ -108,8 +113,12 @@ internal fun SongRowBox(
     val density = LocalDensity.current
     val currentRow by rememberUpdatedState(row)
     val currentActions by rememberUpdatedState(actions)
+    val currentReorder by rememberUpdatedState(reorder)
+    val currentDragKeys by rememberUpdatedState(dragKeys)
+    val pin = rememberDragPin()
     val gestures = Modifier
         .onGloballyPositioned { places.row = it }
+        .let { m -> reorder?.let { m.reorderRow(it, row.key) } ?: m }
         .pointerInput(songs, wide) {
             awaitEachGesture {
                 // Every button's press (awaitFirstDown takes only the primary button's).
@@ -133,13 +142,24 @@ internal fun SongRowBox(
                 val k = event.keyboardModifiers
                 val mods = Mods(shift = k.isShiftPressed, ctrl = k.isCtrlPressed, meta = k.isMetaPressed)
                 val onTitle = places.onTitle(down.position)
+                fun drag(): Boolean {
+                    val r = currentReorder ?: return false
+                    r.start(currentDragKeys(currentRow.key))
+                    return true
+                }
                 if (down.type == PointerType.Mouse) {
-                    val up = waitForUpOrCancellation() ?: return@awaitEachGesture
-                    up.consume()
-                    songs.click(currentRow, mods, onTitle, wide, currentActions::navigate)
+                    val r = currentReorder
+                    when (val end = awaitUpOrDrag(down.id, down.position, size, canDrag = r != null)) {
+                        is PressEnd.Up -> if (end.inside) {
+                            end.change.consume()
+                            songs.click(currentRow, mods, onTitle, wide, currentActions::navigate)
+                        }
+                        is PressEnd.Dragged -> if (r != null && drag()) followDrag(down.id, { places.row }, r, end.change, pin)
+                        PressEnd.Cancelled -> Unit
+                    }
                     return@awaitEachGesture
                 }
-                // Touch (and pen): a long press opens the menu.
+                // Touch (and pen): a long press opens the menu (or, moved before it is let go, drags the row).
                 var long = false
                 val up = try {
                     withTimeout(viewConfiguration.longPressTimeoutMillis) { waitForUpOrCancellation() }
@@ -148,9 +168,19 @@ internal fun SongRowBox(
                     null
                 }
                 if (long) {
+                    val r = currentReorder
+                    if (r != null) {
+                        val end = awaitUpOrDrag(down.id, down.position, size, canDrag = true)
+                        if (end is PressEnd.Dragged) {
+                            if (drag()) followDrag(down.id, { places.row }, r, end.change, pin)
+                            return@awaitEachGesture
+                        }
+                        if (end is PressEnd.Up) end.change.consume()
+                        if (end == PressEnd.Cancelled) return@awaitEachGesture
+                    }
                     menuHere(Offset(minOf(down.position.x, width.toFloat()), down.position.y))
                     songs.longPress(currentRow)
-                    waitForUpOrCancellation()?.consume()
+                    if (r == null) waitForUpOrCancellation()?.consume()
                     return@awaitEachGesture
                 }
                 if (up == null) return@awaitEachGesture

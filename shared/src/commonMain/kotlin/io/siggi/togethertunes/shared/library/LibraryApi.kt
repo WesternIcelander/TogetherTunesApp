@@ -13,6 +13,10 @@ import io.siggi.togethertunes.shared.api.model.PlaylistWithEntries
 import io.siggi.togethertunes.shared.api.model.ShowsResponse
 import io.siggi.togethertunes.shared.session.AccountSession
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /** The server calls the library lists make (one signed-in account); the apps use [SessionLibraryApi], the tests fakes. */
 interface LibraryApi {
@@ -56,6 +60,14 @@ interface LibraryApi {
 
     /** `DELETE /api/library/{itemId}`: Remove from library (also from the user's playlists). */
     suspend fun removeFromLibrary(itemId: String)
+
+    // ---- The playlist screen ----
+
+    /**
+     * `POST /api/playlists/{id}/entries/move {entryIds, beforeEntryId}`: [entryIds] go, in that order, before
+     * [before] (null: to the end) → the playlist with its entries.
+     */
+    suspend fun moveEntries(playlistId: String, entryIds: List<String>, before: String?): PlaylistWithEntries
 }
 
 /** [LibraryApi] over an account's API client ([AccountSession.api]). */
@@ -101,6 +113,18 @@ class SessionLibraryApi(private val api: ApiClient) : LibraryApi {
         api.request(HttpMethod.Get, LIBRARY_PATH + itemId.encodeURLPathPart() + "/playlists", Holding.serializer()).playlists.map { it.name }
 
     override suspend fun removeFromLibrary(itemId: String) = api.delete(LIBRARY_PATH + itemId.encodeURLPathPart())
+
+    override suspend fun moveEntries(playlistId: String, entryIds: List<String>, before: String?): PlaylistWithEntries = api.request(
+        HttpMethod.Post,
+        "/api/playlists/" + playlistId.encodeURLPathPart() + "/entries/move",
+        PlaylistWithEntries.serializer(),
+        JsonObject(
+            mapOf(
+                "entryIds" to JsonArray(entryIds.map { JsonPrimitive(it) }),
+                "beforeEntryId" to (before?.let { JsonPrimitive(it) } ?: JsonNull),
+            ),
+        ),
+    )
 
     @Serializable
     private data class ItemLinks(val links: List<ItemLink> = emptyList())

@@ -36,7 +36,8 @@ import kotlin.time.Instant
 // summary, the playlist's cover), column sorting (`listsort.ts`, remembered per list; not for a show's
 // episodes), paging, and the "Loading…" / empty / failed + Try again states, with the web's texts. The song
 // interactions (clicks, double-click, multi-select, the song menu, Add All) are [LibraryListViewModel.songs]
-// (SongInteractions); Add from link and the playlist management come with the next A5 steps.
+// (SongInteractions); an own playlist's rows move in its own order ([LibraryListViewModel.moveEntries]); the
+// sidebar's playlist management is PlaylistManager. Add from link comes with its A5 step.
 // UI-free: every platform draws [LibraryListState].
 
 /** A row of a list: an item (a library entry, a playlist entry, an episode). */
@@ -104,7 +105,12 @@ data class LibraryListState(
     val backToShows: Boolean = false,
     /** Another person's playlist (read only). */
     val othersPlaylist: Boolean = false,
+    /** An own playlist (or Liked Songs) shown in its own order (# ascending): its rows drag into a new order. */
+    val ownPlaylist: Boolean = false,
 ) {
+    /** The rows drag into a new order (`…/entries/move`): an own playlist sorted by # ascending. */
+    val canReorder: Boolean get() = ownPlaylist && load == ListLoad.READY && sort.canReorder
+
     /** Every row, in order. */
     val rows: List<LibraryRow> get() = sections.flatMap { it.rows }
 
@@ -224,6 +230,45 @@ class LibraryListViewModel(
         }
     }
 
+    /**
+     * The rows [keys] (playlist entries, in that order) dropped before the row [before] (null: at the end): shown
+     * there at once and saved (`POST /api/playlists/{id}/entries/move`); the server's answer is then shown. A
+     * refusal shows (the songs' error line) and the list loads again. Only while [LibraryListState.canReorder].
+     */
+    fun moveEntries(keys: List<String>, before: String?) {
+        val p = playlist ?: return
+        val s = mutableState.value
+        if (closed || !s.canReorder || keys.isEmpty()) return
+        val order = p.entries.map { it.id }
+        if (keys.any { it !in order } || (before != null && before !in order)) return
+        if (moveIsNoop(order, keys, before)) return
+        val byId = p.entries.associateBy { it.id }
+        val moved = p.copy(entries = applyMove(order, keys, before).map { byId.getValue(it) })
+        playlist = moved
+        mutableState.value = s.copy(sections = listOf(LibrarySection(null, playlistRows(moved, s.sort))), coverUrl = coverOf(moved))
+        val id = p.id
+        scope.launch {
+            try {
+                val answer = api.moveEntries(id, keys, before)
+                if (playlist !== moved) return@launch
+                playlist = answer
+                val cur = mutableState.value
+                mutableState.value = cur.copy(sections = listOf(LibrarySection(null, playlistRows(answer, cur.sort))), coverUrl = coverOf(answer))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                songs.showError(message(e))
+                if (playlist === moved) load()
+            }
+        }
+    }
+
+    /** The rows a drag starting on [key] carries: the selected rows (in list order) when it is one of them. */
+    fun dragKeys(key: String): List<String> {
+        val selected = songs.state.value.selected
+        return draggedKeys({ it in selected }, mutableState.value.rows.map { it.key }, key)
+    }
+
     /** Stops the list's requests. */
     fun close() {
         closed = true
@@ -340,19 +385,21 @@ class LibraryListViewModel(
     private fun showPlaylist(p: PlaylistWithEntries, own: Boolean, owner: String?) {
         playlist = p
         songs.playlistLoaded(p.id, own, likes = p.builtin == PlaylistBuiltin.LIKES, entries = p.entries.size)
-        val first = p.entries.firstOrNull()?.item
         mutableState.value = mutableState.value.copy(
             load = ListLoad.READY,
             title = p.name,
             summary = songCount(p.entries.size) + " · " + formatTotal(totalDuration(p.entries.map { it.item })) +
                 (owner?.let { " · $it's playlist" } ?: ""),
             playlistHeader = true,
-            coverUrl = first?.let { coverUrl(it) },
+            coverUrl = coverOf(p),
             sections = listOf(LibrarySection(null, playlistRows(p, mutableState.value.sort))),
             emptyText = if (own) EMPTY_OWN_PLAYLIST else EMPTY_PLAYLIST,
             othersPlaylist = !own,
+            ownPlaylist = own,
         )
     }
+
+    private fun coverOf(p: PlaylistWithEntries): String? = p.entries.firstOrNull()?.item?.let { coverUrl(it) }
 
     private fun playlistRows(p: PlaylistWithEntries, s: SortState): List<LibraryRow> {
         val rows = p.entries.mapIndexed { i, e -> row(e.item, i + 1, e.addedAt, key = e.id, entryId = e.id) }

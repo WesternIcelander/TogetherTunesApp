@@ -69,6 +69,18 @@ class LibraryListViewModelTest {
         override suspend fun unlike(itemId: String) = Unit
         override suspend fun playlistsHolding(itemId: String): List<String> = emptyList()
         override suspend fun removeFromLibrary(itemId: String) = Unit
+        var failMove: Exception? = null
+        var moveGate: CompletableDeferred<Unit>? = null
+        override suspend fun moveEntries(playlistId: String, entryIds: List<String>, before: String?): PlaylistWithEntries {
+            calls += "move $playlistId $entryIds before=$before"
+            moveGate?.await()
+            failMove?.let { throw it }
+            val p = if (playlistId == likes.id) likes else playlist
+            val byId = p.entries.associateBy { it.id }
+            val moved = p.copy(entries = applyMove(p.entries.map { it.id }, entryIds, before).map { byId.getValue(it) })
+            if (p === likes) likes = moved else playlist = moved
+            return moved
+        }
     }
 
     private fun item(
@@ -366,5 +378,77 @@ class LibraryListViewModelTest {
         assertEquals("1 song", songCount(1))
         assertEquals("69 songs", songCount(69))
         assertTrue(Regex("^[A-Z][a-z]{2} \\d{1,2}, \\d{4}$").matches(addedDateText(1_764_460_800_000)))
+    }
+
+    @Test
+    fun anOwnPlaylistsRowsMoveInItsOwnOrderOnly() {
+        api.playlist = PlaylistWithEntries("p1", "Road trip", entries = listOf(
+            PlaylistEntry("e1", item("i1", "Alpha"), 1),
+            PlaylistEntry("e2", item("i2", "Bravo"), 2),
+            PlaylistEntry("e3", item("i3", "Charlie"), 3),
+            PlaylistEntry("e4", item("i4", "Delta"), 4),
+        ))
+        val vm = vm(Route.Playlist("p1"))
+        assertTrue(vm.state.value.canReorder)
+        // shown at once, then the server's answer
+        val gate = CompletableDeferred<Unit>()
+        api.moveGate = gate
+        vm.moveEntries(listOf("e3"), "e1")
+        assertEquals(listOf("e3", "e1", "e2", "e4"), vm.state.value.rows.map { it.key })
+        assertEquals(listOf(1, 2, 3, 4), vm.state.value.rows.map { it.num }, "# is the place in the playlist")
+        assertEquals("https://tunes.example/media/i3/v/2/cover.jpg", vm.state.value.coverUrl, "the cover is the first entry's")
+        assertEquals("move p1 [e3] before=e1", api.calls.last())
+        gate.complete(Unit)
+        api.moveGate = null
+        assertEquals(listOf("e3", "e1", "e2", "e4"), vm.state.value.rows.map { it.key })
+        // several (the selection, in list order) to the end
+        vm.songs.click(vm.state.value.rows[0], Mods.NONE, onTitle = false, wide = true) {}
+        vm.songs.click(vm.state.value.rows[2], Mods(ctrl = true), onTitle = false, wide = true) {}
+        assertEquals(listOf("e3", "e2"), vm.dragKeys("e2"))
+        assertEquals(listOf("e4"), vm.dragKeys("e4"), "a row that isn't selected drags alone")
+        vm.moveEntries(vm.dragKeys("e2"), null)
+        assertEquals("move p1 [e3, e2] before=null", api.calls.last())
+        assertEquals(listOf("e1", "e4", "e3", "e2"), vm.state.value.rows.map { it.key })
+        // no-ops and unknown rows send nothing
+        val n = api.calls.size
+        vm.moveEntries(listOf("e3", "e2"), null)
+        vm.moveEntries(listOf("e1"), "e4")
+        vm.moveEntries(listOf("x"), null)
+        vm.moveEntries(emptyList(), null)
+        assertEquals(n, api.calls.size)
+        // a refusal: its message, and the list loads again
+        api.failMove = ApiException(409, "before_entry_not_found", "That song isn't in the playlist any more.")
+        vm.moveEntries(listOf("e1"), null)
+        assertEquals("That song isn't in the playlist any more.", vm.songs.state.value.error)
+        assertEquals("playlist p1", api.calls.last())
+        assertEquals(listOf("e1", "e4", "e3", "e2"), vm.state.value.rows.map { it.key })
+        api.failMove = null
+        // sorted by another column: no reordering
+        vm.sortBy(SortColumn.TITLE)
+        assertFalse(vm.state.value.canReorder)
+        val m = api.calls.size
+        vm.moveEntries(listOf("e2"), "e1")
+        assertEquals(m, api.calls.size)
+        vm.sortBy(SortColumn.NUM)
+        assertTrue(vm.state.value.canReorder)
+    }
+
+    @Test
+    fun likedSongsReorderOtherListsDont() {
+        api.likes = PlaylistWithEntries("likes", "Liked Songs", builtin = "likes", entries = listOf(
+            PlaylistEntry("l1", item("i1", "Alpha"), 1), PlaylistEntry("l2", item("i2", "Bravo"), 2),
+        ))
+        val liked = vm(Route.Liked)
+        assertTrue(liked.state.value.canReorder)
+        liked.moveEntries(listOf("l2"), "l1")
+        assertEquals("move likes [l2] before=l1", api.calls.last())
+        assertEquals(listOf("l2", "l1"), liked.state.value.rows.map { it.key })
+        api.autoplay = AutoplayPlaylist(Actor("user", "u2", "Bob"), PlaylistWithEntries("p9", "Bob's mix", entries = listOf(
+            PlaylistEntry("b1", item("i1", "Alpha"), 1), PlaylistEntry("b2", item("i2", "Bravo"), 2),
+        )))
+        val others = vm(Route.Playlist("p9", room = "r1"))
+        assertFalse(others.state.value.canReorder, "another person's playlist is read only")
+        api.pages = mapOf("" to CursorPage(listOf(LibraryEntry(item("i1", "Alpha"), 1))))
+        assertFalse(vm(Route.Songs).state.value.canReorder)
     }
 }

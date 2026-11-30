@@ -78,6 +78,14 @@ import io.siggi.togethertunes.shared.viewmodel.FrameViewModel
 import io.siggi.togethertunes.shared.viewmodel.FrameViewModel.Companion as T
 import io.siggi.togethertunes.shared.viewmodel.LibraryLists
 import io.siggi.togethertunes.ui.library.LibraryListScreen
+import io.siggi.togethertunes.ui.library.LibraryPlaylistRow
+import io.siggi.togethertunes.ui.library.PlaylistDialogs
+import io.siggi.togethertunes.ui.library.ReorderState
+import io.siggi.togethertunes.ui.library.playlistItems
+import io.siggi.togethertunes.ui.library.rememberPlaylistReorder
+import io.siggi.togethertunes.ui.library.reorderContainer
+import io.siggi.togethertunes.shared.viewmodel.PlaylistManager
+import androidx.compose.foundation.lazy.rememberLazyListState
 import io.siggi.togethertunes.shared.viewmodel.MobileTab
 import io.siggi.togethertunes.shared.viewmodel.MuteMenuKind
 import io.siggi.togethertunes.shared.viewmodel.NARROW_MAX_WIDTH
@@ -128,6 +136,9 @@ interface FrameActions {
 
     /** Whether [ref] is the room open here. */
     fun isThisRoom(ref: String): Boolean
+
+    /** The Library tab's playlist management (null: the playlists only open). */
+    val playlists: PlaylistManager? get() = null
 }
 
 /** [vm]'s actions. */
@@ -156,6 +167,7 @@ fun frameActions(vm: FrameViewModel): FrameActions = object : FrameActions {
     override fun openNowPlaying() = vm.openNowPlaying()
     override fun title(route: Route): String = vm.title(route)
     override fun isThisRoom(ref: String): Boolean = vm.isThisRoom(ref)
+    override val playlists: PlaylistManager get() = vm.playlistManager
 }
 
 /** Draws a cover ([url] absolute, null: none) in a [size] square. */
@@ -213,6 +225,7 @@ fun WideFrame(
             }
         }
     }
+    PlaylistDialogs(state.sidebar.playlistDialog, actions.playlists)
 }
 
 private val SIDEBAR_WIDTH = 256.dp
@@ -304,23 +317,30 @@ private fun Sidebar(sidebar: SidebarState, actions: FrameActions, modifier: Modi
                 )
             }
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)) {
+        val list = rememberLazyListState()
+        val reorder = rememberPlaylistReorder(sidebar, actions.playlists, list)
+        LazyColumn(
+            Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp).let { m -> reorder?.let { m.reorderContainer(it) } ?: m },
+            state = list,
+        ) {
             when (sidebar.tab) {
-                SidebarTab.LIBRARY -> libraryItems(sidebar, actions)
+                SidebarTab.LIBRARY -> libraryItems(sidebar, actions, reorder)
                 SidebarTab.ROOMS -> roomItems(sidebar, actions)
             }
         }
     }
 }
 
-private fun LazyListScope.libraryItems(sidebar: SidebarState, actions: FrameActions) {
+private fun LazyListScope.libraryItems(sidebar: SidebarState, actions: FrameActions, reorder: ReorderState?) {
     items(sidebar.library, key = { "lib:" + it.route.path }) { e ->
-        SideLink(e.label, e.selected, badge = e.count?.toString(), tag = "sidebar." + e.route.path) { actions.navigate(e.route) }
+        val p = e.playlist
+        if (p != null && actions.playlists != null) {
+            LibraryPlaylistRow(p, sidebar, actions.playlists, narrow = false, navigate = actions::navigate)
+        } else {
+            SideLink(e.label, e.selected, badge = e.count?.toString(), tag = "sidebar." + e.route.path) { actions.navigate(e.route) }
+        }
     }
-    // + New Playlist (below Liked Songs) comes with the playlist step (A5).
-    items(sidebar.playlists, key = { "pl:" + it.id }) { p ->
-        SideLink(p.name, p.selected, tag = "sidebar.playlist." + p.id) { actions.navigate(p.route) }
-    }
+    playlistItems(sidebar, actions.playlists, reorder, narrow = false, navigate = actions::navigate)
 }
 
 private fun LazyListScope.roomItems(sidebar: SidebarState, actions: FrameActions) {

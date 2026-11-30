@@ -78,3 +78,28 @@ data class ShowSeason(val season: Int? = null, val episodes: List<LibraryEntry> 
 /** `GET /api/rooms/{id}/autoplay/playlists/{playlistId}`: another person's playlist selected for autoplay there. */
 @Serializable
 data class AutoplayPlaylist(val owner: Actor, val playlist: PlaylistWithEntries)
+
+/**
+ * `GET /api/rooms/{id}/autoplay` (and every change's answer): the room's autoplay selections, the caller's first,
+ * then people in the order they first selected; [canSelect]: the caller may select here now.
+ */
+@Serializable
+data class AutoplaySelections(
+    val roomId: String = "",
+    val canSelect: Boolean = false,
+    val selections: List<AutoplaySelection> = emptyList(),
+)
+
+/** One person's autoplay playlists in a room, in their own playlist order. */
+@Serializable
+data class AutoplaySelection(val user: Actor, val playlists: List<SelectedPlaylist> = emptyList())
+
+/** A playlist selected for autoplay: `{id, name, entryCount, builtin?, selectedAt}`. */
+@Serializable
+data class SelectedPlaylist(
+    val id: String,
+    val name: String,
+    val entryCount: Int = 0,
+    val builtin: String? = null,
+    val selectedAt: Long = 0,
+)
