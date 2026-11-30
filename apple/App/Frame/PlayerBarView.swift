@@ -10,6 +10,8 @@ let FT = FrameViewModel.companion
 /// the volume; the ⋯ menu as a native `Menu`. What it shows is the shared `FrameViewModel`'s.
 struct PlayerBarView: View {
     @ObservedObject var model: FrameModel
+    /// Over the Now Playing View: no bar material (the view puts it on translucent black).
+    var overlay = false
 
     var body: some View {
         let player = model.state.player
@@ -28,7 +30,9 @@ struct PlayerBarView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .frame(minHeight: 72)
-        .background(.bar)
+        .background(overlay ? AnyShapeStyle(Color.clear) : AnyShapeStyle(.bar))
+        // A container: its parts keep their own identifiers.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("frame.player")
     }
 }

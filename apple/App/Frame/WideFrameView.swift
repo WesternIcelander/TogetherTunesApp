@@ -17,10 +17,17 @@ struct WideFrameView: View {
     @State private var searchText = ""
 
     var body: some View {
-        VStack(spacing: 0) {
-            split
-            Divider()
-            PlayerBarView(model: model)
+        Group {
+            if let now = model.state.nowView {
+                // The Now Playing View fills the window (no toolbar, sidebar or panel); the picture moves into it.
+                NowPlayingWideView(model: model, now: now)
+            } else {
+                VStack(spacing: 0) {
+                    split
+                    Divider()
+                    PlayerBarView(model: model)
+                }
+            }
         }
         .playlistDialogs(model)
         .addLinkDialogs(model)

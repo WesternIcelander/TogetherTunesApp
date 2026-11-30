@@ -7,7 +7,7 @@ import SwiftUI
 // tab (`NavigationStack` from iOS 16, a `NavigationView` showing the stack's top before that); large titles that
 // collapse into the bar as the screen scrolls (the native equivalent of the web's title fade); the mini player above
 // the tab bar (the tab bar's bottom accessory from iOS 26.1, an inset above the tab bar before that; hidden on Now
-// Playing) with the ⋯ menu as a sheet. What it shows is the shared `FrameViewModel`'s; the room and its players
+// Playing, the full-screen player `NowPlayerScreen`) with the ⋯ menu as a sheet. What it shows is the shared `FrameViewModel`'s; the room and its players
 // belong to the app, so switching layouts never interrupts playback.
 
 struct NarrowFrameView: View {
@@ -91,16 +91,16 @@ private struct TabStackView: View {
         let entries = model.nav.stack(tab: tab)
         if #available(iOS 16, *) {
             NavigationStack(path: path(entries)) {
-                NarrowScreenView(entry: entries[0], tab: tab, model: model)
+                NarrowScreenView(entry: entries[0], tab: tab, model: model, menuShown: $menuShown)
                     .navigationDestination(for: NavEntry.self) { entry in
-                        NarrowScreenView(entry: entry, tab: tab, model: model)
+                        NarrowScreenView(entry: entry, tab: tab, model: model, menuShown: $menuShown)
                     }
             }
         } else {
             // iOS 15: the top of the stack, with the web's back button (`mobileBack`: to the tab's first screen,
             // or one screen back).
             NavigationView {
-                NarrowScreenView(entry: entries.last ?? entries[0], tab: tab, model: model)
+                NarrowScreenView(entry: entries.last ?? entries[0], tab: tab, model: model, menuShown: $menuShown)
                     .toolbar {
                         ToolbarItem(placement: .navigationBarLeading) {
                             if let back = model.nav.tab == tab ? model.nav.back : nil {
@@ -138,12 +138,14 @@ private struct NarrowScreenView: View {
     let entry: NavEntry
     let tab: MobileTab
     @ObservedObject var model: FrameModel
+    /// The ⋯ sheet (the mini player's; Now Playing's ⋯ opens it too).
+    @Binding var menuShown: Bool
     @State private var searchText = ""
 
     var body: some View {
         switch onEnum(of: entry) {
         case .pane(let p) where p.pane == .now:
-            NowPlayingView(model: model)
+            NowPlayerScreen(model: model, menuShown: $menuShown)
                 .navigationTitle(p.pane.title)
                 .navigationBarTitleDisplayMode(.inline)
         case .pane(let p):
@@ -337,69 +339,6 @@ private struct RoomSubTabsView: View {
         .listRowBackground(Color.clear)
         .listRowInsets(EdgeInsets())
         .accessibilityIdentifier("narrow.subtabs")
-    }
-}
-
-// ---- Now Playing ----
-
-/// Now Playing: the player's picture fixed at the top (the cover for audio), the song and its times, then
-/// Up Next | Recents. A6 turns it into the full-screen player (ui.md, the Now Playing tab).
-private struct NowPlayingView: View {
-    @ObservedObject var model: FrameModel
-
-    var body: some View {
-        let panel = model.state.panel
-        let player = model.state.player
-        VStack(spacing: 0) {
-            // Outside the list, so it stays at the top; the room's picture (its players are the app's).
-            if panel?.video == true {
-                PlayerVideoView(players: model.players)
-                    .aspectRatio(16 / 9, contentMode: .fit)
-                    .accessibilityLabel(FT.VIDEO)
-                    .accessibilityIdentifier("narrow.video")
-            }
-            List {
-                if panel?.video != true {
-                    HStack {
-                        Spacer(minLength: 0)
-                        CoverView(url: player.coverUrl, size: 280, headers: model.imageHeaders)
-                        Spacer(minLength: 0)
-                    }
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 16, leading: 0, bottom: 8, trailing: 0))
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(player.title).font(.title2.weight(.semibold)).lineLimit(2)
-                        .accessibilityIdentifier("narrow.np.title")
-                    Text(player.artist).foregroundColor(.secondary).lineLimit(1)
-                    if player.hasRoom {
-                        Text("\(model.progress.position) / \(model.progress.duration)")
-                            .font(.caption.monospacedDigit())
-                            .foregroundColor(.secondary)
-                            .padding(.top, 4)
-                    }
-                }
-                .listRowBackground(Color.clear)
-                if let panel {
-                    let tab: PanelTab = panel.tab == .room ? .queue : panel.tab
-                    Picker("", selection: Binding(get: { tab }, set: { model.viewModel.selectPanelTab(tab: $0) })) {
-                        ForEach([PanelTab.queue, PanelTab.recents], id: \.self) { t in
-                            Text(t.narrowLabel).tag(t)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .listRowBackground(Color.clear)
-                    .accessibilityIdentifier("narrow.np.tabs")
-                    PanelRowsView(panel: panel, tab: tab, model: model)
-                }
-                if let error = model.state.error {
-                    Text(error).font(.callout).foregroundColor(.red).accessibilityIdentifier("narrow.error")
-                }
-            }
-            .listStyle(.plain)
-        }
-        .accessibilityIdentifier("narrow.now")
     }
 }
 
