@@ -11,6 +11,7 @@ import io.siggi.togethertunes.shared.api.model.Playlist
 import io.siggi.togethertunes.shared.api.model.Room
 import io.siggi.togethertunes.shared.api.model.RoomState
 import io.siggi.togethertunes.shared.room.RoomMode
+import io.siggi.togethertunes.shared.room.SoundHolder
 import io.siggi.togethertunes.shared.sync.AudioOnlyToggle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -48,6 +49,13 @@ interface FrameRoom {
 
     /** Whether this window loads media (listen mode, holding the person's sound). */
     val loadsMedia: StateFlow<Boolean>
+
+    /**
+     * Where the person's sound plays (one window with sound per person, `soundwindow.ts`): here, in another window of
+     * the same account (the web, another device: this one loads nothing), or not known yet. Local alone mode: always
+     * here.
+     */
+    val soundHolder: StateFlow<SoundHolder> get() = SOUND_HERE
 
     /** Who the socket is (`identity`); null while anonymous, and for local alone mode. */
     val actor: StateFlow<Actor?> get() = NO_ACTOR
@@ -94,6 +102,9 @@ interface FrameRoom {
     /** The listener's volume (linear gain 0..1) and mute; the room keeps running in sync. */
     fun setVolume(gain: Double, muted: Boolean)
 
+    /** "Move player here": this window takes the person's sound (`sound.claim`; the current entry loads at once). */
+    fun moveSoundHere() {}
+
     /** The app came to the foreground: measure the clock again. */
     fun onForeground()
 
@@ -101,6 +112,7 @@ interface FrameRoom {
     fun close()
 }
 
+private val SOUND_HERE: StateFlow<SoundHolder> = MutableStateFlow(SoundHolder.HERE)
 private val NO_ACTOR: StateFlow<Actor?> = MutableStateFlow(null)
 private val NO_INGEST: StateFlow<Map<String, IngestStatus>> = MutableStateFlow(emptyMap())
 

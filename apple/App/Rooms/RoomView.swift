@@ -162,6 +162,33 @@ struct RoomHeadView: View {
     }
 }
 
+/// **Move player here** over the card (ui.md "One window with sound per person"; the web's `.listen-overlay`): the
+/// area dimmed with the button in the middle; a tap anywhere on it takes the sound for this window. `id` is the
+/// button's accessibility identifier.
+struct MovePlayerOverlay: View {
+    let label: String
+    let id: String
+    let action: () -> Void
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.55)
+                .contentShape(Rectangle())
+                .onTapGesture(perform: action)
+                .accessibilityHidden(true)
+            Button(action: action) {
+                Text(label).font(.headline).padding(.horizontal, 8).padding(.vertical, 2)
+            }
+            .buttonStyle(.borderedProminent)
+            #if os(iOS)
+            .buttonBorderShape(.capsule) // macOS 14+ only; the Mac keeps its own button shape
+            #endif
+            .controlSize(.large)
+            .accessibilityIdentifier(id)
+        }
+    }
+}
+
 /// The video area: the video (16:9, no taller than `maxHeight`), or the card (cover, title, artist) where no video
 /// shows; under it the title line (only with a video; a link to the item) and vote to skip / Next episode.
 struct RoomStageView: View {
@@ -181,6 +208,9 @@ struct RoomStageView: View {
                         .accessibilityIdentifier("rv.video")
                 } else {
                     GeometryReader { g in card(stage, height: g.size.height) }
+                    if stage.moveHere {
+                        MovePlayerOverlay(label: stage.moveHereLabel, id: "rv.moveHere") { model.viewModel.moveSoundHere() }
+                    }
                 }
             }
             .aspectRatio(16 / 9, contentMode: .fit)

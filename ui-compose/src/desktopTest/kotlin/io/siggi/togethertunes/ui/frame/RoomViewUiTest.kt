@@ -50,6 +50,7 @@ import io.siggi.togethertunes.shared.frame.FrameRoom
 import io.siggi.togethertunes.shared.frame.RoomOutputsApi
 import io.siggi.togethertunes.shared.nav.Route
 import io.siggi.togethertunes.shared.room.RoomMode
+import io.siggi.togethertunes.shared.room.SoundHolder
 import io.siggi.togethertunes.shared.sync.AudioOnlyToggle
 import io.siggi.togethertunes.shared.viewmodel.FrameViewModel
 import io.siggi.togethertunes.shared.viewmodel.MobileTab
@@ -126,6 +127,8 @@ class RoomViewUiTest {
         override val loadsMedia = MutableStateFlow(true)
         override val actor = MutableStateFlow<Actor?>(null)
         override val ingest = MutableStateFlow<Map<String, IngestStatus>>(emptyMap())
+        override val soundHolder = MutableStateFlow(SoundHolder.HERE)
+        var moves = 0
         val sent = mutableListOf<JsonObject>()
         override fun serverNow(): Double = 0.0
         override suspend fun send(msg: JsonObject): Boolean = true.also { sent += msg }
@@ -137,6 +140,11 @@ class RoomViewUiTest {
         override fun setRequestsOnly(on: Boolean) = Unit
         override fun setVolume(gain: Double, muted: Boolean) = Unit
         override fun onForeground() = Unit
+        override fun moveSoundHere() {
+            moves++
+            soundHolder.value = SoundHolder.HERE
+            loadsMedia.value = true
+        }
         override fun close() = Unit
         fun types() = sent.map { it["type"]!!.jsonPrimitive.content }
     }
@@ -337,6 +345,42 @@ class RoomViewUiTest {
         screenshot("narrow-room-view.png")
         env.vm.close()
         env.scope.cancel()
+    }
+
+    @Test
+    fun movePlayerHereOverTheCardWhileAnotherWindowHasTheSound() = runDesktopComposeUiTest(width = 1600, height = 1000) {
+        val env = Env()
+        val room = open(env, state(current = video("v1")))
+        wide(env)
+        onNodeWithTag("rv.video").assertIsDisplayed()
+        assertEquals(0, count("rv.moveHere"))
+        // The web (or another device) of the same account takes the sound: the card with Move player here.
+        room.soundHolder.value = SoundHolder.ELSEWHERE
+        room.loadsMedia.value = false
+        waitForIdle()
+        assertEquals(0, count("rv.video"))
+        onNodeWithTag("rv.card").assertIsDisplayed()
+        onNodeWithTag("rv.moveHere").assertIsDisplayed().assertTextEquals("Move player here")
+        val button = bounds("rv.moveHere")
+        val stage = bounds("rv.card")
+        assertTrue(button.center.x in stage.left..stage.right && button.center.y in stage.top..stage.bottom, "over the card")
+        screenshot("a6-move-player-here.png")
+        // The Now Playing View shows it over its card too.
+        env.vm.navigate(Route.NowPlaying("lounge"))
+        waitForIdle()
+        onNodeWithTag("now.card").assertIsDisplayed()
+        onNodeWithTag("now.moveHere").assertIsDisplayed()
+        screenshot("a6-move-player-here-now.png")
+        onNodeWithTag("now.moveHere").performClick()
+        assertEquals(1, room.moves)
+        waitForIdle()
+        assertEquals(0, count("now.moveHere"))
+        onNodeWithTag("now.video").assertIsDisplayed()
+        // Back on the room view: the video again, no button.
+        env.vm.navigate(Route.Room("lounge"))
+        waitForIdle()
+        onNodeWithTag("rv.video").assertIsDisplayed()
+        assertEquals(0, count("rv.moveHere"))
     }
 
     private fun DesktopComposeUiTest.bounds(tag: String) = onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot

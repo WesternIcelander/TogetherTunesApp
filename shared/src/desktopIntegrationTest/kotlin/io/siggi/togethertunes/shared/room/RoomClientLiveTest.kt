@@ -131,7 +131,9 @@ class RoomClientLiveTest {
             assertEquals(SoundHolder.UNKNOWN, first.soundHolder.value, "nothing is loaded until the socket says")
             first.connect()
             withTimeout(15_000) { first.connected.first { it } }
-            assertEquals(SoundHolder.HERE, withTimeout(15_000) { first.soundHolder.first { it != SoundHolder.UNKNOWN } })
+            // An earlier live test's alice window may still hold the sound (kept 10 s after it closes): take it then.
+            if (withTimeout(15_000) { first.soundHolder.first { it != SoundHolder.UNKNOWN } } == SoundHolder.ELSEWHERE) first.moveSoundHere()
+            assertEquals(SoundHolder.HERE, withTimeout(15_000) { first.soundHolder.first { it == SoundHolder.HERE } })
             second.connect()
             withTimeout(15_000) { second.connected.first { it } }
             assertEquals(RoomMode.REMOTE, second.mode.value)

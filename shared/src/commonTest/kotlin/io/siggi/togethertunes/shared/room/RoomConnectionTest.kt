@@ -26,6 +26,7 @@ class RoomConnectionTest {
         val clock = VirtualClock(0.0)
         val sockets = FakeRoomSockets { token }
         val log = mutableListOf<String>()
+        val identities = mutableListOf<String>()
         var state: RoomState? = null
         val conn = RoomConnection(
             room = "testroom",
@@ -40,6 +41,9 @@ class RoomConnectionTest {
                 }
                 override fun kicked(reason: String, final: Boolean) {
                     log += "kicked $reason $final"
+                }
+                override fun identity(actor: io.siggi.togethertunes.shared.api.model.Actor?) {
+                    identities += actor?.id ?: "anonymous"
                 }
             },
             windowId = windowId,
@@ -66,12 +70,18 @@ class RoomConnectionTest {
         h.conn.connect()
         assertEquals(listOf(1 to "wss://tt.example/ws"), h.sockets.opened)
         h.sockets.socket(1).open()
+        // The server's identity when the socket opens (anonymous until `auth`) isn't passed on: the window would
+        // count as anonymous and hold the sound for a moment.
+        h.message(1, """{"type":"identity"}""")
+        assertNull(h.conn.actor)
+        assertEquals(emptyList(), h.identities)
         val auth = h.sent().single()
         assertEquals("auth", auth.type())
         assertEquals("secret-token", auth.getValue("token").jsonPrimitive.content)
         assertEquals("1", auth.rid())
         h.message(1, """{"type":"identity","actor":{"kind":"user","id":"u1","name":"Alice"}}""")
         assertEquals("u1", h.conn.actor?.id)
+        assertEquals(listOf("u1"), h.identities)
         h.message(1, """{"type":"ack","rid":1}""")
         val join = h.sent().single()
         assertEquals("join", join.type())

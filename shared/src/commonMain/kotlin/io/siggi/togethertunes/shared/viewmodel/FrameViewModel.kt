@@ -6,6 +6,7 @@ import io.siggi.togethertunes.shared.alone.LeaveOffer
 import io.siggi.togethertunes.shared.alone.leaveOffer
 import io.siggi.togethertunes.shared.api.ApiException
 import io.siggi.togethertunes.shared.api.model.CursorPage
+import io.siggi.togethertunes.shared.api.model.EntryStatus
 import io.siggi.togethertunes.shared.api.model.ActorKind
 import io.siggi.togethertunes.shared.api.model.Me
 import io.siggi.togethertunes.shared.api.model.Room
@@ -34,7 +35,11 @@ import io.siggi.togethertunes.shared.library.PlaylistApi
 import io.siggi.togethertunes.shared.time.MonotonicClock
 import io.siggi.togethertunes.shared.nav.Route
 import io.siggi.togethertunes.shared.prefs.KeyValueStore
+import io.siggi.togethertunes.shared.room.MOVE_PLAYER_TEXT
+import io.siggi.togethertunes.shared.room.OverlayInput
 import io.siggi.togethertunes.shared.room.RoomMode
+import io.siggi.togethertunes.shared.room.SoundHolder
+import io.siggi.togethertunes.shared.room.overlayPlan
 import io.siggi.togethertunes.shared.room.positionAt
 import io.siggi.togethertunes.shared.sync.AudioOnlyToggle
 import kotlinx.coroutines.CancellationException
@@ -177,7 +182,15 @@ data class PlayerBarState(
     val muted: Boolean = false,
     val mutedUntilEndOfSong: Boolean = false,
     val menu: List<PlayerMenuItem> = emptyList(),
+    /**
+     * Another window of the same account holds the sound and the room has a ready current entry (also paused): the
+     * card (the narrow Now Playing tab's artwork) shows **Move player here** ([FrameViewModel.moveSoundHere]).
+     */
+    val moveHere: Boolean = false,
 ) {
+    /** The Move player here button's label. */
+    val moveHereLabel: String get() = FrameViewModel.MOVE_PLAYER_HERE
+
     val muteMenu: List<MuteMenuKind> get() = MuteMenuKind.entries
 
     /** The play button's label. */
@@ -561,6 +574,14 @@ class FrameViewModel(
 
     // ---- Player bar ----
 
+    /**
+     * "Move player here" (over the card while another window of the same account holds the sound): this window takes
+     * the sound; the server tells the other window, which drops its media and shows the button.
+     */
+    fun moveSoundHere() {
+        room?.moveSoundHere()
+    }
+
     fun previous() = sendControl(PREVIOUS_MSG)
 
     fun next() = sendControl(NEXT_MSG)
@@ -827,6 +848,7 @@ class FrameViewModel(
         val audioOnly: Boolean,
         val toggle: AudioOnlyToggle,
         val loadsMedia: Boolean,
+        val holder: SoundHolder,
     )
 
     /** The room a route opens: a room's view or Now Playing View (never local alone mode's own ref). */
@@ -936,16 +958,17 @@ class FrameViewModel(
         roomJob = scope.launch {
             combine(
                 combine(r.state, r.stopped, r.mode, r.forcedRequestsOnly) { st, stopped, mode, forced -> listOf(st, stopped, mode, forced) },
-                combine(r.audioOnly, r.audioOnlyToggle, r.loadsMedia) { a, t, l -> Triple(a, t, l) },
+                combine(r.audioOnly, r.audioOnlyToggle, r.loadsMedia, r.soundHolder) { a, t, l, h -> listOf(a, t, l, h) },
             ) { a, b ->
                 RoomSnapshot(
                     state = a[0] as RoomState?,
                     stopped = a[1] as String?,
                     mode = a[2] as RoomMode,
                     forced = a[3] as Boolean,
-                    audioOnly = b.first,
-                    toggle = b.second,
-                    loadsMedia = b.third,
+                    audioOnly = b[0] as Boolean,
+                    toggle = b[1] as AudioOnlyToggle,
+                    loadsMedia = b[2] as Boolean,
+                    holder = b[3] as SoundHolder,
                 )
             }.collect { s ->
                 if (room !== r) return@collect
@@ -1136,7 +1159,7 @@ class FrameViewModel(
         val s = snap
         val r = room
         val panelState = if (r != null) buildPanel(r, s) else null
-        val roomViewState = if (r != null) roomView.build(r, s?.state, panelState?.video == true) else null
+        val roomViewState = if (r != null) roomView.build(r, s?.state, panelState?.video == true, moveHere(s)) else null
         return FrameState(
             user = user,
             accountMenu = accountMenu(me, debugMenu),
@@ -1248,7 +1271,20 @@ class FrameViewModel(
             muted = mute.muted,
             mutedUntilEndOfSong = mute.untilEndOfSong,
             menu = menu,
+            moveHere = moveHere(s),
         )
+    }
+
+    /**
+     * Move player here shows (`soundwindow.ts overlayPlan`): listening here, another window of the same account holds
+     * the sound, and the room has a current entry that is ready to play, also paused (the web's `#playable`).
+     */
+    private fun moveHere(s: RoomSnapshot?): Boolean {
+        val st = s?.state ?: return false
+        if (s.stopped != null || s.mode != RoomMode.LISTEN) return false
+        val c = st.current
+        val ready = c != null && c.status == EntryStatus.READY && st.timeline.entryId == c.entryId
+        return s.holder == SoundHolder.ELSEWHERE && overlayPlan(OverlayInput(s.holder, hasEntry = ready, playing = false)).shown
     }
 
     /** [route] is the wide Now Playing View of the room open here. */
@@ -1348,6 +1384,7 @@ class FrameViewModel(
         const val EARLIER = "Earlier"
         const val NOTHING_QUEUED = "Nothing queued."
         const val VIDEO = "Video"
+        const val MOVE_PLAYER_HERE = MOVE_PLAYER_TEXT
         const val PREVIOUS = "Previous"
         const val PLAY = "Play"
         const val PAUSE = "Pause"

@@ -25,6 +25,7 @@ import io.siggi.togethertunes.shared.frame.FrameRoom
 import io.siggi.togethertunes.shared.frame.RoomOutputsApi
 import io.siggi.togethertunes.shared.nav.Route
 import io.siggi.togethertunes.shared.room.RoomMode
+import io.siggi.togethertunes.shared.room.SoundHolder
 import io.siggi.togethertunes.shared.sync.AudioOnlyToggle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CompletableDeferred
@@ -91,6 +92,8 @@ class RoomViewTest {
         override val audioOnly = MutableStateFlow(false)
         override val audioOnlyToggle = MutableStateFlow(AudioOnlyToggle(shown = true, enabled = true, checked = false))
         override val loadsMedia = MutableStateFlow(true)
+        override val soundHolder = MutableStateFlow(SoundHolder.HERE)
+        var moves = 0
         val sent = mutableListOf<JsonObject>()
         var answer: CompletableDeferred<JsonObject>? = null
         var progress: ((String, String) -> Unit)? = null
@@ -107,6 +110,9 @@ class RoomViewTest {
         override fun setRequestsOnly(on: Boolean) = Unit
         override fun setVolume(gain: Double, muted: Boolean) = Unit
         override fun onForeground() = Unit
+        override fun moveSoundHere() {
+            moves++
+        }
         override fun close() = Unit
     }
 
@@ -191,6 +197,34 @@ class RoomViewTest {
         assertEquals("Lounge", rv.stage.cardTitle)
         assertEquals("Nothing is playing", rv.stage.cardArtist)
         assertNull(rv.stage.cardCoverUrl)
+    }
+
+    @Test
+    fun theCardOffersMovePlayerHereWhileAnotherWindowHoldsTheSound() = runTest {
+        val env = Env(this)
+        val vm = env.vm()
+        val room = open(env, vm, state(current = CurrentEntry("c2", item = video("v1"))))
+        assertFalse(assertNotNull(vm.state.value.roomView).stage.moveHere)
+        // the web (or another device) of the same account takes the sound
+        room.soundHolder.value = SoundHolder.ELSEWHERE
+        room.loadsMedia.value = false
+        var rv = assertNotNull(vm.state.value.roomView)
+        assertFalse(rv.stage.video, "nothing loads here: the card")
+        assertNull(rv.stage.titleLine)
+        assertTrue(rv.stage.moveHere)
+        assertEquals("Clip v1", rv.stage.cardTitle)
+        vm.moveSoundHere()
+        assertEquals(1, room.moves)
+        // the server's answer: here again, media load
+        room.soundHolder.value = SoundHolder.HERE
+        room.loadsMedia.value = true
+        rv = assertNotNull(vm.state.value.roomView)
+        assertTrue(rv.stage.video)
+        assertFalse(rv.stage.moveHere)
+        // nothing plays: no button
+        room.soundHolder.value = SoundHolder.ELSEWHERE
+        room.state.value = state(current = null)
+        assertFalse(assertNotNull(vm.state.value.roomView).stage.moveHere)
     }
 
     @Test

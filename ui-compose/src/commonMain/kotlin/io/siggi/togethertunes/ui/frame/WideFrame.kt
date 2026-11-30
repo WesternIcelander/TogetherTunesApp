@@ -178,6 +178,9 @@ interface FrameActions {
 
     /** The Now Playing View's Close button or Escape. */
     fun exitNowPlaying() {}
+
+    /** Move player here (over the card while another window of the same account has the sound). */
+    fun moveSoundHere() {}
 }
 
 /** [vm]'s actions. */
@@ -215,6 +218,7 @@ fun frameActions(vm: FrameViewModel): FrameActions = object : FrameActions {
     override fun openRoomView() = vm.openRoomView()
     override val roomView: RoomViewModel get() = vm.roomView
     override fun exitNowPlaying() = vm.exitNowPlaying()
+    override fun moveSoundHere() = vm.moveSoundHere()
 }
 
 /** Draws a cover ([url] absolute, null: none) in a [size] square. */

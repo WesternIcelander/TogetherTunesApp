@@ -14,6 +14,8 @@ import io.siggi.togethertunes.shared.listen.SignedMediaUrls
 import io.siggi.togethertunes.shared.listen.bearerMedia
 import io.siggi.togethertunes.shared.room.RoomClient
 import io.siggi.togethertunes.shared.room.RoomMode
+import io.siggi.togethertunes.shared.room.SoundHolder
+import io.siggi.togethertunes.shared.room.loadsMedia
 import io.siggi.togethertunes.shared.session.AccountSession
 import io.siggi.togethertunes.shared.session.SessionState
 import io.siggi.togethertunes.shared.sync.AudioOnlyToggle
@@ -25,6 +27,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
@@ -67,6 +70,7 @@ class ListenFrameRoom(
     override val state: StateFlow<RoomState?> get() = client.state
     override val actor: StateFlow<Actor?> get() = client.actor
     override val ingest: StateFlow<Map<String, IngestStatus>> get() = client.ingest
+    override val soundHolder: StateFlow<SoundHolder> get() = client.soundHolder
     override val stopped: StateFlow<String?> = mutableStopped.asStateFlow()
     override val mode: StateFlow<RoomMode> = mutableMode.asStateFlow()
     override val forcedRequestsOnly: StateFlow<Boolean> = mutableForced.asStateFlow()
@@ -111,7 +115,8 @@ class ListenFrameRoom(
         mirrorScope.launch { c.forcedRequestsOnly.collect { mutableForced.value = it } }
         mirrorScope.launch { c.audioOnly.collect { mutableAudioOnly.value = it } }
         mirrorScope.launch { c.audioOnlyToggle.collect { mutableToggle.value = it } }
-        mirrorScope.launch { c.debug.collect { mutableLoads.value = it.loadsMedia } }
+        // What the controller gives its engine (`applyLoads`), at once rather than with the debug state's refresh.
+        mirrorScope.launch { combine(c.mode, client.soundHolder) { m, h -> loadsMedia(m, h) }.collect { mutableLoads.value = it } }
     }
 
     override fun serverNow(): Double = client.serverNow()
@@ -139,6 +144,12 @@ class ListenFrameRoom(
     }
 
     override fun onForeground() = onPlayerThread { controller?.onForeground() }
+
+    override fun moveSoundHere() = onPlayerThread {
+        if (closed) return@onPlayerThread
+        val c = controller
+        if (c != null) c.moveSoundHere() else client.moveSoundHere()
+    }
 
     override fun close() {
         if (closed) return

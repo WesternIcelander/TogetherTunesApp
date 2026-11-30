@@ -257,6 +257,7 @@ internal fun RoomStageView(
                                 maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.testTag("rv.card.artist"))
                         }
                     }
+                    if (stage.moveHere) MovePlayerOverlay(stage.moveHereLabel, actions::moveSoundHere, "rv.moveHere")
                 }
             }
         }
@@ -272,6 +273,20 @@ internal fun RoomStageView(
         }
         NowButtons(panel, actions, Modifier.padding(top = 8.dp).testTag("rv.underVideo"))
         Spacer(Modifier.height(8.dp))
+    }
+}
+
+/**
+ * **Move player here** over the card (ui.md "One window with sound per person"; the web's `.listen-overlay`): the area
+ * dimmed with the button in the middle; a click anywhere on it takes the sound for this window. [tag] is the button's.
+ */
+@Composable
+internal fun MovePlayerOverlay(label: String, onClick: () -> Unit, tag: String, modifier: Modifier = Modifier) {
+    Box(
+        modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Button(onClick = onClick, modifier = Modifier.testTag(tag)) { Text(label, style = MaterialTheme.typography.titleMedium) }
     }
 }
 

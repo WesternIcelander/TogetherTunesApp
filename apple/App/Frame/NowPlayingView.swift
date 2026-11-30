@@ -39,6 +39,9 @@ struct NowPlayingWideView: View {
                             .accessibilityIdentifier("now.video")
                     } else {
                         NowCardView(stage: now.stage, headers: model.imageHeaders)
+                        if now.stage.moveHere {
+                            MovePlayerOverlay(label: now.stage.moveHereLabel, id: "now.moveHere") { model.viewModel.moveSoundHere() }
+                        }
                     }
                     if let qr = now.qr {
                         QrOverlayView(layout: qr).accessibilityIdentifier("now.qr")
@@ -260,6 +263,13 @@ struct NowPlayerScreen: View {
                             CoverView(url: player.coverUrl, size: CGFloat(size.artwork), headers: model.imageHeaders)
                                 .accessibilityElement()
                                 .accessibilityIdentifier("narrow.np.artwork")
+                                .overlay {
+                                    if player.moveHere {
+                                        MovePlayerOverlay(label: player.moveHereLabel, id: "narrow.np.moveHere") {
+                                            model.viewModel.moveSoundHere()
+                                        }
+                                    }
+                                }
                         }
                     }
                     .frame(width: geo.size.width, height: geo.size.height)

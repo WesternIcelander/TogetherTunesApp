@@ -16,6 +16,7 @@ import androidx.compose.ui.test.DesktopComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -273,6 +274,27 @@ class NarrowFrameTest {
         assertEquals(0, onAllNodesWithTag("narrow.np.play").fetchSemanticsNodes().size)
         onNodeWithTag("narrow.np.mute").performClick()
         assertEquals(listOf("mute"), r.calls)
+    }
+
+    @Test
+    fun nowPlayingOffersMovePlayerHereOverTheArtwork() = runDesktopComposeUiTest(width = 400, height = 800) {
+        val r = WideFrameTest.Recorder()
+        val nav = Navigator(Route.Songs)
+        nav.setNarrow(true)
+        nav.selectTab(MobileTab.NOW)
+        setContent {
+            TogetherTunesTheme {
+                NarrowFrame(state(panel = panel.copy(video = false), player = player().copy(moveHere = true)), progress, nav.state.value, r,
+                    video = { m -> Box(m.background(Color.Black).testTag("video")) })
+            }
+        }
+        assertEquals(0, onAllNodesWithTag("narrow.video").fetchSemanticsNodes().size)
+        val art = onNodeWithTag("narrow.np.artwork").getBoundsInRoot()
+        val button = onNodeWithTag("narrow.np.moveHere").assertIsDisplayed().assertTextEquals("Move player here").getBoundsInRoot()
+        assertTrue(button.left >= art.left && button.right <= art.right && button.top >= art.top && button.bottom <= art.bottom, "over the artwork")
+        screenshot("a6-narrow-move-player-here.png")
+        onNodeWithTag("narrow.np.moveHere").performClick()
+        assertEquals(listOf("moveSoundHere"), r.calls)
     }
 
     @Test

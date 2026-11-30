@@ -356,6 +356,10 @@ class RoomConnection(
             }
             "identity" -> {
                 actor = msg["actor"]?.let { decodeOrNull(Actor.serializer(), it) }
+                // A socket that authenticates is anonymous only until its `auth` (the server says so when it
+                // opens): not passed on, or the window would count as anonymous (always holding the sound) and
+                // load media until the `sound` message after the join. The identity after `auth` follows.
+                if (actor == null && authenticate) return
                 events.identity(actor)
             }
             "state" -> {

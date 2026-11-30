@@ -3,6 +3,7 @@ package io.siggi.togethertunes.shared.viewmodel
 import io.siggi.togethertunes.shared.api.ApiException
 import io.siggi.togethertunes.shared.api.model.Actor
 import io.siggi.togethertunes.shared.api.model.CurrentEntry
+import io.siggi.togethertunes.shared.api.model.EntryStatus
 import io.siggi.togethertunes.shared.api.model.Me
 import io.siggi.togethertunes.shared.api.model.OverlaySettings
 import io.siggi.togethertunes.shared.api.model.OverlayLayout
@@ -26,6 +27,7 @@ import io.siggi.togethertunes.shared.frame.OverlayLayoutApi
 import io.siggi.togethertunes.shared.nav.Route
 import io.siggi.togethertunes.shared.prefs.MemoryKeyValueStore
 import io.siggi.togethertunes.shared.room.RoomMode
+import io.siggi.togethertunes.shared.room.SoundHolder
 import io.siggi.togethertunes.shared.sync.AudioOnlyToggle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -91,6 +93,8 @@ class FrameViewModelTest {
         override val audioOnly = MutableStateFlow(false)
         override val audioOnlyToggle = MutableStateFlow(AudioOnlyToggle(shown = true, enabled = true, checked = false))
         override val loadsMedia = MutableStateFlow(true)
+        override val soundHolder = MutableStateFlow(SoundHolder.HERE)
+        var moves = 0
         var now = 0.0
         var connected = true
         val sent = mutableListOf<JsonObject>()
@@ -117,6 +121,11 @@ class FrameViewModelTest {
             this.gain = gain to muted
         }
         override fun onForeground() = Unit
+        override fun moveSoundHere() {
+            moves++
+            soundHolder.value = SoundHolder.HERE
+            loadsMedia.value = true
+        }
         override fun close() {
             closed = true
         }
@@ -477,6 +486,59 @@ class FrameViewModelTest {
         room.forcedRequestsOnly.value = false
         room.loadsMedia.value = false
         assertFalse(vm.state.value.panel!!.video)
+        env.scope.cancel()
+    }
+
+    @Test
+    fun movePlayerHereWhileAnotherWindowHoldsTheSound() = runTest {
+        val env = Env(this)
+        val vm = env.vm(start = Route.Room("lounge"))
+        vm.start()
+        val room = env.opened[0]
+        room.state.value = state(current = CurrentEntry("e1", item = item("v1", kind = "video")))
+        fun s() = vm.state.value
+        assertFalse(s().player.moveHere, "this window has the sound")
+        assertFalse(s().roomView!!.stage.moveHere)
+        assertTrue(s().roomView!!.stage.video)
+        // another window of the same account takes the sound: this one loads nothing and shows the card with the button
+        room.soundHolder.value = SoundHolder.ELSEWHERE
+        room.loadsMedia.value = false
+        assertTrue(s().player.moveHere)
+        assertEquals("Move player here", s().player.moveHereLabel)
+        val stage = s().roomView!!.stage
+        assertFalse(stage.video, "the card")
+        assertTrue(stage.moveHere)
+        assertEquals("Move player here", stage.moveHereLabel)
+        // also paused
+        room.state.value = state(
+            current = CurrentEntry("e1", item = item("v1", kind = "video")),
+            timeline = Timeline(TimelineState.PAUSED, "e1", anchorServerMs = 1_000, anchorPositionMs = 10_000),
+        )
+        assertTrue(s().player.moveHere)
+        // the Now Playing View's stage too
+        vm.navigate(Route.NowPlaying("lounge"))
+        assertTrue(assertNotNull(s().nowView).stage.moveHere)
+        vm.navigate(Route.Room("lounge"))
+        // not while the entry isn't ready, without one, or before the holder is known
+        room.state.value = state(current = CurrentEntry("e1", status = EntryStatus.PROCESSING, item = item("v1", kind = "video")))
+        assertFalse(s().player.moveHere, "not ready")
+        room.state.value = state(current = null, timeline = Timeline(TimelineState.PAUSED, null, anchorServerMs = 0, anchorPositionMs = 0))
+        assertFalse(s().player.moveHere, "nothing current")
+        assertFalse(s().roomView!!.stage.moveHere)
+        room.state.value = state()
+        room.soundHolder.value = SoundHolder.UNKNOWN
+        assertFalse(s().player.moveHere, "unknown: nothing")
+        room.soundHolder.value = SoundHolder.ELSEWHERE
+        // requests-only mode loads nothing anyway: no button
+        vm.menu(PlayerMenuKind.REQUESTS_ONLY, true)
+        assertFalse(s().player.moveHere)
+        vm.menu(PlayerMenuKind.REQUESTS_ONLY, false)
+        assertTrue(s().player.moveHere)
+        // the click takes the sound
+        vm.moveSoundHere()
+        assertEquals(1, room.moves)
+        assertFalse(s().player.moveHere)
+        assertFalse(s().roomView!!.stage.moveHere)
         env.scope.cancel()
     }
 

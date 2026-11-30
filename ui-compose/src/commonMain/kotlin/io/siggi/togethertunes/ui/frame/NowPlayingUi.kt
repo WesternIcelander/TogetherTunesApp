@@ -171,6 +171,7 @@ internal fun NowPlayingView(
                     Box(Modifier.fillMaxSize().testTag("now.video").semantics { contentDescription = T.VIDEO }) { video(Modifier.fillMaxSize()) }
                 } else {
                     NowCard(now, cover, Modifier.fillMaxSize())
+                    if (now.stage.moveHere) MovePlayerOverlay(now.stage.moveHereLabel, actions::moveSoundHere, "now.moveHere")
                 }
                 now.qr?.let { QrOverlay(it, Modifier.fillMaxSize().testTag("now.qr")) }
             }
@@ -315,7 +316,12 @@ internal fun NowPlayingScreen(
                             .semantics { contentDescription = T.VIDEO },
                     ) { video(Modifier.fillMaxSize()) }
                 } else {
-                    Box(Modifier.testTag("narrow.np.artwork")) { cover(player.coverUrl, size.artwork.dp) }
+                    Box(Modifier.testTag("narrow.np.artwork"), contentAlignment = Alignment.Center) {
+                        cover(player.coverUrl, size.artwork.dp)
+                        if (player.moveHere) {
+                            MovePlayerOverlay(player.moveHereLabel, actions::moveSoundHere, "narrow.np.moveHere", Modifier.matchParentSize())
+                        }
+                    }
                 }
             }
             NowControls(state, player, progress, actions, onMore = { sheet = true }, Modifier.padding(horizontal = margin.dp).padding(bottom = 12.dp))

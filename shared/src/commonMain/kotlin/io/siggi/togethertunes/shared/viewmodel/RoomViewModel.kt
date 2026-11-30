@@ -38,7 +38,15 @@ data class RoomStage(
     val cardArtist: String = "",
     /** The title line under the video (only while a video shows; the card has it otherwise). */
     val titleLine: RoomTitleLine? = null,
-)
+    /**
+     * The card shows **Move player here** ([FrameViewModel.moveSoundHere]): another window of the same account holds
+     * the sound and the room has a ready current entry (also paused).
+     */
+    val moveHere: Boolean = false,
+) {
+    /** The Move player here button's label. */
+    val moveHereLabel: String get() = FrameViewModel.MOVE_PLAYER_HERE
+}
 
 /** The title line under the video: the song (a link to its item) and the artist. */
 data class RoomTitleLine(val itemId: String, val title: String, val artist: String)
@@ -157,8 +165,11 @@ class RoomViewModel(
         outputsError = false
     }
 
-    /** The room view of [r] (state [st], null until it arrives); [video] whether its picture shows. */
-    fun build(r: FrameRoom, st: RoomState?, video: Boolean): RoomViewState {
+    /**
+     * The room view of [r] (state [st], null until it arrives); [video] whether its picture shows, [moveHere] whether
+     * the card offers Move player here.
+     */
+    fun build(r: FrameRoom, st: RoomState?, video: Boolean, moveHere: Boolean = false): RoomViewState {
         val alone = st?.room?.alone == true
         val title = if (alone) FrameViewModel.ON_YOUR_OWN else st?.room?.name ?: r.ref
         val c = st?.current
@@ -168,6 +179,7 @@ class RoomViewModel(
             cardTitle = c?.item?.title?.ifEmpty { FrameViewModel.UNKNOWN_ITEM } ?: title,
             cardArtist = if (c != null) c.item.artist.orEmpty() else NOTHING_IS_PLAYING,
             titleLine = if (video && c != null) RoomTitleLine(c.item.id, c.item.title.ifEmpty { FrameViewModel.UNKNOWN_ITEM }, c.item.artist.orEmpty()) else null,
+            moveHere = moveHere && !video,
         )
         if (st == null) return RoomViewState(title, stage)
         val you = st.room.you
