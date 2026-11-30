@@ -886,12 +886,16 @@ Steps:
     - No periodic full refetch is needed (server `2b4f7d3`); pull-to-refresh runs a normal sync.
   - Includes migrations and tests (MockEngine for the paging, `full`, `304` and the cursor errors `invalid_since` / `invalid_cursor` / `invalid_limit`).
 - [ ] Shared media store, with `expect`/`actual` folder locations per platform as listed above:
-  - The two stores, moving between them, partial files and the atomic rename, and the size and existence checks.
+  - The two stores, moving between them, and the size and existence checks.
+  - **Partial files are sparse range files** (Siggi, 2026-11-30; see "Play while downloading" below):
+    - A file being fetched is written at its real offsets into a file of its full length, with a small block map next to it: which 256 KiB blocks are present, saved after each block.
+    - A file counts as complete only when every block is present. It is then renamed atomically to its final name, and the map is deleted.
+    - A missing or unreadable map means "nothing present".
   - Cache eviction (LRU, size limit, free-space floor, Android's cache quota).
   - **Sign-in-only rules:** there is no way into the app without an account (the first screen is add server + sign in). Signing out or removing a server deletes that account's stores and offline database. A `401` blocks offline use until the user signs in again (the same account keeps its data; a different account starts empty).
   - Tests with a fake file system, including files deleted behind the app's back, and the sign-out deletion.
 - [ ] Shared download manager:
-  - Downloads from `/media/{id}/v/{N}/…` with the bearer header, resuming with Range; a few downloads at a time.
+  - Downloads from `/media/{id}/v/{N}/…` with the bearer header, block by block with Range requests into the sparse range files (above), so a download resumes from the blocks it is missing and can be reprioritised while it runs (below); a few downloads at a time.
   - A metered/unmetered network check per platform, with a "Download on mobile data" setting for offline playlists.
   - Survives app restarts; background downloads where the platform allows it (iOS background `URLSession`, Android WorkManager, desktop while running).
   - Never logs URLs with `sig`.
@@ -900,7 +904,32 @@ Steps:
   - The "Available offline" toggle per playlist (and Liked Songs), with the video option.
   - Pins the playlist's items, downloads what's missing, follows changes to the playlist when online (new entries downloaded; removed entries unpinned unless another offline playlist holds them), and replaces outdated versions by the policy in open question 5.
   - Tests.
-- [ ] Cache and pre-cache during playback: cache the playing entry, and pre-cache the next entries of the room or alone queue (the unmetered or metered count). The player uses a complete local copy whenever there is one; the debug overlay shows "local" or "stream" per entry. Tests with the fake player and the fake file system.
+- [ ] Play while downloading, shared (Siggi, 2026-11-30): a file is downloaded once, never once for the player and again for the cache. The player reads through the app's own range cache instead of streaming from the server, so whatever it plays is stored at the same time.
+  - **The range reader** (`shared/`): `read(file, offset, length)` returns the bytes once the blocks are present. Missing blocks are fetched first, at the front of the download manager's queue, then served.
+  - **Order of the download** for a file that's playing, which follows what the player reads:
+    1. What the player asks for. With `+faststart` files (every `audio.m4a` and `mezz.mp4` the server makes; `../plan/docs/library-and-ingest.md`), that's the `moov` at the front (the player reads it first), then the `mdat` from the playback position. So a room joined mid-song starts by fetching the moov and the blocks at the room's position, not the start of the file.
+    2. The blocks ahead of the playback position, a few MB of read-ahead, kept ahead as it plays.
+    3. Then the rest of the file, from the position to the end and then from the start to the position, in the background, so the cached file becomes complete and later plays (or a seek back) are local.
+    - A file whose `moov` turns out to be at the end (not expected from this server, but uploads' originals may be like that) works too: the player asks for that range first, and the reader fetches whatever is asked for first.
+  - **Seeks:** a seek moves the read-ahead to the new position, and the downloaded blocks stay.
+  - **Which files:** the file the player picks (`audio.m4a`, `audio-only.m4a`, `mezz.mp4` or the original), by the same source choice as before (A2).
+  - **Signed URLs:** none are needed, since the reader sends the bearer header itself. Signed URLs stay as the fallback when the reader can't be used.
+  - **The file's media version is part of its key**, so a new version never mixes blocks with the old one.
+  - **Limits:** the cache's size limit and eviction (media store) apply to partial files too. A partial file of the playing or pre-cached entries is never evicted.
+  - **Tests:** with a fake server (Range answers with delays) and the fake file system:
+    - the moov first and then the position;
+    - mid-song joins;
+    - seeks backwards and forwards;
+    - two readers of one file;
+    - a restart resuming from the map;
+    - no byte fetched twice (the fake server counts the bytes served).
+- [ ] Play while downloading, the players: each player reads through the shared range reader with a small adapter, so the stores, the order and the counting stay in `shared/`:
+  - **Apple (AVPlayer):** an `AVAssetResourceLoaderDelegate` on a custom URL scheme (`ttcache://…`) answers AVPlayer's content-information and data requests from the range reader. The item's real content length and type come from the server's answer.
+  - **Android (ExoPlayer):** a custom `DataSource` over the range reader (not ExoPlayer's own `SimpleCache`, so there is one store format on every platform).
+  - **Desktop (libmpv):** a custom stream protocol registered with `mpv_stream_cb_add_ro` (read, seek, size) through JNA, over the range reader.
+  - **Each player** keeps its A3 behaviour (exact seeks, the learnt start lead, sync); the sync check from A3's tests runs again through the reader.
+  - **Tests:** a test per platform plays an item from an empty cache and checks that it starts in about the same time as streaming did, that the cached file is complete afterwards, and that the server served each byte once.
+- [ ] Cache and pre-cache during playback: the playing entry is cached by playing it (above). Pre-cache the next entries of the room or alone queue (the unmetered or metered count) with the same range reader, from their start: a pre-cached entry that becomes the playing one simply continues. The player uses a complete local copy whenever there is one; the debug overlay shows "local", "partial n %" or "stream" per entry. Tests with the fake player and the fake file system.
 - [ ] Offline detection and the room fork while the connection is lost, in `shared/`:
   - **Detection:** the app is offline when the server can't be reached (the socket can't connect and requests fail), and online again on the first successful request.
     - Shows a banner ("You're offline. Playing what's on this device.").
@@ -1027,3 +1056,4 @@ Each step's notes go under the step (indented): `Commit abc1234.`, the tests run
   - A `since` newer than the server's answers `full: true`.
 - 2026-11-29: **Discord status** (Siggi): desktop only (macOS, Windows, Linux), shown as media (Listening for songs and music videos, Watching for other videos), never as a game. It shows the title, the artist, a progress bar and the artwork (the public `cover.jpg` URL, only for public `https` servers), never the room's name. It asks once when Discord is first detected, and after that only the setting switches it. "Discord" is the one allowed service name, only in this feature's strings (`// ui-allow: Discord`). Mobile can't do it without Discord's SDK (not approved). Discord application ID `1576739349901606933`. Steps are in A9.
 - 2026-11-30: **Siggi's own icons and missing-cover pictures** (server `6256d54`) are used in every app instead of the system symbols (Siggi: "All of them everywhere"). System symbols are only for things without an icon of Siggi's. The step is right after Gate A6, so the screens built in A4–A6 are switched before A7.
+- 2026-11-30: **Play while downloading** (Siggi): players read through the app's own range cache, so a file is downloaded once. The order is the moov first, then the playback position, then the rest of the file in the background. Partial files are sparse with a block map. There's one adapter per player: AVPlayer's resource loader, an ExoPlayer `DataSource`, and mpv's stream callbacks. The steps are in A10.
