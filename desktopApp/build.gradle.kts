@@ -18,6 +18,7 @@ dependencies {
     implementation(libs.jna)
 
     testImplementation(libs.kotlin.test)
+    testImplementation(libs.compose.ui.test)
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platform.launcher)
 }

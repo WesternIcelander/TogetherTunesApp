@@ -27,7 +27,9 @@ All from the repository root:
   on Linux the distribution's `libmpv.so.2`; the installers bundle it (A11). Another build can be picked with
   `-Dtogethertunes.libmpv=<file or folder>` or `TOGETHERTUNES_LIBMPV` (order: `LibMpvLocator`). libmpv proof:
   `./gradlew :desktopApp:run --args="--mpv-proof <file> [--seconds N] [--hwdec no|auto-copy]"`. `:desktopApp:test`
-  runs the libmpv tests (skipped where libmpv isn't installed).
+  runs the libmpv tests, including the desktop player (`MpvPlatformPlayer`) against the shared sync engine in real
+  time with test media made by ffmpeg (skipped where libmpv or ffmpeg isn't installed; no sound by default,
+  `MPV_TEST_AO=coreaudio` plays through the real output, `MPVSYNC_VERBOSE=1` prints every drift sample).
 - **Apple:** `cd apple && xcodegen generate` (XcodeGen: `brew install xcodegen`), then
   `xcodebuild -project apple/TogetherTunes.xcodeproj -scheme TogetherTunes-iOS -destination 'platform=iOS Simulator,name=iPhone 17' build` /
   `-scheme TogetherTunes-macOS -destination 'platform=macOS' build` (`test` runs the XCTest targets). A build phase

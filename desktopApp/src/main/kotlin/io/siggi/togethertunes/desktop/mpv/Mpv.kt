@@ -6,6 +6,17 @@ import com.sun.jna.StringArray
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
+/**
+ * One libmpv event as [Mpv.addEventInfoListener] gets it: [id] (`LibMpv.EVENT_*`), [error], and for start/end file
+ * events the playlist entry they belong to ([playlistEntryId]; end file also [endReason]).
+ */
+data class MpvEventInfo(
+    val id: Int,
+    val error: Int = 0,
+    val playlistEntryId: Long = 0,
+    val endReason: Int = -1,
+)
+
 /** A libmpv call returned an error code (`mpv_error`, negative). */
 class MpvException(val code: Int, message: String) : RuntimeException(message)
 
@@ -26,6 +37,15 @@ class Mpv(private val lib: LibMpv = LibMpvLocator.load().lib) : AutoCloseable {
     private val nextObserveId = AtomicLong(1)
     private val observers = ConcurrentHashMap<Long, (Any?) -> Unit>()
     private val eventListeners = java.util.concurrent.CopyOnWriteArrayList<(Int, Int) -> Unit>()
+    private val infoListeners = java.util.concurrent.CopyOnWriteArrayList<(MpvEventInfo) -> Unit>()
+    private val logListeners = java.util.concurrent.CopyOnWriteArrayList<(prefix: String, level: String, text: String) -> Unit>()
+
+    // enqueue(): one asynchronous command in flight at a time, so they run in order.
+    private val queueLock = Any()
+    private val queued = ArrayDeque<Pair<Array<out String>, ((Int) -> Unit)?>>()
+    private var inFlightId = 0L
+    private var inFlightReply: ((Int) -> Unit)? = null
+    private val nextReplyId = AtomicLong(1)
 
     private fun check(result: Int, what: String): Int {
         if (result < 0) throw MpvException(result, "$what: ${lib.mpv_error_string(result)} ($result)")
@@ -43,6 +63,52 @@ class Mpv(private val lib: LibMpv = LibMpvLocator.load().lib) : AutoCloseable {
     /** Runs an input command, e.g. `command("loadfile", path)`. */
     fun command(vararg args: String) {
         check(lib.mpv_command(handle, StringArray(args, "UTF-8")), "command ${args.firstOrNull()}")
+    }
+
+    /**
+     * Runs an input command asynchronously, after every command enqueued before it (libmpv may reorder asynchronous
+     * requests, so the next one is sent only once the previous one has replied). Returns at once and never blocks on
+     * the playback core. [onReply] gets the result (0 or an `mpv_error`) on the event thread, at the reply's place in
+     * the event stream: every event after it happened after the command ran. Nothing happens once [close]d.
+     */
+    fun enqueue(vararg args: String, onReply: ((Int) -> Unit)? = null) {
+        synchronized(queueLock) {
+            if (destroyed) return
+            queued.addLast(args to onReply)
+            if (inFlightId == 0L) sendNextLocked()
+        }
+    }
+
+    private fun sendNextLocked() {
+        while (!destroyed) {
+            val (args, reply) = queued.removeFirstOrNull() ?: return
+            val id = nextReplyId.getAndIncrement()
+            val result = lib.mpv_command_async(handle, id, StringArray(args, "UTF-8"))
+            if (result >= 0) {
+                inFlightId = id
+                inFlightReply = reply
+                return
+            }
+            // Refused before queueing (bad arguments): no reply event will come.
+            reply?.invoke(result)
+        }
+    }
+
+    private fun commandReplied(id: Long, error: Int) {
+        val reply: ((Int) -> Unit)?
+        synchronized(queueLock) {
+            if (id != inFlightId) return
+            reply = inFlightReply
+            inFlightId = 0L
+            inFlightReply = null
+        }
+        reply?.invoke(error)
+        synchronized(queueLock) { if (inFlightId == 0L) sendNextLocked() }
+    }
+
+    /** Asks for log messages of [minLevel] and above (`"warn"`, `"info"`, …) for [addLogListener]; `"no"` stops them. */
+    fun requestLogMessages(minLevel: String) {
+        check(lib.mpv_request_log_messages(handle, minLevel), "request log messages")
     }
 
     fun setProperty(name: String, value: String) {
@@ -111,6 +177,19 @@ class Mpv(private val lib: LibMpv = LibMpvLocator.load().lib) : AutoCloseable {
         eventListeners += listener
     }
 
+    /**
+     * [listener] gets every event other than property changes, log messages and command replies, with the start/end
+     * file details, on the event thread (in the order mpv sent them, interleaved with [enqueue]'s replies).
+     */
+    fun addEventInfoListener(listener: (MpvEventInfo) -> Unit) {
+        infoListeners += listener
+    }
+
+    /** [listener] gets the log messages asked for with [requestLogMessages], on the event thread. */
+    fun addLogListener(listener: (prefix: String, level: String, text: String) -> Unit) {
+        logListeners += listener
+    }
+
     /** Starts the thread that waits for events. Call once, after [initialize]. */
     fun startEventLoop() {
         check(eventThread == null) { "event loop already started" }
@@ -127,7 +206,14 @@ class Mpv(private val lib: LibMpv = LibMpvLocator.load().lib) : AutoCloseable {
                 LibMpv.EVENT_NONE -> {}
                 LibMpv.EVENT_SHUTDOWN -> {
                     eventListeners.forEach { it(event.id, event.error) }
+                    infoListeners.forEach { it(MpvEventInfo(event.id, event.error)) }
                     return
+                }
+                LibMpv.EVENT_COMMAND_REPLY -> commandReplied(event.replyUserdata, event.error)
+                LibMpv.EVENT_SET_PROPERTY_REPLY -> {}
+                LibMpv.EVENT_LOG_MESSAGE -> {
+                    val msg = MpvEventLogMessage(event.data ?: continue)
+                    logListeners.forEach { it(msg.prefix, msg.level, msg.text) }
                 }
                 LibMpv.EVENT_PROPERTY_CHANGE -> {
                     val prop = MpvEventProperty(event.data ?: continue)
@@ -142,11 +228,25 @@ class Mpv(private val lib: LibMpv = LibMpvLocator.load().lib) : AutoCloseable {
                     }
                     observers[event.replyUserdata]?.invoke(value)
                 }
+                LibMpv.EVENT_START_FILE -> {
+                    val startFile = event.data?.let { MpvEventStartFile(it) }
+                    eventListeners.forEach { it(event.id, event.error) }
+                    val info = MpvEventInfo(event.id, event.error, playlistEntryId = startFile?.playlistEntryId ?: 0)
+                    infoListeners.forEach { it(info) }
+                }
                 LibMpv.EVENT_END_FILE -> {
                     val endFile = event.data?.let { MpvEventEndFile(it) }
                     eventListeners.forEach { it(event.id, endFile?.error ?: event.error) }
+                    val info = MpvEventInfo(
+                        event.id, endFile?.error ?: event.error,
+                        playlistEntryId = endFile?.playlistEntryId ?: 0, endReason = endFile?.reason ?: -1,
+                    )
+                    infoListeners.forEach { it(info) }
                 }
-                else -> eventListeners.forEach { it(event.id, event.error) }
+                else -> {
+                    eventListeners.forEach { it(event.id, event.error) }
+                    infoListeners.forEach { it(MpvEventInfo(event.id, event.error)) }
+                }
             }
         }
     }
@@ -156,8 +256,11 @@ class Mpv(private val lib: LibMpv = LibMpvLocator.load().lib) : AutoCloseable {
      * as libmpv requires.
      */
     override fun close() {
-        if (destroyed) return
-        destroyed = true
+        synchronized(queueLock) {
+            if (destroyed) return
+            destroyed = true
+            queued.clear()
+        }
         // mpv_terminate_destroy makes mpv_wait_event return MPV_EVENT_SHUTDOWN; the loop then ends.
         lib.mpv_wakeup(handle)
         eventThread?.join(1000)

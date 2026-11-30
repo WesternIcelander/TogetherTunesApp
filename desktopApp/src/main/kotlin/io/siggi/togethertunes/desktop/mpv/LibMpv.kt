@@ -30,6 +30,13 @@ interface LibMpv : Library {
     /** [args] must be NULL-terminated, which [StringArray] is. */
     fun mpv_command(ctx: Pointer, args: StringArray): Int
 
+    /**
+     * Queues the command and returns at once; the result comes as [EVENT_COMMAND_REPLY] with [replyUserdata].
+     * mpv copies [args] before returning. Asynchronous requests may be reordered with each other, so [Mpv.enqueue]
+     * sends the next one only after the previous one's reply.
+     */
+    fun mpv_command_async(ctx: Pointer, replyUserdata: Long, args: StringArray): Int
+
     fun mpv_set_property(ctx: Pointer, name: String, format: Int, data: Pointer): Int
     fun mpv_set_property_string(ctx: Pointer, name: String, data: String): Int
     fun mpv_get_property(ctx: Pointer, name: String, format: Int, data: Pointer): Int
@@ -70,6 +77,8 @@ interface LibMpv : Library {
         const val EVENT_NONE = 0
         const val EVENT_SHUTDOWN = 1
         const val EVENT_LOG_MESSAGE = 2
+        const val EVENT_SET_PROPERTY_REPLY = 4
+        const val EVENT_COMMAND_REPLY = 5
         const val EVENT_START_FILE = 6
         const val EVENT_END_FILE = 7
         const val EVENT_FILE_LOADED = 8
@@ -79,6 +88,18 @@ interface LibMpv : Library {
         const val EVENT_SEEK = 20
         const val EVENT_PLAYBACK_RESTART = 21
         const val EVENT_PROPERTY_CHANGE = 22
+
+        // mpv_end_file_reason
+        const val END_FILE_REASON_EOF = 0
+        const val END_FILE_REASON_STOP = 2
+        const val END_FILE_REASON_QUIT = 3
+        const val END_FILE_REASON_ERROR = 4
+        const val END_FILE_REASON_REDIRECT = 5
+
+        // mpv_error (the ones the player tells apart)
+        const val ERROR_LOADING_FAILED = -13
+        const val ERROR_NOTHING_TO_PLAY = -16
+        const val ERROR_UNKNOWN_FORMAT = -17
 
         // mpv_render_param_type
         const val RENDER_PARAM_INVALID = 0
@@ -115,8 +136,21 @@ internal class MpvEventProperty(p: Pointer) {
     val data: Pointer? = p.getPointer(16)
 }
 
-/** An `mpv_event_end_file`: `{ mpv_end_file_reason reason; int error; ... }`. */
+/** An `mpv_event_end_file`: `{ mpv_end_file_reason reason; int error; int64_t playlist_entry_id; ... }`. */
 internal class MpvEventEndFile(p: Pointer) {
     val reason: Int = p.getInt(0)
     val error: Int = p.getInt(4)
+    val playlistEntryId: Long = p.getLong(8)
+}
+
+/** An `mpv_event_start_file`: `{ int64_t playlist_entry_id; }`. */
+internal class MpvEventStartFile(p: Pointer) {
+    val playlistEntryId: Long = p.getLong(0)
+}
+
+/** An `mpv_event_log_message`: `{ const char *prefix; const char *level; const char *text; mpv_log_level log_level; }`. */
+internal class MpvEventLogMessage(p: Pointer) {
+    val prefix: String = p.getPointer(0)?.getString(0, "UTF-8") ?: ""
+    val level: String = p.getPointer(8)?.getString(0, "UTF-8") ?: ""
+    val text: String = p.getPointer(16)?.getString(0, "UTF-8") ?: ""
 }

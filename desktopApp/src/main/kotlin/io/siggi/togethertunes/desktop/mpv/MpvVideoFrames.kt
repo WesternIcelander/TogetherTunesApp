@@ -21,14 +21,19 @@ import kotlin.math.roundToInt
  * Each frame is a separate Skia [Image] (native memory, about 3.7 MB at 720p). They aren't left to the garbage
  * collector, which wouldn't notice that much native memory: the UI thread closes every frame older than the one it
  * just drew, since the UI only ever moves forward. (Closing only drops the Java handle's reference; a picture still
- * holding the image keeps it alive in Skia.)
+ * holding the image keeps it alive in Skia.) A player whose picture isn't shown at the moment (the preload, the
+ * outgoing side of a crossfade) has nobody drawing its frames, so [publish] also closes everything but the newest
+ * [KEEP] frames; the UI only ever takes the newest one, so it never draws one of those.
  */
 class MpvVideoFrames {
     private class Frame(val seq: Long, val skia: Image, val bitmap: ImageBitmap)
 
     private val queue = ConcurrentLinkedQueue<Frame>()
     @Volatile private var latest: Frame? = null
-    private var nextSeq = 0L
+    private val nextSeq = java.util.concurrent.atomic.AtomicLong()
+
+    /** Frames below this sequence number were published before the last [clear]. */
+    @Volatile private var clearedBelow = 0L
 
     /** Bumped for every new frame; reading it in a draw scope makes Compose redraw. */
     internal val version = mutableLongStateOf(0L)
@@ -39,20 +44,44 @@ class MpvVideoFrames {
 
     /** Called by the render thread. */
     fun publish(image: Image) {
-        val frame = Frame(nextSeq++, image, image.toComposeImageBitmap())
+        val frame = Frame(nextSeq.getAndIncrement(), image, image.toComposeImageBitmap())
         queue.add(frame)
         latest = frame
         version.longValue = frame.seq
+        while (true) {
+            val head = queue.peek() ?: break
+            if (head.seq > frame.seq - KEEP) break
+            if (queue.remove(head)) head.skia.close()
+        }
     }
+
+    /**
+     * Shows nothing until the next frame (a new source was loaded, or the player was emptied). The frames held are
+     * closed by the UI's next draw, by the next [publish] or by [close].
+     */
+    fun clear() {
+        clearedBelow = nextSeq.get()
+        latest = null
+        version.longValue = -(++clears)
+    }
+
+    @Volatile private var clears = 0L
 
     /** UI thread: the frame to draw now, after closing every older one. */
     internal fun takeLatestForDraw(): ImageBitmap? {
-        val frame = latest ?: return null
+        val frame = latest ?: run {
+            val below = clearedBelow
+            while (true) {
+                val head = queue.peek() ?: break
+                if (head.seq >= below) break
+                if (queue.remove(head)) head.skia.close()
+            }
+            return null
+        }
         while (true) {
             val head = queue.peek() ?: break
             if (head.seq >= frame.seq) break
-            queue.poll()
-            head.skia.close()
+            if (queue.remove(head)) head.skia.close()
         }
         framesDrawn++
         return frame.bitmap
@@ -64,6 +93,8 @@ class MpvVideoFrames {
         while (true) queue.poll()?.skia?.close() ?: break
     }
 }
+
+private const val KEEP = 3L
 
 /** Draws the latest frame of [frames], scaled to fit with black bars. */
 @Composable

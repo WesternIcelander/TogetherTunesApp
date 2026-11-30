@@ -6,6 +6,9 @@ import android.os.Looper
 import androidx.media3.common.Player
 import io.siggi.togethertunes.shared.player.PlatformPlayer
 import io.siggi.togethertunes.shared.player.PlatformPlayerFactory
+import io.siggi.togethertunes.shared.player.PlayerCandidate
+import io.siggi.togethertunes.shared.player.pickMain
+import io.siggi.togethertunes.shared.player.pickVideo
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -106,30 +109,4 @@ class ExoPlatformPlayerFactory(
         if (_mainPlayer.value !== main) _mainPlayer.value = main
         onChange?.invoke()
     }
-}
-
-/** What [pickVideo] and [pickMain] know about a player. */
-data class PlayerCandidate(val loaded: Boolean, val hasVideo: Boolean, val playing: Boolean, val gain: Double)
-
-/**
- * Which player's picture to show: the loaded video player that is playing loudest (a paused one counts below
- * every playing one, so a paused room still shows its picture), or null. Ties go to the first (the older).
- */
-fun pickVideo(players: List<PlayerCandidate>): Int? = loudest(players) { it.loaded && it.hasVideo }
-
-/** Which player is heard: the loaded player playing loudest (paused ones below), video or not, or null. */
-fun pickMain(players: List<PlayerCandidate>): Int? = loudest(players) { it.loaded }
-
-private inline fun loudest(players: List<PlayerCandidate>, eligible: (PlayerCandidate) -> Boolean): Int? {
-    var best: Int? = null
-    var bestScore = Double.NEGATIVE_INFINITY
-    players.forEachIndexed { i, p ->
-        if (!eligible(p)) return@forEachIndexed
-        val score = if (p.playing) p.gain else -1.0
-        if (score > bestScore) {
-            best = i
-            bestScore = score
-        }
-    }
-    return best
 }

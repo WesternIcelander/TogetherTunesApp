@@ -1,4 +1,4 @@
-package io.siggi.togethertunes.android.player
+package io.siggi.togethertunes.shared.player
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
