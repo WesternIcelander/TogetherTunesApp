@@ -12,6 +12,7 @@ import io.siggi.togethertunes.shared.api.model.TimelineState
 import io.siggi.togethertunes.shared.frame.FrameApi
 import io.siggi.togethertunes.shared.frame.FrameRoom
 import io.siggi.togethertunes.shared.frame.FrameRoomOpener
+import io.siggi.togethertunes.shared.library.LibraryApi
 import io.siggi.togethertunes.shared.nav.Route
 import io.siggi.togethertunes.shared.prefs.KeyValueStore
 import io.siggi.togethertunes.shared.room.QueueSections
@@ -232,7 +233,12 @@ class FrameViewModel(
     private val onDebug: () -> Unit = {},
     /** Fullscreen toggled (the window, or the system bars on Android). */
     private val onFullscreen: () -> Unit = {},
+    /** The library lists' server calls (null: the middle shows only the screens' titles). */
+    libraryApi: LibraryApi? = null,
 ) {
+    /** The library lists in the middle ([LibraryLists.list] for a list route), or null without [libraryApi]. */
+    val library: LibraryLists? = libraryApi?.let { LibraryLists(it, scope, prefs, titleOf = ::title) }
+
     private var me: Me? = null
     private var user: FrameUser? = initialUser
     private var playlists: List<Playlist> = emptyList()
@@ -283,6 +289,7 @@ class FrameViewModel(
         if (closed) return
         closed = true
         closeRoom()
+        library?.close()
     }
 
     // ---- Navigation ----
@@ -497,7 +504,8 @@ class FrameViewModel(
      * playlist's or the room's name once known.
      */
     fun title(route: Route): String = when (route) {
-        is Route.Playlist -> playlists.firstOrNull { it.id == route.id }?.name ?: PLAYLIST
+        is Route.Playlist -> playlists.firstOrNull { it.id == route.id }?.name ?: library?.loadedTitle(route) ?: PLAYLIST
+        is Route.Show -> route.name
         is Route.Room, is Route.NowPlaying, is Route.RoomManage -> {
             val ref = route.roomRef.orEmpty()
             val name = if (isThisRoom(ref)) room?.state?.value?.room?.name else null
@@ -717,7 +725,7 @@ class FrameViewModel(
                 route = l.route,
                 label = l.label,
                 count = if (l.route == Route.Uncategorized && uncategorized > 0) uncategorized else null,
-                selected = route == l.route,
+                selected = route == l.route || (route is Route.Show && l.route == Route.Shows),
             )
         }
         val own = playlists.filter { it.builtin != PlaylistBuiltin.LIKES }.map { p ->

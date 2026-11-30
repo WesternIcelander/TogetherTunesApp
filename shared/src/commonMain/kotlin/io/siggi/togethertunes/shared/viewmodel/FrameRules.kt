@@ -100,6 +100,7 @@ fun screenTitle(route: Route): String = when (route) {
     is Route.Songs -> "All My Songs"
     is Route.Movies -> "Movies"
     is Route.Shows -> "Shows"
+    is Route.Show -> route.name
     is Route.Videos -> "Videos"
     is Route.Uncategorized -> "Uncategorized Items"
     is Route.Liked -> "Liked Songs"

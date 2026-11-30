@@ -43,6 +43,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
@@ -69,6 +70,12 @@ import androidx.compose.ui.unit.dp
 import io.siggi.togethertunes.shared.nav.Route
 import io.siggi.togethertunes.shared.viewmodel.FrameState
 import io.siggi.togethertunes.shared.viewmodel.FrameViewModel.Companion as T
+import io.siggi.togethertunes.shared.viewmodel.LibraryListState
+import io.siggi.togethertunes.shared.viewmodel.LibraryListViewModel
+import io.siggi.togethertunes.shared.viewmodel.LibraryLists
+import io.siggi.togethertunes.ui.library.ListHeader
+import io.siggi.togethertunes.ui.library.libraryListActions
+import io.siggi.togethertunes.ui.library.libraryListItems
 import io.siggi.togethertunes.shared.viewmodel.MobilePane
 import io.siggi.togethertunes.shared.viewmodel.MobileTab
 import io.siggi.togethertunes.shared.viewmodel.NavEntry
@@ -105,6 +112,7 @@ fun Frame(
     onNarrow: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     cover: CoverImage = noCover,
+    lists: LibraryLists? = null,
 ) {
     val currentVideo by rememberUpdatedState(video)
     val movableVideo = remember { movableContentOf { m: Modifier -> currentVideo(m) } }
@@ -113,9 +121,9 @@ fun Frame(
         val currentOnNarrow by rememberUpdatedState(onNarrow)
         LaunchedEffect(narrow) { currentOnNarrow(narrow) }
         if (narrow) {
-            NarrowFrame(state, progress, nav, actions, movableVideo, Modifier.fillMaxSize(), cover)
+            NarrowFrame(state, progress, nav, actions, movableVideo, Modifier.fillMaxSize(), cover, lists)
         } else {
-            WideFrame(state, progress, nav.route, actions, movableVideo, Modifier.fillMaxSize(), cover)
+            WideFrame(state, progress, nav.route, actions, movableVideo, Modifier.fillMaxSize(), cover, lists)
         }
     }
 }
@@ -133,8 +141,13 @@ fun NarrowFrame(
     video: @Composable (Modifier) -> Unit,
     modifier: Modifier = Modifier,
     cover: CoverImage = noCover,
+    lists: LibraryLists? = null,
 ) {
     val top = nav.top
+    // A library list: its view model (kept while it shows) and its title once loaded (a playlist's name).
+    val listVm = (top as? NavEntry.Screen)?.route?.let { lists?.list(it) }
+    val listState = listVm?.let { it.state.collectAsState().value }
+    val title = listState?.title ?: screenTitle(top, actions)
     // A fresh scroll position per screen; the bar's title follows the large title (item LARGE_TITLE).
     val list = remember(top) { LazyListState() }
     val searchBar = top is NavEntry.Screen && top.route is Route.Search
@@ -144,11 +157,11 @@ fun NarrowFrame(
     }
     Surface(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            TopBar(nav, screenTitle(top, actions), titleShown, searchBar, actions)
+            TopBar(nav, title, titleShown, searchBar, actions)
             HorizontalDivider()
             RoomSubTabs(nav, state, actions)
             Box(Modifier.weight(1f).fillMaxWidth().testTag("narrow.screen")) {
-                NarrowScreen(top, state, progress, list, actions, video, cover)
+                NarrowScreen(top, title, state, progress, list, actions, video, cover, listVm, listState)
             }
             if (nav.tab != MobileTab.NOW) {
                 HorizontalDivider()
@@ -262,12 +275,15 @@ private fun RoomSubTabs(nav: NavState, state: FrameState, actions: FrameActions)
 @Composable
 private fun NarrowScreen(
     top: NavEntry,
+    title: String,
     state: FrameState,
     progress: PlayerProgress,
     list: LazyListState,
     actions: FrameActions,
     video: @Composable (Modifier) -> Unit,
     cover: CoverImage,
+    listVm: LibraryListViewModel?,
+    listState: LibraryListState?,
 ) {
     if (top is NavEntry.Pane && top.pane == MobilePane.NOW) {
         NowPlayingScreen(state, progress, list, actions, video, cover)
@@ -276,11 +292,17 @@ private fun NarrowScreen(
     LazyColumn(Modifier.fillMaxSize().testTag("narrow.list"), state = list) {
         item(key = LARGE_TITLE) {
             Text(
-                screenTitle(top, actions),
+                title,
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp).testTag("narrow.largeTitle"),
             )
+        }
+        if (listVm != null && listState != null) {
+            val listActions = libraryListActions(listVm, actions::navigate)
+            item(key = "list.header") { ListHeader(listState, listActions, cover, wide = false, showTitle = false) }
+            libraryListItems(listState, listActions, cover, wide = false)
+            return@LazyColumn
         }
         when (top) {
             is NavEntry.Pane -> when (top.pane) {

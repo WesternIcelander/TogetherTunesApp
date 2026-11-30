@@ -28,6 +28,11 @@ sealed class Route {
         override val path = "/shows"
     }
 
+    /** One show's seasons and episodes (`/shows?show=<name>`); [name] as the link spells it, not blank. */
+    data class Show(val name: String) : Route() {
+        override val path: String get() = "/shows?show=" + encodeUriComponent(name)
+    }
+
     data object Videos : Route() {
         override val path = "/videos"
     }
@@ -137,6 +142,7 @@ sealed class Route {
             FIXED[pathname]?.let { fixed ->
                 return when (fixed) {
                     is Search -> Search(queryParam(query, "q")?.trim().orEmpty())
+                    is Shows -> queryParam(query, "show")?.takeIf { it.isNotBlank() }?.let { Show(it) } ?: Shows
                     is Account -> Account(fragment.takeIf { it.isNotEmpty() })
                     else -> fixed
                 }

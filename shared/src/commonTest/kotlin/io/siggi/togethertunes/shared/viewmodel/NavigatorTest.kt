@@ -43,6 +43,8 @@ class NavigatorTest {
     @Test
     fun theBackButtonListsToTheLibraryRoomsToTheRoomListAccountPagesToTheAccountMenu() {
         assertEquals(BackTarget("Library", pane = MobilePane.LIBRARY), mobileBack(screen(Route.Playlist("p"))))
+        assertEquals(BackTarget("Library", pane = MobilePane.LIBRARY), mobileBack(screen(Route.Show("The Show"))))
+        assertEquals(MobileTab.LIBRARY, mobileTab(Route.Show("The Show")))
         assertNull(mobileBack(screen(Route.Search("x"))))
         assertEquals(BackTarget("Rooms", pane = MobilePane.ROOMS), mobileBack(screen(Route.Room("a"))))
         assertEquals(BackTarget("Account", pane = MobilePane.ACCOUNT), mobileBack(screen(Route.Admin)))

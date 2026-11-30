@@ -49,6 +49,12 @@ class RouteTest {
         // another person's autoplay playlist in a room
         assertEquals(Route.Playlist(id, room = "r1"), Route.parse("/playlists/$id?room=r1"))
         assertEquals("/playlists/$id?room=r1", Route.Playlist(id, "r1").path)
+        // one show's seasons and episodes (the web's /shows?show=<name>); a blank name is the overview
+        assertEquals(Route.Show("The Show"), Route.parse("/shows?show=The+Show"))
+        assertEquals(Route.Show("Café & Co"), Route.parse(Route.Show("Café & Co").path))
+        assertEquals("/shows?show=The%20Show", Route.Show("The Show").path)
+        assertEquals(Route.Shows, Route.parse("/shows?show=%20"))
+        assertEquals(Route.Shows, Route.parse("/shows/?other=1"))
     }
 
     @Test

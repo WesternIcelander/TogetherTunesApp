@@ -62,3 +62,19 @@ data class PlaylistEntry(
 object PlaylistBuiltin {
     const val LIKES = "likes"
 }
+
+/** `GET /api/library/shows[?name=]`: the caller's `show` items grouped by show and season. */
+@Serializable
+data class ShowsResponse(val shows: List<ShowGroup> = emptyList())
+
+/** One show: its seasons, those without a season number first, then 0, 1, … */
+@Serializable
+data class ShowGroup(val name: String, val seasons: List<ShowSeason> = emptyList())
+
+/** One season of a show ([season] null: episodes without a season number), its episodes by number. */
+@Serializable
+data class ShowSeason(val season: Int? = null, val episodes: List<LibraryEntry> = emptyList())
+
+/** `GET /api/rooms/{id}/autoplay/playlists/{playlistId}`: another person's playlist selected for autoplay there. */
+@Serializable
+data class AutoplayPlaylist(val owner: Actor, val playlist: PlaylistWithEntries)

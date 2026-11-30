@@ -1,0 +1,273 @@
+package io.siggi.togethertunes.ui.library
+
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.test.DesktopComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.runDesktopComposeUiTest
+import io.siggi.togethertunes.shared.api.ApiException
+import io.siggi.togethertunes.shared.api.model.Actor
+import io.siggi.togethertunes.shared.api.model.AutoplayPlaylist
+import io.siggi.togethertunes.shared.api.model.CursorPage
+import io.siggi.togethertunes.shared.api.model.ItemSummary
+import io.siggi.togethertunes.shared.api.model.LibraryEntry
+import io.siggi.togethertunes.shared.api.model.PlaylistEntry
+import io.siggi.togethertunes.shared.api.model.PlaylistWithEntries
+import io.siggi.togethertunes.shared.api.model.ShowGroup
+import io.siggi.togethertunes.shared.api.model.ShowInfo
+import io.siggi.togethertunes.shared.api.model.ShowSeason
+import io.siggi.togethertunes.shared.api.model.ShowsResponse
+import io.siggi.togethertunes.shared.library.LibraryApi
+import io.siggi.togethertunes.shared.nav.Route
+import io.siggi.togethertunes.shared.viewmodel.FrameState
+import io.siggi.togethertunes.shared.viewmodel.LibraryListViewModel
+import io.siggi.togethertunes.shared.viewmodel.LibraryLists
+import io.siggi.togethertunes.shared.viewmodel.Navigator
+import io.siggi.togethertunes.shared.viewmodel.PlayerBarState
+import io.siggi.togethertunes.shared.viewmodel.PlayerProgress
+import io.siggi.togethertunes.shared.viewmodel.SidebarState
+import io.siggi.togethertunes.shared.viewmodel.accountMenu
+import io.siggi.togethertunes.shared.viewmodel.screenTitle
+import io.siggi.togethertunes.ui.TogetherTunesTheme
+import io.siggi.togethertunes.ui.frame.CoverImage
+import io.siggi.togethertunes.ui.frame.CoverPlaceholder
+import io.siggi.togethertunes.ui.frame.FrameActions
+import io.siggi.togethertunes.ui.frame.NarrowFrame
+import io.siggi.togethertunes.ui.frame.WideFrame
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import java.io.File
+import java.lang.reflect.Proxy
+import javax.imageio.ImageIO
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** The library lists' Compose screens on the shared view model and a fake server: wide table, narrow rows, sorting, paging, the states, playlists and the Shows views. */
+@OptIn(ExperimentalTestApi::class)
+class LibraryListTest {
+    private class FakeApi : LibraryApi {
+        val calls = mutableListOf<String>()
+        var pages: Map<String, CursorPage<LibraryEntry>> = emptyMap()
+        var shows = ShowsResponse()
+        var playlist = PlaylistWithEntries("p1", "Road trip")
+        var fail: Exception? = null
+
+        override suspend fun libraryPage(path: String, params: List<Pair<String, String>>, cursor: String?, limit: Int): CursorPage<LibraryEntry> {
+            calls += "$path ${params.joinToString("&") { it.first + "=" + it.second }} cursor=$cursor"
+            fail?.let { throw it }
+            return pages[cursor.orEmpty()] ?: CursorPage()
+        }
+
+        override suspend fun shows(name: String?): ShowsResponse {
+            calls += "shows $name"
+            return if (name == null) shows else ShowsResponse(shows.shows.filter { it.name == name })
+        }
+
+        override suspend fun likes(): PlaylistWithEntries = PlaylistWithEntries("likes", "Liked Songs", builtin = "likes").also { calls += "likes" }
+        override suspend fun playlist(id: String): PlaylistWithEntries = playlist.also { calls += "playlist $id" }
+        override suspend fun autoplayPlaylist(room: String, id: String): AutoplayPlaylist =
+            AutoplayPlaylist(Actor("user", "u2", "Bob"), playlist).also { calls += "autoplay $room $id" }
+        override fun absoluteUrl(path: String): String = "https://tunes.example$path"
+    }
+
+    private val api = FakeApi()
+    private val scope = CoroutineScope(Dispatchers.Unconfined + Job())
+    private val navigated = mutableListOf<String>()
+    private val covers = mutableListOf<String?>()
+    private val cover: CoverImage = { url, size ->
+        covers += url
+        CoverPlaceholder(size)
+    }
+
+    private fun item(id: String, title: String, artist: String? = null, album: String? = null, durationMs: Long? = null, status: String = "ready",
+        show: ShowInfo? = null) = ItemSummary(id = id, kind = "audio", title = title, artist = artist, album = album, durationMs = durationMs,
+        source = "upload", status = status, mediaType = if (show != null) "show" else "audio", show = show, mediaVersion = 1)
+
+    private fun vm(route: Route) = LibraryListViewModel(route, api, scope, dateText = { "Nov 30, 2026" }).also { it.start() }
+
+    @Test
+    fun theWideTableWithSortableHeadingsPagingAndRows() = runDesktopComposeUiTest(width = 1000, height = 700) {
+        api.pages = mapOf(
+            "" to CursorPage(listOf(
+                LibraryEntry(item("i1", "Morning Song", "The Band", "First Album", 187_000), 1),
+                LibraryEntry(item("i2", "Broken Upload", status = "failed"), 2),
+            ), nextCursor = "c2"),
+            "c2" to CursorPage(listOf(LibraryEntry(item("i3", "Third", "Solo"), 3))),
+        )
+        val vm = vm(Route.Songs)
+        setContent { TogetherTunesTheme { LibraryListScreen(vm, { navigated += it.path }, cover) } }
+        onNodeWithTag("middle.title").assertTextContains("All My Songs")
+        for (c in listOf("num", "title", "artist", "album", "added", "duration")) onNodeWithTag("list.sort.$c").assertIsDisplayed()
+        onNodeWithText("First Album").assertIsDisplayed()
+        onNodeWithText("Nov 30, 2026", useUnmergedTree = true)
+        onNodeWithText("3:07").assertIsDisplayed()
+        onNodeWithText("Failed", substring = true).assertIsDisplayed()
+        // the end of the list loads the next page by itself
+        waitForIdle()
+        onNodeWithTag("list.row.3").assertIsDisplayed()
+        assertEquals("/api/library type=audio,music_video cursor=c2", api.calls[1])
+        assertTrue("https://tunes.example/media/i1/v/1/cover.jpg" in covers)
+        assertTrue(null in covers, "the failed item has the placeholder")
+        screenshot("a5-list-wide.png")
+
+        onNodeWithTag("list.sort.title").performClick()
+        waitForIdle()
+        assertEquals("/api/library type=audio,music_video&sort=title&order=asc cursor=null", api.calls[2])
+        onNodeWithTag("list.sort.title").assertTextContains("Title ▲")
+        onNodeWithTag("list.sort.title").performClick()
+        waitForIdle()
+        onNodeWithTag("list.sort.title").assertTextContains("Title ▼")
+
+        onNodeWithTag("list.row.1").performClick()
+        assertEquals(listOf("/items/i1"), navigated)
+    }
+
+    @Test
+    fun theNarrowRowsShowNumberCoverTitleAndArtistOnly() = runDesktopComposeUiTest(width = 400, height = 700) {
+        api.pages = mapOf("" to CursorPage(listOf(LibraryEntry(item("i1", "Morning Song", "The Band", "First Album", 187_000), 1))))
+        val vm = vm(Route.Songs)
+        setContent {
+            TogetherTunesTheme {
+                val s by vm.state.collectAsState()
+                LazyColumn { libraryListItems(s, libraryListActions(vm) { navigated += it.path }, cover, wide = false) }
+            }
+        }
+        onNodeWithText("Morning Song").assertIsDisplayed()
+        onNodeWithText("The Band").assertIsDisplayed()
+        onNodeWithText("1").assertIsDisplayed()
+        assertEquals(0, onAll("list.sort.title"), "no headings on the narrow layout")
+        assertEquals(0, onAllText("First Album"))
+        assertEquals(0, onAllText("3:07"))
+        onNodeWithTag("list.row.1").performClick()
+        assertEquals(listOf("/items/i1"), navigated)
+    }
+
+    @Test
+    fun loadingFailedWithTryAgainAndEmpty() = runDesktopComposeUiTest(width = 1000, height = 600) {
+        api.fail = ApiException(500, "internal", "Something broke")
+        val vm = vm(Route.Movies)
+        setContent { TogetherTunesTheme { LibraryListScreen(vm, { navigated += it.path }, cover) } }
+        onNodeWithText("Couldn't load this list: Something broke").assertIsDisplayed()
+        screenshot("a5-list-failed.png")
+        api.fail = null
+        onNodeWithTag("list.retry").performClick()
+        waitForIdle()
+        onNodeWithTag("list.empty").assertTextContains("No movies in your library yet. Drop video files here to add them.")
+        assertEquals(0, onAll("list.failure"))
+    }
+
+    @Test
+    fun aPlaylistsHeaderAndTheShowsViews() = runDesktopComposeUiTest(width = 1000, height = 700) {
+        api.playlist = PlaylistWithEntries("p1", "Road trip", entries = listOf(
+            PlaylistEntry("e1", item("i1", "One", "A", durationMs = 120_000), 1),
+            PlaylistEntry("e2", item("i2", "Two", "B", durationMs = 180_000), 2),
+        ))
+        var route: Route = Route.Playlist("p1")
+        var vm = vm(route)
+        val content = mutableStateOf(vm)
+        setContent { TogetherTunesTheme { LibraryListScreen(content.value, { navigated += it.path }, cover) } }
+        onNodeWithTag("middle.title").assertTextContains("Road trip")
+        onNodeWithTag("list.summary").assertTextContains("2 songs · 5m")
+        onNodeWithTag("list.cover").assertIsDisplayed()
+        onNodeWithTag("list.row.e2").assertIsDisplayed()
+        screenshot("a5-list-playlist.png")
+
+        fun ep(id: String, season: Int?, n: Int) = LibraryEntry(item(id, "Episode $n", durationMs = 1_500_000, show = ShowInfo("The Show", season, n)), 1)
+        api.shows = ShowsResponse(listOf(ShowGroup("The Show", listOf(
+            ShowSeason(1, listOf(ep("a1", 1, 1), ep("a2", 1, 2))),
+            ShowSeason(2, listOf(ep("b1", 2, 1))),
+        ))))
+        route = Route.Shows
+        vm = vm(route)
+        content.value = vm
+        waitForIdle()
+        onNodeWithTag("list.summary").assertTextContains("1 show")
+        onNodeWithText("2 seasons · 3 episodes").assertIsDisplayed()
+        onNodeWithTag("list.show.The Show").performClick()
+        assertEquals("/shows?show=The%20Show", navigated.last())
+
+        content.value = vm(Route.Show("The Show"))
+        waitForIdle()
+        onNodeWithTag("middle.title").assertTextContains("The Show")
+        onNodeWithTag("list.season.Season 1").assertIsDisplayed()
+        onNodeWithTag("list.season.Season 2").assertIsDisplayed()
+        onNodeWithText("Title").assertIsDisplayed()
+        assertEquals(0, onAll("list.sort.title"), "a show's episodes don't sort: plain headings")
+        screenshot("a5-list-show.png")
+        onNodeWithTag("list.backToShows").performClick()
+        assertEquals("/shows", navigated.last())
+    }
+
+    @Test
+    fun theFramesShowTheListsInTheMiddleAndOnTheNarrowScreen() = runDesktopComposeUiTest(width = 1200, height = 700) {
+        api.playlist = PlaylistWithEntries("p9", "Bob's mix", entries = listOf(PlaylistEntry("e1", item("i1", "One", "A", durationMs = 60_000), 1)))
+        val lists = LibraryLists(api, scope, titleOf = { screenTitle(it) })
+        val actions = recorder()
+        val nav = Navigator(Route.Playlist("p9", room = "lounge"))
+        var narrow by mutableStateOf(false)
+        setContent {
+            TogetherTunesTheme {
+                if (narrow) {
+                    NarrowFrame(frameState(), PlayerProgress(), nav.state.value, actions, video = {}, cover = cover, lists = lists)
+                } else {
+                    WideFrame(frameState(), PlayerProgress(), nav.state.value.route, actions, video = {}, cover = cover, lists = lists)
+                }
+            }
+        }
+        onNodeWithTag("frame.middle").assertIsDisplayed()
+        onNodeWithTag("middle.title").assertTextContains("Bob's mix")
+        onNodeWithTag("list.summary").assertTextContains("1 song · 1m · Bob's playlist")
+        assertEquals(listOf("autoplay lounge p9"), api.calls)
+        screenshot("a5-frame-wide-list.png")
+        narrow = true
+        waitForIdle()
+        onNodeWithTag("narrow.largeTitle").assertTextContains("Bob's mix")
+        onNodeWithTag("list.row.e1").assertIsDisplayed()
+        assertEquals(1, api.calls.size, "the same list: not loaded again")
+        screenshot("a5-frame-narrow-list.png")
+    }
+
+    private fun frameState() = FrameState(
+        user = null,
+        accountMenu = accountMenu(null),
+        sidebar = SidebarState(),
+        panel = null,
+        player = PlayerBarState("Not in a room", Route.Rooms, ""),
+    )
+
+    /** Frame actions that record navigation (everything else does nothing). */
+    private fun recorder(): FrameActions = Proxy.newProxyInstance(FrameActions::class.java.classLoader, arrayOf(FrameActions::class.java)) { _, m, args ->
+        when (m.name) {
+            "navigate" -> { navigated += (args[0] as Route).path; Unit }
+            "title" -> screenTitle(args[0] as Route)
+            "isThisRoom" -> false
+            "hashCode" -> 0
+            "equals" -> false
+            "toString" -> "recorder"
+            else -> Unit
+        }
+    } as FrameActions
+
+    private fun DesktopComposeUiTest.onAll(tag: String): Int =
+        onAllNodes(androidx.compose.ui.test.hasTestTag(tag)).fetchSemanticsNodes().size
+
+    private fun DesktopComposeUiTest.onAllText(text: String): Int =
+        onAllNodes(androidx.compose.ui.test.hasText(text)).fetchSemanticsNodes().size
+
+    /** Saves the screen for review when `-Dscreenshots.dir=…` or `SCREENSHOTS_DIR` is set (never into the repository). */
+    private fun DesktopComposeUiTest.screenshot(name: String) {
+        val dir = System.getProperty("screenshots.dir") ?: System.getenv("SCREENSHOTS_DIR") ?: return
+        ImageIO.write(captureToImage().toAwtImage(), "png", File(dir, name))
+    }
+}

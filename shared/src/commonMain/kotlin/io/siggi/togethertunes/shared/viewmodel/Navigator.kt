@@ -81,7 +81,7 @@ fun mobileBack(entry: NavEntry): BackTarget? {
     val route = (entry as? NavEntry.Screen)?.route ?: return null
     return when (route) {
         is Route.Search -> null
-        is Route.Songs, is Route.Movies, is Route.Shows, is Route.Videos, is Route.Uncategorized, is Route.Liked,
+        is Route.Songs, is Route.Movies, is Route.Shows, is Route.Show, is Route.Videos, is Route.Uncategorized, is Route.Liked,
         is Route.Playlist -> BackTarget(BACK_LIBRARY, pane = MobilePane.LIBRARY)
         is Route.Room, is Route.Rooms -> BackTarget(BACK_ROOMS, pane = MobilePane.ROOMS)
         is Route.Account, is Route.Encodes, is Route.Admin -> BackTarget(BACK_ACCOUNT, pane = MobilePane.ACCOUNT)

@@ -80,7 +80,7 @@ fun FrameScreen(frame: FrameViewModel, video: @Composable (Modifier) -> Unit, mo
     var headers by remember(frame) { mutableStateOf<Map<String, String>?>(null) }
     LaunchedEffect(frame) { headers = frame.imageHeaders() }
     val cover = remember(headers) { coverImage(headers.orEmpty()) }
-    Frame(state, progress, nav, actions, video, onNarrow = frame::setNarrow, modifier = modifier, cover = cover)
+    Frame(state, progress, nav, actions, video, onNarrow = frame::setNarrow, modifier = modifier, cover = cover, lists = frame.library)
 }
 
 /** Covers through Coil with [headers] (the account's bearer header); the placeholder without a picture. */

@@ -6,6 +6,8 @@ import io.siggi.togethertunes.shared.frame.FrameApi
 import io.siggi.togethertunes.shared.frame.FrameRoom
 import io.siggi.togethertunes.shared.frame.ListenFrameRoom
 import io.siggi.togethertunes.shared.frame.SessionFrameApi
+import io.siggi.togethertunes.shared.library.LibraryApi
+import io.siggi.togethertunes.shared.library.SessionLibraryApi
 import io.siggi.togethertunes.shared.player.PlatformPlayerFactory
 import io.siggi.togethertunes.shared.prefs.KeyValueStore
 import io.siggi.togethertunes.shared.servers.FileServerListStorage
@@ -61,6 +63,8 @@ class AppViewModel(
     /** Opens a room for the frame (tests pass fakes); null: [ListenFrameRoom] on [playback]. */
     private val openRoom: ((AccountSession, String) -> FrameRoom)? = null,
     private val onFullscreen: () -> Unit = {},
+    /** The library lists' server calls (tests pass fakes). */
+    private val libraryApi: (AccountSession) -> LibraryApi = { SessionLibraryApi(it) },
 ) {
     private var ownsScope = false
 
@@ -187,6 +191,7 @@ class AppViewModel(
             onLogOut = { logOut(session, frame) },
             onDebug = { openDebug(frame) },
             onFullscreen = onFullscreen,
+            libraryApi = libraryApi(session),
         )
         mutableScreen.value = AppScreen.Frame(frame, server?.name.orEmpty())
         frame.start()

@@ -76,6 +76,8 @@ import io.siggi.togethertunes.shared.viewmodel.AccountAction
 import io.siggi.togethertunes.shared.viewmodel.FrameState
 import io.siggi.togethertunes.shared.viewmodel.FrameViewModel
 import io.siggi.togethertunes.shared.viewmodel.FrameViewModel.Companion as T
+import io.siggi.togethertunes.shared.viewmodel.LibraryLists
+import io.siggi.togethertunes.ui.library.LibraryListScreen
 import io.siggi.togethertunes.shared.viewmodel.MobileTab
 import io.siggi.togethertunes.shared.viewmodel.MuteMenuKind
 import io.siggi.togethertunes.shared.viewmodel.NARROW_MAX_WIDTH
@@ -174,7 +176,7 @@ internal val noCover: CoverImage = { _, size -> CoverPlaceholder(size) }
 
 /**
  * The frame for [state] on the wide layout. [route] is the screen in the middle; [video] draws the
- * platform's player picture in the video pane; [cover] the covers. [Frame] shows [NarrowFrame] instead below
+ * platform's player picture in the video pane; [cover] the covers; [lists] the library lists in the middle. [Frame] shows [NarrowFrame] instead below
  * [NARROW_MAX_WIDTH]; drawn that narrow by itself, the sidebars stay out.
  */
 @Composable
@@ -186,6 +188,7 @@ fun WideFrame(
     video: @Composable (Modifier) -> Unit,
     modifier: Modifier = Modifier,
     cover: CoverImage = noCover,
+    lists: LibraryLists? = null,
 ) {
     Surface(modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -198,7 +201,7 @@ fun WideFrame(
                         Sidebar(state.sidebar, actions, Modifier.width(SIDEBAR_WIDTH).fillMaxHeight())
                         VerticalDivider()
                     }
-                    Middle(state, route, actions, Modifier.weight(1f).fillMaxHeight())
+                    Middle(state, route, actions, lists, cover, Modifier.weight(1f).fillMaxHeight())
                     val panel = state.panel
                     if (wide && panel != null) {
                         VerticalDivider()
@@ -343,8 +346,12 @@ private fun SideLink(label: String, selected: Boolean, badge: String? = null, ta
 // ---- Middle ----
 
 @Composable
-private fun Middle(state: FrameState, route: Route, actions: FrameActions, modifier: Modifier) {
-    // The screens themselves come with A5 (library), A6 (rooms), A7 (search) and A8 (account): their titles here.
+private fun Middle(state: FrameState, route: Route, actions: FrameActions, lists: LibraryLists?, cover: CoverImage, modifier: Modifier) {
+    lists?.list(route)?.let { vm ->
+        LibraryListScreen(vm, actions::navigate, cover, modifier.testTag("frame.middle"))
+        return
+    }
+    // The other screens come with A5 (the item page), A6 (rooms), A7 (search) and A8 (account): their titles here.
     Column(modifier.verticalScroll(rememberScrollState()).padding(24.dp).testTag("frame.middle")) {
         Text(actions.title(route), style = MaterialTheme.typography.headlineMedium, modifier = Modifier.testTag("middle.title"))
         Spacer(Modifier.height(16.dp))
