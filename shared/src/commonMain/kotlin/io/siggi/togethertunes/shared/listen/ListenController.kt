@@ -4,6 +4,7 @@ import io.siggi.togethertunes.shared.api.ApiException
 import io.siggi.togethertunes.shared.api.model.RoomItem
 import io.siggi.togethertunes.shared.api.model.RoomState
 import io.siggi.togethertunes.shared.player.MediaSource
+import io.siggi.togethertunes.shared.player.PlayerError
 import io.siggi.togethertunes.shared.player.PlatformPlayerFactory
 import io.siggi.togethertunes.shared.prefs.KeyValueStore
 import io.siggi.togethertunes.shared.prefs.getOrNull
@@ -101,7 +102,11 @@ const val LISTEN_DEBUG_MS = 250.0
  * the caller closes the room.
  *
  * @param media turns the chosen file into what the player opens ([bearerMedia]: the absolute URL with
- *     the bearer header; later signed URLs and local copies)
+ *     the bearer header; [SignedMediaUrls.media] for players that can't send headers (AVPlayer); later
+ *     local copies). It may return null for now (e.g. while signed URLs are fetched) and call
+ *     [refreshSources] once it has one.
+ * @param mediaFailed told when a player couldn't play what [media] gave ([SignedMediaUrls.failed]: a
+ *     refused signed URL is fetched again)
  * @param canPlay whether the platform player can play a MIME type (an original's type)
  * @param maxGain the players' highest linear gain ([io.siggi.togethertunes.shared.player.PlatformPlayer.maxGain]);
  *     an original needing more plays `audio.m4a`
@@ -119,11 +124,14 @@ class ListenController(
     private val scheduler: Scheduler = CoroutineScheduler(scope),
     now: () -> Double = MonotonicClock::nowMs,
     chosenMode: RoomMode = room.mode.value,
+    mediaFailed: ((itemId: String, media: MediaSource, error: PlayerError) -> Unit)? = null,
 ) {
+    private val resolver = ChosenSourceResolver(canPlay, maxGainDbOf(maxGain), media).also { it.onFailed = mediaFailed }
+
     /** The sync engine (for tests and the debug screen; the controller drives it). */
     val engine: SyncEngine = SyncEngine(
         players = players,
-        sources = ChosenSourceResolver(canPlay, maxGainDbOf(maxGain), media),
+        sources = resolver,
         serverNow = room::serverNow,
         now = now,
         scheduler = scheduler,
@@ -226,6 +234,11 @@ class ListenController(
     fun setMuted(muted: Boolean) {
         mutedByUser = muted
         applyGain()
+    }
+
+    /** [media] has something new (e.g. signed URLs arrived): the engine asks for its sources again now. */
+    fun refreshSources() {
+        if (!closed) engine.tick()
     }
 
     /** The app came to the foreground: measure the clock again and look at the players now. */
@@ -334,7 +347,7 @@ fun absoluteMediaUrl(baseUrl: String, url: String): String {
     return baseUrl.trimEnd('/') + (if (url.startsWith("/")) url else "/$url")
 }
 
-private fun originOf(url: String): String? {
+internal fun originOf(url: String): String? {
     val scheme = url.indexOf("://")
     if (scheme < 0) return null
     val end = url.indexOfAny(charArrayOf('/', '?', '#'), scheme + 3).let { if (it < 0) url.length else it }

@@ -65,6 +65,28 @@ interface PlatformPlayer {
      */
     fun seek(positionMs: Double, onComplete: ((Boolean) -> Unit)? = null)
 
+    /**
+     * Whether [startAt] starts exactly at a given moment (`AVPlayer.setRate(_:time:atHostTime:)` after
+     * `preroll(atRate:)`). The sync engine then uses it for starts and resumes instead of a seek with a
+     * learnt lead and [play]. False (the default): [startAt] is only a seek and [play].
+     */
+    val scheduledStart: Boolean get() = false
+
+    /**
+     * Plays from [positionMs] (exactly, zero tolerance) so that this position is reached [inMs] from now
+     * and playback runs at [rate] from there: the player seeks, prerolls and starts its clock at that
+     * moment. If it isn't ready by then it starts as if it had started then (the position jumps ahead
+     * accordingly), so what it plays still matches the moment. [paused] is false at once; [seeking] is
+     * true until it landed. [onComplete] gets `true` once the position is set (the start may still lie
+     * ahead), `false` when a newer seek, [load], [unload], [pause] or [release] replaced it.
+     *
+     * Players without [scheduledStart] seek to [positionMs] and [play] (not exact; the default).
+     */
+    fun startAt(positionMs: Double, inMs: Double, onComplete: ((Boolean) -> Unit)? = null) {
+        seek(positionMs, onComplete)
+        play()
+    }
+
     /** Plays (as soon as there's data). Clears [ended]. */
     fun play()
 

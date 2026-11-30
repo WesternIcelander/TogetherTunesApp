@@ -242,7 +242,8 @@ class SyncEngineTraceTest {
             is FakePlayerOp.Rate -> buildJsonObject { put("op", "rate"); put("rate", op.rate) }
             is FakePlayerOp.Gain -> buildJsonObject { put("op", "volume"); put("volume", round3(op.gain)) }
             is FakePlayerOp.Muted -> buildJsonObject { put("op", "muted"); put("muted", op.muted) }
-            FakePlayerOp.Preroll, FakePlayerOp.Release -> null
+            // The web has no scheduled start; the trace's players don't have one either.
+            is FakePlayerOp.StartAt, FakePlayerOp.Preroll, FakePlayerOp.Release -> null
         }
     }
 }

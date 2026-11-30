@@ -8,6 +8,7 @@ import io.siggi.togethertunes.shared.api.model.TimelineState
 import io.siggi.togethertunes.shared.player.MediaSource
 import io.siggi.togethertunes.shared.player.PlatformPlayer
 import io.siggi.togethertunes.shared.player.PlatformPlayerFactory
+import io.siggi.togethertunes.shared.player.PlayerError
 import io.siggi.togethertunes.shared.player.PlayerEvent
 import io.siggi.togethertunes.shared.player.PlayerListener
 import io.siggi.togethertunes.shared.player.ReadyState
@@ -34,6 +35,13 @@ const val SEEK_STUCK_MS = 5000.0
 const val GAIN_RAMP_STEP_MS = 15.0
 
 /**
+ * How far ahead (ms) a scheduled start ([PlatformPlayer.startAt], on players with
+ * [PlatformPlayer.scheduledStart]) is placed: time for the player to seek and preroll before its clock
+ * starts. A player that needs longer starts as if it had started then (its position jumps ahead).
+ */
+const val SCHEDULED_START_MS = 250.0
+
+/**
  * What the engine plays for an entry: the file, the gain to apply ([gainDb], `originalGainDb` for an
  * original; the server's normalised files need none), whether it is the item's original (which is given
  * up for `audio.m4a` when it fails to load or keeps needing hard seeks), and [originalSkippedGainDb]
@@ -57,6 +65,12 @@ data class PlaySource(
  */
 fun interface SourceResolver {
     fun sourceFor(entryId: String, item: RoomItem, choice: SourceChoice): PlaySource?
+
+    /**
+     * A player couldn't play [source] (for [itemId], the entry [entryId]): e.g. a signed media URL that
+     * the server refused (`403`), so the resolver fetches new ones. The next ticks ask [sourceFor] again.
+     */
+    fun failed(entryId: String, itemId: String, source: PlaySource, error: PlayerError) {}
 }
 
 /**
@@ -74,6 +88,11 @@ fun interface SourceResolver {
  * - **Seeks** aim ahead by the player's learnt [SeekLead] (per player and per kind, audio or video, like
  *   the web's elements), measured with [SeekLanding]; no correction while a landing settles (except a
  *   hard seek); none within [END_GUARD_MS] of the end; a seek pending for [SEEK_STUCK_MS] reloads.
+ * - **Scheduled starts:** a player with [PlatformPlayer.scheduledStart] (AVPlayer) is started and resumed
+ *   with [PlatformPlayer.startAt], [SCHEDULED_START_MS] ahead at the timeline's position then, instead of
+ *   a seek with the lead and `play`; corrections while it plays are as above.
+ * - **A new source for the playing entry** (a refreshed signed URL, a new token) loads on another player
+ *   and takes over like a video ↔ audio-only switch, so it plays on without a gap.
  * - **Paused** timelines keep the paused player at the timeline's position; a **delayed start** keeps it
  *   silent at 0 until the start (a timer ticks right on it).
  * - **Preloading:** the next ready entry is loaded on another player, silent and paused,
@@ -123,6 +142,9 @@ class SyncEngine(
         private val leads = mutableMapOf<Boolean, SeekLead>()
         val lead: SeekLead get() = leads.getOrPut(src?.video ?: false) { SeekLead() }
         var landing: SeekLanding? = null
+
+        /** [landing] belongs to a scheduled start: it's measured (no corrections meanwhile) but teaches no lead. */
+        var landingScheduled = false
         var seekAt = 0.0
         var seeks = 0
         var lostSeeks = 0
@@ -182,9 +204,22 @@ class SyncEngine(
             is PlayerEvent.OutputLatencyChanged -> tick()
             is PlayerEvent.Error -> {
                 lastError = "player: ${event.error.kind} ${event.error.httpStatus ?: ""}".trim()
-                // An original that can't be played: audio.m4a from now on.
                 val deck = decks.find { it.player === player }
-                if (deck != null && deck.src?.original == true) giveUpOriginal(deck)
+                val src = deck?.src
+                val entryId = deck?.entryId
+                val itemId = deck?.itemId
+                if (deck != null && src != null && entryId != null && itemId != null) {
+                    sources.failed(entryId, itemId, src, event.error)
+                    // An original that can't be played: audio.m4a from now on. Not for a refused URL
+                    // (401/403: the resolver fetches new ones), which says nothing about the file.
+                    val refused = event.error.httpStatus == 401 || event.error.httpStatus == 403
+                    if (src.original && !refused) {
+                        giveUpOriginal(deck)
+                    } else {
+                        // Look again soon: the resolver may have dropped the source.
+                        scheduler.schedule(0.0) { tick() }
+                    }
+                }
             }
             PlayerEvent.Ended -> Unit
         }
@@ -306,10 +341,12 @@ class SyncEngine(
         active = deck
 
         // A video ↔ audio-only switch: the player that was playing this entry in the other kind stays
-        // audible until the new one is in sync (switching back mid-way swaps the roles).
+        // audible until the new one is in sync (switching back mid-way swaps the roles). The same goes for
+        // any other new source of the entry, e.g. a signed media URL refreshed before it expires: the new
+        // URL loads at the timeline's position on another player and takes over without a gap.
         val from = when {
-            prevActive != null && same(prevActive) && prevActive !== deck && prevActive.src?.video != src.video -> prevActive
-            prevFrom != null && same(prevFrom) && prevFrom !== deck && prevFrom.src?.video != src.video -> prevFrom
+            prevActive != null && same(prevActive) && prevActive !== deck && prevActive.src != src -> prevActive
+            prevFrom != null && same(prevFrom) && prevFrom !== deck && prevFrom.src != src -> prevFrom
             else -> null
         }
         var sw = switch
@@ -448,6 +485,7 @@ class SyncEngine(
         deck.guard.reset()
         deck.ctl.reset()
         deck.landing = null
+        deck.landingScheduled = false
         deck.lastPosMs = -1.0
         deck.player.load(src.media)
     }
@@ -557,6 +595,10 @@ class SyncEngine(
         if (!deck.started) {
             deck.started = true
             setRate(deck, 1.0)
+            if (playing && p.scheduledStart) {
+                startAt(deck, target, "start")
+                return "start"
+            }
             seekTo(deck, target + if (playing) deck.lead.ms else 0.0, playing, "start")
             if (playing) p.play()
             return "start"
@@ -575,6 +617,10 @@ class SyncEngine(
         if (p.paused) {
             // Not playing yet (or stopped by the system): its position says nothing about the file, so
             // move it to the timeline without counting that as a hard seek, then start it.
+            if (p.scheduledStart) {
+                startAt(deck, target, "resume")
+                return "play"
+            }
             if (!p.seeking && abs(drift) > PAUSED_SEEK_MS) seekTo(deck, target + deck.lead.ms, true, "resume")
             p.play()
             return "play"
@@ -593,9 +639,14 @@ class SyncEngine(
             val r = landing.sample(now, drift)
             if (r == LandingResult.Settling) return "settling"
             deck.landing = null
+            val scheduled = deck.landingScheduled
+            deck.landingScheduled = false
             when (r) {
                 is LandingResult.Lost -> deck.lostSeeks++
-                is LandingResult.Settled -> {
+                is LandingResult.Settled -> if (scheduled) {
+                    // A scheduled start needs no lead; its landing only says how exact it was.
+                    deck.ctl.landed(r.driftMs, LandingInfo(r.stable, null))
+                } else {
                     val used = landing.learn && deck.lead.landed(r.driftMs)
                     if (!landing.learn) deck.lead.guess(r.driftMs)
                     deck.ctl.landed(r.driftMs, LandingInfo(r.stable, if (used) landing.leadMs - r.driftMs else null))
@@ -629,6 +680,25 @@ class SyncEngine(
     }
 
     /**
+     * Starts the player exactly on the timeline ([PlatformPlayer.startAt]): [target] is where the player
+     * should be now (the timeline plus the output latency), so it starts at [SCHEDULED_START_MS] later
+     * from where the timeline will be then. The landing is measured like a seek's (no corrections while
+     * it settles) but teaches no lead.
+     */
+    private fun startAt(deck: Deck, target: Double, why: String) {
+        val p = deck.player
+        var pos = maxOf(0.0, target + SCHEDULED_START_MS)
+        val d = p.durationMs
+        if (d.isFinite() && d > 0) pos = minOf(pos, d - 50)
+        if (!pos.isFinite()) return
+        p.startAt(pos, SCHEDULED_START_MS) { landed -> if (landed) tick() }
+        deck.seekAt = now()
+        deck.seeks++
+        deck.landing = SeekLanding(deck.seekAt, why, 0.0, false)
+        deck.landingScheduled = true
+    }
+
+    /**
      * Moves the player to [posMs] (clamped to the file). [measure]: the following ticks check where it
      * settled ([SeekLanding]) and, for a seek within the buffered data, teach the deck's [SeekLead].
      */
@@ -643,6 +713,7 @@ class SyncEngine(
         deck.seekAt = now()
         deck.seeks++
         deck.landing = if (measure) SeekLanding(deck.seekAt, why, deck.lead.ms, buffered) else null
+        deck.landingScheduled = false
     }
 
     /** What the engine is doing, for the debug overlay and tests. */

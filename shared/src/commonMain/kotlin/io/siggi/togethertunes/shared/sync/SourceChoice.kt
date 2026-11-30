@@ -2,6 +2,7 @@ package io.siggi.togethertunes.shared.sync
 
 import io.siggi.togethertunes.shared.api.model.RoomItem
 import io.siggi.togethertunes.shared.player.MediaSource
+import io.siggi.togethertunes.shared.player.PlayerError
 import io.siggi.togethertunes.shared.room.RoomView
 import kotlin.math.abs
 import kotlin.math.log10
@@ -150,10 +151,17 @@ class ChosenSourceResolver(
     private val maxGainDb: Double = DIRECT_MAX_GAIN_DB,
     private val media: (item: RoomItem, source: ChosenSource) -> MediaSource?,
 ) : SourceResolver {
+    /** Told when a player couldn't play a source [media] gave (e.g. a refused signed URL); null: nobody. */
+    var onFailed: ((itemId: String, media: MediaSource, error: PlayerError) -> Unit)? = null
+
     override fun sourceFor(entryId: String, item: RoomItem, choice: SourceChoice): PlaySource? {
         val chosen = chooseSource(item, canPlay, choice.avoidOriginal, choice.audioOnly, maxGainDb) ?: return null
         val m = media(item, chosen) ?: return null
         return PlaySource(m, chosen.gainDb, chosen.original, chosen.originalSkippedGainDb)
+    }
+
+    override fun failed(entryId: String, itemId: String, source: PlaySource, error: PlayerError) {
+        onFailed?.invoke(itemId, source.media, error)
     }
 }
 

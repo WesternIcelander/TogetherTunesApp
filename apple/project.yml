@@ -68,6 +68,11 @@ targets:
   TogetherTunes-iOS:
     templates: [App]
     platform: iOS
+    # Merged with the template's Info.plist properties: rooms keep playing in the background and when locked.
+    info:
+      path: Generated/${target_name}-Info.plist
+      properties:
+        UIBackgroundModes: [audio]
     settings:
       base:
         TARGETED_DEVICE_FAMILY: "1,2"

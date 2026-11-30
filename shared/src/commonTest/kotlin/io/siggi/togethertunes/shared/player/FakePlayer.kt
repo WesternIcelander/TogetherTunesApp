@@ -28,6 +28,8 @@ data class FakePlayerModel(
     val maxGain: Double = 1.0,
     /** Added to the reported [PlatformPlayer.positionMs] (not to the real one), given the clock's now: a noisy position. */
     val positionNoise: ((nowMs: Double) -> Double)? = null,
+    /** [PlatformPlayer.scheduledStart]: [PlatformPlayer.startAt] starts exactly (AVPlayer), not a seek and play. */
+    val scheduledStart: Boolean = false,
 )
 
 /** The files the fake players know: durations and scripted load failures, by URL or path. */
@@ -51,6 +53,7 @@ sealed class FakePlayerOp {
     data object Unload : FakePlayerOp()
     data object Preroll : FakePlayerOp()
     data class Seek(val toMs: Double) : FakePlayerOp()
+    data class StartAt(val toMs: Double, val inMs: Double) : FakePlayerOp()
     data object Play : FakePlayerOp()
     data object Pause : FakePlayerOp()
     data class Rate(val rate: Double) : FakePlayerOp()
@@ -100,6 +103,7 @@ class FakePlayer(
     override var error: PlayerError? = null
         private set
     override val maxGain: Double get() = model.maxGain
+    override val scheduledStart: Boolean get() = model.scheduledStart
 
     /** True when the last preroll completed and nothing has moved the player since. */
     var prerolled: Boolean = false
@@ -198,6 +202,7 @@ class FakePlayer(
     /** Folds the time since [posAt] into [pos]; call before any change to what the position depends on. */
     private fun rebase() {
         val t = now()
+        if (t < posAt) return // a scheduled start still ahead: it stays where it is
         pos = positionAt(t)
         posAt = t
     }
@@ -306,6 +311,55 @@ class FakePlayer(
         }
     }
 
+    override fun startAt(positionMs: Double, inMs: Double, onComplete: ((Boolean) -> Unit)?) {
+        if (!model.scheduledStart) {
+            super.startAt(positionMs, inMs, onComplete)
+            return
+        }
+        ensureAlive()
+        require(!positionMs.isNaN() && inMs.isFinite()) { "startAt($positionMs, $inMs)" }
+        record(FakePlayerOp.StartAt(positionMs, inMs))
+        cancelSeek()
+        cancelPrerolls()
+        prerolled = false
+        if (source == null || error != null) {
+            if (onComplete != null) deliver { onComplete(false) }
+            return
+        }
+        // Exact: at now + inMs the position is positionMs and it runs from there (from the seek's end
+        // on, if the seek takes longer: as if it had started on time).
+        endTimer?.cancel()
+        endTimer = null
+        ended = false
+        val startAt = now() + maxOf(0.0, inMs)
+        val wasPaused = paused
+        paused = false
+        val land = {
+            pos = if (durationMs.isFinite()) positionMs.coerceIn(0.0, durationMs) else maxOf(0.0, positionMs)
+            posAt = startAt
+            seeking = false
+            frozenUntil = Double.NEGATIVE_INFINITY
+            scheduleEnd()
+        }
+        if (readyState == ReadyState.NONE || model.seekMs == 0.0) {
+            land()
+            if (onComplete != null) deliver { onComplete(true) }
+        } else {
+            seeking = true
+            seekCallback = onComplete
+            if (!model.seekMs.isInfinite()) {
+                seekTimer = scheduler.schedule(model.seekMs) {
+                    seekTimer = null
+                    land()
+                    val cb = seekCallback
+                    seekCallback = null
+                    if (cb != null) deliver { cb(true) }
+                }
+            }
+        }
+        if (wasPaused) emit(PlayerEvent.PausedChanged(false))
+    }
+
     override fun play() {
         ensureAlive()
         record(FakePlayerOp.Play)
@@ -324,6 +378,7 @@ class FakePlayer(
         record(FakePlayerOp.Pause)
         if (paused) return
         rebase()
+        if (posAt > now()) posAt = now() // a scheduled start that hadn't begun stays at its position
         paused = true
         endTimer?.cancel()
         endTimer = null

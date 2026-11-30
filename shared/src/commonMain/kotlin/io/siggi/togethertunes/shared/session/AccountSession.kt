@@ -9,12 +9,18 @@ import io.siggi.togethertunes.shared.api.BearerTokenSource
 import io.siggi.togethertunes.shared.api.NotAuthenticatedException
 import io.siggi.togethertunes.shared.api.model.Me
 import io.siggi.togethertunes.shared.auth.TokenStore
+import io.siggi.togethertunes.shared.listen.MEDIA_URLS_DEFAULT_TTL_SECONDS
+import io.siggi.togethertunes.shared.listen.MediaUrlsFetcher
+import io.siggi.togethertunes.shared.listen.SignedMediaUrls
+import io.siggi.togethertunes.shared.listen.mediaUrls
 import io.siggi.togethertunes.shared.room.RoomClient
 import io.siggi.togethertunes.shared.auth.TokenStoreException
 import io.siggi.togethertunes.shared.servers.SavedAccount
 import io.siggi.togethertunes.shared.servers.ServerList
 import io.siggi.togethertunes.shared.servers.ServerListStorageException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -187,6 +193,35 @@ class AccountSession internal constructor(
             engine = engine,
             onSessionEnded = { token -> signOutLocally(SignedOutReason.REJECTED, token) },
         )
+
+    /**
+     * Signed media URLs for this account's players that can't send headers (AVPlayer): the
+     * [SignedMediaUrls] that fetch them with this session's token. When they are refused twice in a row
+     * the session counts as refused ([mediaRefused]). [scope] must run on the players' thread.
+     */
+    fun signedMedia(scope: CoroutineScope, ttlSeconds: Int = MEDIA_URLS_DEFAULT_TTL_SECONDS): SignedMediaUrls =
+        SignedMediaUrls(
+            baseUrl = baseUrl,
+            fetcher = MediaUrlsFetcher { itemId, ttl -> api.mediaUrls(itemId, ttl) },
+            scope = scope,
+            ttlSeconds = ttlSeconds,
+            onRejected = { scope.launch { mediaRefused() } },
+        )
+
+    /**
+     * The server refused this session somewhere other than the API (signed media URLs refused again after
+     * new ones were fetched, `apps.md#signed-media-urls`): signed out like after a `401`
+     * ([SignedOutReason.REJECTED]).
+     */
+    suspend fun mediaRefused() {
+        try {
+            signOutLocally(SignedOutReason.REJECTED, sentToken = null)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // The state is updated even when the stores fail.
+        }
+    }
 
     /** After a new sign-in of this account ([SessionManager.signedIn]): signed in again. */
     internal suspend fun signedInAgain(me: Me, expiresAt: Long) = mutex.withLock {
