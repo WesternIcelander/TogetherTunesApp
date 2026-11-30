@@ -891,6 +891,11 @@ Steps:
     - A file being fetched is written at its real offsets into a file of its full length, with a small block map next to it: which 256 KiB blocks are present, saved after each block.
     - A file counts as complete only when every block is present. It is then renamed atomically to its final name, and the map is deleted.
     - A missing or unreadable map means "nothing present".
+    - **Holes:** the file is created sparse, so missing blocks take no space.
+      - **Desktop JVM:** `FileChannel.open(…, CREATE_NEW, WRITE, StandardOpenOption.SPARSE)`. That marks the file sparse on NTFS, where writing past the end would otherwise zero-fill the gap; other systems ignore the flag. No calls beyond the JDK.
+      - **Android (f2fs / ext4), Apple (APFS), Linux (ext4, btrfs, XFS):** files are sparse by default.
+    - **Correctness never depends on holes:** only the block map says what's present. On a file system without them (FAT32 / exFAT, or NTFS if marking fails), a partial file just takes its full size.
+    - **Size accounting:** the cache limit counts a partial file's present blocks. The free-space floor uses the OS's real free space.
   - Cache eviction (LRU, size limit, free-space floor, Android's cache quota).
   - **Sign-in-only rules:** there is no way into the app without an account (the first screen is add server + sign in). Signing out or removing a server deletes that account's stores and offline database. A `401` blocks offline use until the user signs in again (the same account keeps its data; a different account starts empty).
   - Tests with a fake file system, including files deleted behind the app's back, and the sign-out deletion.
