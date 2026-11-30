@@ -220,7 +220,8 @@ final class AVPlatformPlayerTests: XCTestCase {
     func testAMissingFileFails() {
         let (p, r) = makePlayer()
         p.load(source: MediaSource.File(path: "/nonexistent/tt-\(UUID().uuidString).m4a", hasVideo: false), startMs: 0)
-        waitUntil("the error") { p.error != nil }
+        // The error is set at once, its event is delivered on the main queue after it.
+        waitUntil("the error") { p.error != nil && r.count(PlayerEvent.Error.self) > 0 }
         XCTAssertEqual(r.count(PlayerEvent.Error.self), 1)
         XCTAssertEqual(p.readyState, ReadyState.none)
         var prerolled: Bool?
