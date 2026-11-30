@@ -258,7 +258,7 @@ class FrameViewModelTest {
         assertEquals(listOf("Song i2"), panel.requests.map { it.title })
         assertEquals(listOf("Song i3"), panel.fromPlaylist.map { it.title })
         assertEquals(listOf(true), panel.earlier.map { it.skipped })
-        assertEquals(listOf(PanelPerson("user:u2", "Bob", "Requests-only")), panel.people)
+        assertEquals(listOf(PanelPerson("user:u2", "Bob", "Requests-only", letter = "B", colour = avatarColourIndex("u2"))), panel.people)
         assertEquals("1 listening · 1 requests-only", panel.presence)
         assertFalse(panel.video, "an audio item: the video pane collapses")
         assertTrue(vm.state.value.sidebar.rooms.first { it.id == "r1" }.current)

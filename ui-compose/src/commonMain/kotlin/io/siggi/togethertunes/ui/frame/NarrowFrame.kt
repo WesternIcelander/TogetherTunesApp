@@ -196,6 +196,7 @@ fun NarrowFrame(
     PlaylistDialogs(state.sidebar.playlistDialog, actions.playlists)
     AddFromLinkDialogs(actions.addLink)
     LeaveDialog(state.leave, actions::leaveAnswer)
+    PersonDialogs(state.panel?.personDialog, actions.panel)
 }
 
 /** The large title's bottom edge, from the top of the list (the bar's bottom edge); scrolled away: above it. */
@@ -323,11 +324,14 @@ private fun NarrowScreen(
     val libraryPane = top is NavEntry.Pane && top.pane == MobilePane.LIBRARY
     val playlistReorder = if (libraryPane) rememberPlaylistReorder(state.sidebar, actions.playlists, list) else null
     val reorder = entryReorder ?: playlistReorder
+    // This Room's queue drags where the control mode allows.
+    val roomScreen = top is NavEntry.Screen && top.route is Route.Room
+    val panelDrag = if (roomScreen) rememberPanelDrag(state.panel, actions.panel, list) else null
     val roomsVm = actions.rooms
     val roomsState = roomsVm?.state?.collectAsState()?.value
     Column(Modifier.fillMaxSize()) {
         LazyColumn(
-            Modifier.weight(1f).fillMaxWidth().let { m -> reorder?.let { m.reorderContainer(it) } ?: m }.testTag("narrow.list"),
+            Modifier.weight(1f).fillMaxWidth().let { m -> reorder?.let { m.reorderContainer(it) } ?: m }.panelDragContainer(panelDrag).testTag("narrow.list"),
             state = list,
         ) {
             item(key = LARGE_TITLE) {
@@ -363,7 +367,7 @@ private fun NarrowScreen(
                 is NavEntry.Screen -> if (top.route is Route.Rooms && roomsVm != null && roomsState != null) {
                     roomsScreenItems(roomsState, roomsVm, actions::navigate)
                 } else {
-                    routeScreen(top.route, state, actions, cover)
+                    routeScreen(top.route, state, actions, cover, panelDrag)
                 }
             }
         }
@@ -409,7 +413,7 @@ private fun LazyListScope.accountList(state: FrameState, actions: FrameActions) 
     }
 }
 
-private fun LazyListScope.routeScreen(route: Route, state: FrameState, actions: FrameActions, cover: CoverImage) {
+private fun LazyListScope.routeScreen(route: Route, state: FrameState, actions: FrameActions, cover: CoverImage, drag: PanelDrag?) {
     // The screens themselves come with A5 (library), A6 (rooms), A7 (search) and A8 (account).
     when (route) {
         is Route.Rooms -> roomList(state, actions)
@@ -420,13 +424,21 @@ private fun LazyListScope.routeScreen(route: Route, state: FrameState, actions: 
                     Button(onClick = { actions.join(route.ref) }, modifier = Modifier.padding(16.dp).testTag("narrow.join")) { Text(T.JOIN) }
                 }
             } else {
-                // This Room for now: Leave and the people (A6 builds the room view).
+                // This Room: Leave, the queue and the people (the room view's video and Request Link come with its step).
                 if (panel.canLeave) {
                     item(key = "leave") {
                         TextButton(onClick = actions::leave, modifier = Modifier.padding(horizontal = 8.dp).testTag("narrow.leave")) { Text(T.LEAVE) }
                     }
                 }
-                panelItems(panel, PanelTab.ROOM, cover, actions)
+                panelItems(panel, PanelTab.QUEUE, cover, actions, drag, prefix = "q.")
+                item(key = "h:people") { SectionTitle(PanelTab.ROOM.label) }
+                panelItems(panel, PanelTab.ROOM, cover, actions, prefix = "r.", header = false)
+                state.error?.let { e ->
+                    item(key = "error") {
+                        Text(e, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(16.dp).testTag("narrow.error"))
+                    }
+                }
             }
         }
         else -> Unit
@@ -482,7 +494,8 @@ private fun NowPlayingList(
     cover: CoverImage,
     modifier: Modifier,
 ) {
-    LazyColumn(modifier.fillMaxWidth(), state = list) {
+    val drag = rememberPanelDrag(panel, actions.panel, list)
+    LazyColumn(modifier.fillMaxWidth().panelDragContainer(drag), state = list) {
         if (panel?.video != true) {
             item(key = "cover") {
                 BoxWithConstraints(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
@@ -516,7 +529,7 @@ private fun NowPlayingList(
                     }
                 }
             }
-            panelItems(panel, tab, cover, actions)
+            panelItems(panel, tab, cover, actions, drag)
         }
         state.error?.let { e ->
             item(key = "error") {

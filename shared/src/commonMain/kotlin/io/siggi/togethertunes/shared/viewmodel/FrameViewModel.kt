@@ -9,13 +9,16 @@ import io.siggi.togethertunes.shared.api.model.CursorPage
 import io.siggi.togethertunes.shared.api.model.ActorKind
 import io.siggi.togethertunes.shared.api.model.Me
 import io.siggi.togethertunes.shared.api.model.Room
-import io.siggi.togethertunes.shared.api.model.RoomItem
 import io.siggi.togethertunes.shared.api.model.RoomState
 import io.siggi.togethertunes.shared.api.model.TimelineState
 import io.siggi.togethertunes.shared.frame.FrameApi
 import io.siggi.togethertunes.shared.frame.FrameRoom
 import io.siggi.togethertunes.shared.frame.FrameRoomOpener
 import io.siggi.togethertunes.shared.frame.FrameRooms
+import io.siggi.togethertunes.shared.frame.LocalAutoplay
+import io.siggi.togethertunes.shared.frame.RoomPanelApi
+import io.siggi.togethertunes.shared.alone.roomItemOf
+import io.siggi.togethertunes.shared.api.model.PlaylistBuiltin
 import io.siggi.togethertunes.shared.frame.RoomsApi
 import io.siggi.togethertunes.shared.frame.displayName
 import io.siggi.togethertunes.shared.frame.isAlone
@@ -26,7 +29,6 @@ import io.siggi.togethertunes.shared.library.PlaylistApi
 import io.siggi.togethertunes.shared.time.MonotonicClock
 import io.siggi.togethertunes.shared.nav.Route
 import io.siggi.togethertunes.shared.prefs.KeyValueStore
-import io.siggi.togethertunes.shared.room.QueueSections
 import io.siggi.togethertunes.shared.room.RoomMode
 import io.siggi.togethertunes.shared.room.positionAt
 import io.siggi.togethertunes.shared.sync.AudioOnlyToggle
@@ -126,50 +128,6 @@ data class SidebarState(
     val playlistDialog: PlaylistDialog? = null,
     /** Why the last playlist action failed (the line under the playlists). */
     val playlistError: String? = null,
-)
-
-/** The right panel's tabs; [narrowLabel] is the Now Playing tab's name for the queue ("Up Next"). */
-enum class PanelTab(val label: String, val narrowLabel: String) {
-    QUEUE("Queue", "Up Next"),
-    RECENTS("Recents", "Recents"),
-    ROOM("Room", "Room"),
-}
-
-/** A song in the right panel (Now Playing, a queued entry, a play in Recents). */
-data class PanelRow(
-    val key: String,
-    val itemId: String,
-    val title: String,
-    val artist: String,
-    val coverUrl: String?,
-    /** Skipped (Recents). */
-    val skipped: Boolean = false,
-)
-
-/** A person in the Room tab. */
-data class PanelPerson(val key: String, val name: String, val modeText: String)
-
-/** The right panel of the room open here. */
-data class PanelState(
-    /** The room's name, or "On your own" in local alone mode. */
-    val title: String,
-    /** The room view (the title is its link). */
-    val roomRoute: Route,
-    /** Leave is offered (not in local alone mode: there is nothing to leave). */
-    val canLeave: Boolean,
-    val tabs: List<PanelTab> = PanelTab.entries,
-    val tab: PanelTab = PanelTab.QUEUE,
-    /** "Connecting…" until the first state, or why the room stopped. */
-    val status: String? = null,
-    val nowPlaying: PanelRow? = null,
-    val requests: List<PanelRow> = emptyList(),
-    val fromPlaylist: List<PanelRow> = emptyList(),
-    val earlier: List<PanelRow> = emptyList(),
-    val people: List<PanelPerson> = emptyList(),
-    /** "3 listening · 5 requests-only". */
-    val presence: String = "",
-    /** The video pane shows (a video plays here and isn't in Audio Only); it collapses otherwise. */
-    val video: Boolean = false,
 )
 
 /** The player bar's ⋯ menu items (ui.md "Player bar"). */
@@ -309,7 +267,11 @@ class FrameViewModel(
     roomsApi: RoomsApi? = null,
     /** Local alone mode and room switching (null: rooms just open and close, no alone mode). */
     private val localRooms: FrameRooms? = null,
+    /** The right panel's server calls: Recents alone and the moderation menu (null: neither). */
+    panelApi: RoomPanelApi? = null,
 ) {
+    private val libraryApi: LibraryApi? = libraryApi
+
     /** The library lists in the middle ([LibraryLists.list] for a list route), or null without [libraryApi]. */
     val library: LibraryLists? = libraryApi?.let { LibraryLists(it, scope, prefs, titleOf = ::title, host = songHost()) }
 
@@ -329,7 +291,13 @@ class FrameViewModel(
 
     private var uncategorized = 0
     private var sidebarTab = SidebarTab.LIBRARY
-    private var panelTab = PanelTab.QUEUE
+    /** The right panel's queue, Recents and people, and their actions. */
+    val panel: RoomPanel = RoomPanel(panelApi, scope, panelHost())
+    private var autoplayJob: Job? = null
+    private var watchJob: Job? = null
+
+    /** The local autoplay playlists whose songs are loaded (or loading). */
+    private val autoplayLoaded = HashSet<String>()
     private val likes = HashMap<String, Boolean>()
     private val likesAsked = HashSet<String>()
     private val mute = MuteState()
@@ -500,13 +468,20 @@ class FrameViewModel(
     }
 
     fun selectPanelTab(tab: PanelTab) {
-        panelTab = tab
+        panel.tab = tab
         redraw()
     }
 
-    /** Loads the playlists and the Uncategorized count again. */
+    /** A panel tab's heading double-clicked: the room view of the room open here. */
+    fun openRoomView() = panel.openRoomView()
+
+    /** Loads the playlists and the Uncategorized count again (and local autoplay's songs, which may have changed). */
     fun refreshLibrary() {
         scope.launch { loadLibrary() }
+        room?.localAutoplay?.let { l ->
+            autoplayLoaded.clear()
+            loadAutoplaySongs(l, l.playlists.value)
+        }
     }
 
     fun refreshRooms() = loadRooms()
@@ -568,12 +543,17 @@ class FrameViewModel(
     /** The heart: likes or unlikes the current song. */
     fun toggleLike() {
         val item = snap?.state?.current?.item ?: return
+        toggleLike(item.id)
+    }
+
+    /** A heart in the panel: likes or unlikes [itemId]. */
+    fun toggleLike(itemId: String) {
         if (!canHeartNow()) return
-        val liked = likes[item.id] == true
+        val liked = likes[itemId] == true
         scope.launch {
             try {
-                api.setLiked(item.id, !liked)
-                likes[item.id] = !liked
+                api.setLiked(itemId, !liked)
+                likes[itemId] = !liked
                 error = null
                 redraw()
                 loadLibrary()
@@ -731,8 +711,9 @@ class FrameViewModel(
 
     /** The playlist management's view of the frame. */
     private fun playlistHost(): PlaylistHost = object : PlaylistHost {
-        // Local alone mode has no server autoplay selection.
+        // Local alone mode has no server autoplay selection: its dots are on the device.
         override val roomId: String? get() = room?.takeIf { !it.isAlone() }?.state?.value?.room?.id?.ifEmpty { null }
+        override val localAutoplay: LocalAutoplay? get() = room?.localAutoplay
         override val myId: String? get() = me?.id ?: user?.id
         override val route: Route get() = nav.state.value.route
 
@@ -747,6 +728,26 @@ class FrameViewModel(
 
         override fun reloadList(route: Route) {
             library?.reload()
+        }
+
+        override fun changed() = redraw()
+    }
+
+    /** The right panel's view of the frame. */
+    private fun panelHost(): PanelHost = object : PanelHost {
+        override val room: FrameRoom? get() = this@FrameViewModel.room
+        override val me: Me? get() = this@FrameViewModel.me
+        override fun absoluteUrl(path: String): String = api.absoluteUrl(path)
+        override val canHeart: Boolean get() = canHeartNow()
+
+        // Unknown ones are asked after the state is drawn (redraw).
+        override fun liked(itemId: String): Boolean = likes[itemId] == true
+
+        override fun navigate(route: Route) = this@FrameViewModel.navigate(route)
+
+        override fun showError(text: String?) {
+            error = text
+            redraw()
         }
 
         override fun changed() = redraw()
@@ -889,11 +890,16 @@ class FrameViewModel(
                 }
                 s.state?.room?.name?.let { lastName = it }
                 playlistManager.roomChanged()
-                s.state?.current?.item?.let { loadLike(it) }
+                s.state?.current?.item?.let { loadLike(it.id) }
                 tick()
                 redraw()
             }
         }
+        // What the panel shows besides the state: the socket's identity, the ingest of entries that aren't ready.
+        watchJob = scope.launch {
+            combine(r.actor, r.ingest) { a, i -> a to i }.collect { if (room === r) redraw() }
+        }
+        watchLocalAutoplay(r)
         if (tickMs > 0) {
             tickJob = scope.launch {
                 while (isActive) {
@@ -909,8 +915,14 @@ class FrameViewModel(
         lastName = null
         roomJob?.cancel()
         tickJob?.cancel()
+        watchJob?.cancel()
+        autoplayJob?.cancel()
         roomJob = null
         tickJob = null
+        watchJob = null
+        autoplayJob = null
+        autoplayLoaded.clear()
+        panel.roomChanged()
         room?.close()
         room = null
         snap = null
@@ -947,11 +959,47 @@ class FrameViewModel(
 
     private fun canHeartNow(): Boolean = canHeart(me?.kind?.ifEmpty { null } ?: ActorKind.USER)
 
-    private fun loadLike(item: RoomItem) {
-        if (!canHeartNow() || !likesAsked.add(item.id)) return
+    /**
+     * Local alone mode's autoplay (PLAN.md A6): the dots' playlists are watched, and the songs of each picked one are
+     * loaded into the session (`GET /api/playlists/{id}`, Liked Songs by `GET /api/me/likes`).
+     */
+    private fun watchLocalAutoplay(r: FrameRoom) {
+        val l = r.localAutoplay ?: return
+        autoplayLoaded.clear()
+        autoplayJob = scope.launch {
+            l.playlists.collect { ids ->
+                if (room !== r) return@collect
+                autoplayLoaded.retainAll(ids)
+                loadAutoplaySongs(l, ids)
+                redraw()
+            }
+        }
+    }
+
+    private fun loadAutoplaySongs(l: LocalAutoplay, ids: Set<String>) {
+        val lib = libraryApi ?: return
+        for (id in ids) {
+            if (!autoplayLoaded.add(id)) continue
+            scope.launch {
+                try {
+                    val likes = playlistManager.playlists.firstOrNull { it.id == id }?.builtin == PlaylistBuiltin.LIKES
+                    val p = if (likes) lib.likes() else lib.playlist(id)
+                    if (room?.localAutoplay === l) l.setSongs(id, p.entries.map { roomItemOf(it.item) })
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Tried again with the next change or library refresh.
+                    autoplayLoaded.remove(id)
+                }
+            }
+        }
+    }
+
+    private fun loadLike(itemId: String) {
+        if (!canHeartNow() || !likesAsked.add(itemId)) return
         scope.launch {
             try {
-                likes[item.id] = api.liked(item.id)
+                likes[itemId] = api.liked(itemId)
                 redraw()
             } catch (e: CancellationException) {
                 throw e
@@ -1001,7 +1049,12 @@ class FrameViewModel(
 
     private fun redraw() {
         if (closed) return
-        mutableState.value = build()
+        val s = build()
+        mutableState.value = s
+        // The panel's hearts: whether each song is liked is asked once (a redraw follows the answer).
+        val p = s.panel ?: return
+        if (!canHeartNow()) return
+        for (row in listOfNotNull(p.nowPlaying) + p.earlier) if (row.heart) loadLike(row.itemId)
     }
 
     private fun build(): FrameState {
@@ -1053,43 +1106,11 @@ class FrameViewModel(
 
     private fun buildPanel(r: FrameRoom, s: RoomSnapshot?): PanelState {
         val st = s?.state
-        val alone = st?.room?.alone == true
-        val title = if (alone) ON_YOUR_OWN else st?.room?.name ?: r.ref
-        val roomRoute = Route.Room(st?.room?.slug?.takeIf { it.isNotEmpty() } ?: r.ref)
-        if (st == null) {
-            return PanelState(title, roomRoute, canLeave = !alone, tab = panelTab, status = s?.stopped ?: CONNECTING)
-        }
-        val sections = QueueSections.of(st.queue)
-        val c = st.current
-        val item = c?.item
-        val video = item != null && item.kind == "video" && !item.presentAsAudio && item.videoUrl != null &&
+        val item = st?.current?.item
+        val video = s != null && item != null && item.kind == "video" && !item.presentAsAudio && item.videoUrl != null &&
             !(s.audioOnly && s.toggle.shown) && s.mode == RoomMode.LISTEN && s.loadsMedia
-        return PanelState(
-            title = title,
-            roomRoute = roomRoute,
-            canLeave = !alone,
-            tab = panelTab,
-            status = s.stopped,
-            nowPlaying = c?.let { row("now:" + it.entryId, it.item) },
-            requests = sections.requests.map { row("q:" + it.entryId, it.item) },
-            fromPlaylist = sections.fromPlaylist.map { row("q:" + it.entryId, it.item) },
-            earlier = st.history.map { row("h:" + it.entryId, it.item, skipped = it.state == "skipped") },
-            people = st.presence.people.map { p ->
-                PanelPerson(p.actor.kind + ":" + p.actor.id, p.actor.name, personModeText(p))
-            },
-            presence = presenceText(st.presence.listening, st.presence.remote, st.presence.anonymous),
-            video = video,
-        )
+        return panel.build(r, st, s?.stopped, video)
     }
-
-    private fun row(key: String, item: RoomItem, skipped: Boolean = false) = PanelRow(
-        key = key,
-        itemId = item.id,
-        title = item.title.ifEmpty { UNKNOWN_ITEM },
-        artist = item.artist.orEmpty(),
-        coverUrl = item.coverUrl?.let { api.absoluteUrl(it) },
-        skipped = skipped,
-    )
 
     private fun buildPlayer(r: FrameRoom?, s: RoomSnapshot?, route: Route): PlayerBarState {
         val st = s?.state

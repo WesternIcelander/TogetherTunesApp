@@ -4,6 +4,7 @@ import io.siggi.togethertunes.shared.api.ApiException
 import io.siggi.togethertunes.shared.api.model.AutoplaySelection
 import io.siggi.togethertunes.shared.api.model.Playlist
 import io.siggi.togethertunes.shared.api.model.PlaylistBuiltin
+import io.siggi.togethertunes.shared.frame.LocalAutoplay
 import io.siggi.togethertunes.shared.library.PlaylistApi
 import io.siggi.togethertunes.shared.nav.Route
 import io.siggi.togethertunes.shared.time.MonotonicClock
@@ -23,6 +24,12 @@ import kotlinx.coroutines.launch
 interface PlaylistHost {
     /** The id of the room open here once its state is known, else null (no dots, no others' playlists). */
     val roomId: String?
+
+    /**
+     * Local alone mode's autoplay (no room open here, [roomId] null): the dots pick its playlists on the device
+     * instead of the server's selection. Null in a room and without local alone mode.
+     */
+    val localAutoplay: LocalAutoplay? get() = null
 
     /** The signed-in user's id (whose selections are the dots). */
     val myId: String?
@@ -131,7 +138,7 @@ class PlaylistManager(
     private fun row(p: Playlist, route: Route): SidebarPlaylist {
         val likes = p.builtin == PlaylistBuiltin.LIKES
         val r = routeOf(p)
-        val mine = if (host.roomId != null) mySelectedPlaylists(selections, host.myId) else null
+        val mine = mine()
         return SidebarPlaylist(
             id = p.id,
             name = if (likes) LIKED_SONGS else p.name,
@@ -144,6 +151,18 @@ class PlaylistManager(
     }
 
     // ---- The autoplay selections ----
+
+    /** Local alone mode's autoplay while no room is open here. */
+    private val local: LocalAutoplay? get() = if (host.roomId == null) host.localAutoplay else null
+
+    /** The dots can be used: a room is open here, or local alone mode plays. */
+    private val dotsShown: Boolean get() = host.roomId != null || local != null
+
+    /** The user's playlists picked for autoplay where the dots are (the room's or local), null without dots. */
+    private fun mine(): Set<String>? = when {
+        host.roomId != null -> mySelectedPlaylists(selections, host.myId)
+        else -> local?.playlists?.value
+    }
 
     /**
      * Loads the room's selections (for the dots and the others' playlists): with [force] always (after the
@@ -180,7 +199,7 @@ class PlaylistManager(
      */
     fun click(id: String, mods: Mods = Mods.NONE) {
         val p = playlists.firstOrNull { it.id == id } ?: return
-        val roomOpen = host.roomId != null
+        val roomOpen = dotsShown
         if (playlistClick(mods, roomOpen) == PlaylistClick.TOGGLE) {
             lastClickId = null
             toggle(id)
@@ -200,20 +219,20 @@ class PlaylistManager(
 
     /** A double-click the platform told apart itself: the only one for autoplay (with a room). */
     fun doubleClick(id: String) {
-        if (host.roomId == null) return
+        if (!dotsShown) return
         lastClickId = null
         autoplay(id, Autoplay.ONLY)
     }
 
     /** The dot in front of a playlist: toggles it for autoplay in the room open here. */
     fun toggle(id: String) {
-        val on = id in mySelectedPlaylists(selections, host.myId)
+        val on = id in mine().orEmpty()
         autoplay(id, if (on) Autoplay.OFF else Autoplay.ON)
     }
 
     /** A long press on touch: toggles it for autoplay with a room open, else opens its menu. */
     fun longPress(id: String) {
-        if (host.roomId != null) toggle(id) else openMenu(id)
+        if (dotsShown) toggle(id) else openMenu(id)
     }
 
     // ---- The menu ----
@@ -225,8 +244,8 @@ class PlaylistManager(
     fun menuFor(id: String): PlaylistMenuState? {
         val p = playlists.firstOrNull { it.id == id } ?: return null
         val likes = p.builtin == PlaylistBuiltin.LIKES
-        val roomOpen = host.roomId != null && api != null
-        val selected = id in mySelectedPlaylists(selections, host.myId)
+        val roomOpen = (host.roomId != null && api != null) || local != null
+        val selected = id in mine().orEmpty()
         val actions = playlistMenu(roomOpen, selected, builtin = likes || api == null)
         return PlaylistMenuState(id, if (likes) LIKED_SONGS else p.name, actions)
     }
@@ -386,6 +405,21 @@ class PlaylistManager(
 
     /** The autoplay selection of one of the user's playlists in the room open here: on, off, or the only one. */
     private fun autoplay(id: String, how: Autoplay) {
+        val l = local
+        if (l != null) {
+            // Local alone mode: on the device (the frame loads the picked playlists' songs).
+            val now = l.playlists.value
+            l.setPlaylists(
+                when (how) {
+                    Autoplay.ONLY -> setOf(id)
+                    Autoplay.ON -> now + id
+                    Autoplay.OFF -> now - id
+                },
+            )
+            error = null
+            host.changed()
+            return
+        }
         val a = api ?: return
         val room = host.roomId ?: return
         scope.launch {

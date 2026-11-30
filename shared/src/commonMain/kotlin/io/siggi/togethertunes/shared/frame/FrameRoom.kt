@@ -1,6 +1,10 @@
 package io.siggi.togethertunes.shared.frame
 
 import io.siggi.togethertunes.shared.alone.DoubleClickAction
+import io.siggi.togethertunes.shared.alone.LocalPlay
+import io.siggi.togethertunes.shared.api.model.Actor
+import io.siggi.togethertunes.shared.api.model.IngestStatus
+import io.siggi.togethertunes.shared.api.model.RoomItem
 import io.siggi.togethertunes.shared.api.model.ItemSummary
 import io.siggi.togethertunes.shared.api.model.Me
 import io.siggi.togethertunes.shared.api.model.Playlist
@@ -8,6 +12,7 @@ import io.siggi.togethertunes.shared.api.model.Room
 import io.siggi.togethertunes.shared.api.model.RoomState
 import io.siggi.togethertunes.shared.room.RoomMode
 import io.siggi.togethertunes.shared.sync.AudioOnlyToggle
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.JsonObject
 
@@ -44,6 +49,15 @@ interface FrameRoom {
     /** Whether this window loads media (listen mode, holding the person's sound). */
     val loadsMedia: StateFlow<Boolean>
 
+    /** Who the socket is (`identity`); null while anonymous, and for local alone mode. */
+    val actor: StateFlow<Actor?> get() = NO_ACTOR
+
+    /** The last `ingest` message's items, by item id: what the not-ready entries' ingest is doing. */
+    val ingest: StateFlow<Map<String, IngestStatus>> get() = NO_INGEST
+
+    /** Local autoplay and the device's play history (local alone mode only; rooms use the server's). */
+    val localAutoplay: LocalAutoplay? get() = null
+
     /** The server's clock as clock sync estimates it (ms). */
     fun serverNow(): Double
 
@@ -79,6 +93,27 @@ interface FrameRoom {
 
     /** Stops playing and leaves the room. */
     fun close()
+}
+
+private val NO_ACTOR: StateFlow<Actor?> = MutableStateFlow(null)
+private val NO_INGEST: StateFlow<Map<String, IngestStatus>> = MutableStateFlow(emptyMap())
+
+/**
+ * Local alone mode's autoplay and play history (PLAN.md A6; CLAUDE.md "Alone mode is local"): the sidebar's dots
+ * pick the [playlists] local autoplay draws from, the frame loads their songs into [setSongs], and Recents shows
+ * the device's own [plays] while the server's history can't be read.
+ */
+interface LocalAutoplay {
+    /** The playlists picked for local autoplay. */
+    val playlists: StateFlow<Set<String>>
+
+    /** The device's own finished plays, latest first. */
+    val plays: StateFlow<List<LocalPlay>>
+
+    fun setPlaylists(ids: Set<String>)
+
+    /** The songs of the picked playlist [playlistId] (ignored when it isn't picked). */
+    fun setSongs(playlistId: String, items: List<RoomItem>)
 }
 
 /** Opens the room [ref] (slug or id) for the frame. */

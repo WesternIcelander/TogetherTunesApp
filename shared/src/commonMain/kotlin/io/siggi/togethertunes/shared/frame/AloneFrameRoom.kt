@@ -4,6 +4,7 @@ import io.siggi.togethertunes.shared.alone.AlonePlayback
 import io.siggi.togethertunes.shared.alone.AloneSession
 import io.siggi.togethertunes.shared.alone.DoubleClickAction
 import io.siggi.togethertunes.shared.alone.LOCAL_ALONE_ROOM_ID
+import io.siggi.togethertunes.shared.alone.LocalPlay
 import io.siggi.togethertunes.shared.alone.roomItemOf
 import io.siggi.togethertunes.shared.api.ApiException
 import io.siggi.togethertunes.shared.api.model.ItemSummary
@@ -86,6 +87,17 @@ class AloneFrameRoom(
     override val audioOnly: StateFlow<Boolean> = mutableAudioOnly.asStateFlow()
     override val audioOnlyToggle: StateFlow<AudioOnlyToggle> = mutableToggle.asStateFlow()
     override val loadsMedia: StateFlow<Boolean> = mutableLoads.asStateFlow()
+
+    /** The sidebar's dots and the device's play history, on the session (its setters on the players' thread). */
+    override val localAutoplay: LocalAutoplay = object : LocalAutoplay {
+        override val playlists: StateFlow<Set<String>> = session.autoplayPlaylists
+        override val plays: StateFlow<List<LocalPlay>> = session.localPlays
+
+        override fun setPlaylists(ids: Set<String>) = onPlayerThread { if (!closed) session.setAutoplayPlaylists(ids) }
+
+        override fun setSongs(playlistId: String, items: List<RoomItem>) =
+            onPlayerThread { if (!closed) session.setAutoplaySongs(playlistId, items) }
+    }
 
     /** Starts playing the local state (paused stays paused). */
     fun start() = onPlayerThread { startPlayback() }

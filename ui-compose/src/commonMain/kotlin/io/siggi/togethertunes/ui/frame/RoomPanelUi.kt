@@ -1,0 +1,571 @@
+package io.siggi.togethertunes.ui.frame
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import io.siggi.togethertunes.shared.api.model.QueueSection
+import io.siggi.togethertunes.shared.nav.Route
+import io.siggi.togethertunes.shared.viewmodel.AvatarPalette
+import io.siggi.togethertunes.shared.viewmodel.EntryAction
+import io.siggi.togethertunes.shared.viewmodel.FrameViewModel.Companion as T
+import io.siggi.togethertunes.shared.viewmodel.PanelPerson
+import io.siggi.togethertunes.shared.viewmodel.PanelRow
+import io.siggi.togethertunes.shared.viewmodel.PanelState
+import io.siggi.togethertunes.shared.viewmodel.PanelTab
+import io.siggi.togethertunes.shared.viewmodel.PersonDialog
+import io.siggi.togethertunes.shared.viewmodel.RoomPanel
+import io.siggi.togethertunes.shared.viewmodel.SuggestionsPlace
+import io.siggi.togethertunes.ui.library.PressEnd
+import io.siggi.togethertunes.ui.library.ReorderState
+import io.siggi.togethertunes.ui.library.awaitUpOrDrag
+import io.siggi.togethertunes.ui.library.followDrag
+import io.siggi.togethertunes.ui.library.rememberDragPin
+import io.siggi.togethertunes.ui.library.rememberReorderState
+import io.siggi.togethertunes.ui.library.reorderContainer
+import io.siggi.togethertunes.ui.library.reorderRow
+import kotlinx.coroutines.withTimeout
+
+// The right panel's lists (ui.md "Layout (desktop)"; the web's frame.ts panel): Queue (suggestions above or below,
+// Now Playing with vote to skip and Next episode, Requests with votes and ↑, From Playlist with ↑ and × and the
+// "Autoplay stopped…" notice), Recents (Now Playing, Earlier) and Room (Manage Room, the presence line, the people
+// with their avatars and moderation menus), for the wide right panel and the narrow Now Playing and This Room
+// screens. Rows drag to other places in their queue section where the control mode allows. Everything shown and
+// every rule is the shared RoomPanel's.
+
+/** The queue's two reorderable sections while the queue may be moved here. */
+@Stable
+class PanelDrag(val requests: ReorderState, val fromPlaylist: ReorderState) {
+    fun of(section: String?): ReorderState = if (section == QueueSection.AUTOPLAY) fromPlaylist else requests
+}
+
+/** The [PanelDrag] of [panel]'s queue in [list]: null while the queue can't be moved (by the control mode). */
+@Composable
+fun rememberPanelDrag(panel: PanelState?, vm: RoomPanel?, list: LazyListState): PanelDrag? {
+    val requests = rememberReorderState(list)
+    val fromPlaylist = rememberReorderState(list)
+    if (panel == null || vm == null || !panel.canMoveQueue) return null
+    requests.keys = panel.requests.mapNotNull { it.entryId }
+    requests.onDrop = { moved, before -> vm.moveQueue(moved, before, QueueSection.MANUAL) }
+    fromPlaylist.keys = panel.fromPlaylist.mapNotNull { it.entryId }
+    fromPlaylist.onDrop = { moved, before -> vm.moveQueue(moved, before, QueueSection.AUTOPLAY) }
+    return remember(requests, fromPlaylist) { PanelDrag(requests, fromPlaylist) }
+}
+
+/** The list that holds a [PanelDrag]'s rows (where dragging near its edges scrolls). */
+fun Modifier.panelDragContainer(drag: PanelDrag?): Modifier =
+    if (drag == null) this else reorderContainer(drag.requests).reorderContainer(drag.fromPlaylist)
+
+/**
+ * The rows of the panel's [tab] (the wide right panel; the narrow Now Playing and This Room screens). [drag] moves
+ * the queue's rows; [prefix] keeps the keys apart when one list shows several tabs.
+ */
+fun LazyListScope.panelItems(
+    panel: PanelState,
+    tab: PanelTab,
+    cover: CoverImage,
+    actions: FrameActions,
+    drag: PanelDrag? = null,
+    prefix: String = "",
+    /** The status and the read-only notice show (false: another tab in the same list showed them). */
+    header: Boolean = true,
+) {
+    if (header) panel.status?.let { s -> item(key = prefix + "status") { Muted(s) } }
+    if (panel.status != null && panel.nowPlaying == null && panel.requests.isEmpty() && panel.people.isEmpty()) return
+    if (header && tab != PanelTab.RECENTS) {
+        panel.readOnly?.let { r ->
+            item(key = prefix + "readOnly") {
+                Text(r, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(8.dp).testTag("panel.readOnly"))
+            }
+        }
+    }
+    when (tab) {
+        PanelTab.QUEUE -> queueItems(panel, cover, actions, drag, prefix)
+        PanelTab.RECENTS -> {
+            nowPlayingItems(panel, cover, actions, prefix, buttons = false)
+            item(key = prefix + "h:earlier") { SectionTitle(T.EARLIER) }
+            when {
+                panel.earlierStatus != null -> item(key = prefix + "earlier.status") { Muted(panel.earlierStatus!!) }
+                panel.earlier.isEmpty() -> item(key = prefix + "earlier.empty") { Muted(RoomPanel.NOTHING_PLAYED_YET) }
+                else -> items(panel.earlier, key = { prefix + it.key }) { EntryRow(it, cover, actions) }
+            }
+        }
+        PanelTab.ROOM -> peopleItems(panel, cover, actions, prefix)
+    }
+}
+
+private fun LazyListScope.queueItems(panel: PanelState, cover: CoverImage, actions: FrameActions, drag: PanelDrag?, prefix: String) {
+    if (panel.suggestionsPlace == SuggestionsPlace.ABOVE) suggestionItems(panel, cover, actions, prefix)
+    nowPlayingItems(panel, cover, actions, prefix, buttons = true)
+    item(key = prefix + "h:req") { SectionTitle(T.REQUESTS) }
+    if (panel.requests.isEmpty()) {
+        item(key = prefix + "req.empty") { Muted(RoomPanel.NO_REQUESTS) }
+    } else {
+        items(panel.requests, key = { prefix + it.key }) { EntryRow(it, cover, actions, drag?.requests) }
+    }
+    item(key = prefix + "h:auto") { SectionTitle(T.FROM_PLAYLIST) }
+    panel.autoplayStopped?.let { text ->
+        item(key = prefix + "autoplayStopped") {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("$text.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f).testTag("panel.autoplayStopped"))
+                if (panel.resumeAutoplay) {
+                    TextButton(onClick = { actions.panel?.resumeAutoplay() }, modifier = Modifier.testTag("panel.resumeAutoplay")) {
+                        Text(RoomPanel.RESUME_AUTOPLAY)
+                    }
+                }
+            }
+        }
+    }
+    if (panel.fromPlaylist.isEmpty()) {
+        item(key = prefix + "auto.empty") { Muted(RoomPanel.NOTHING_FROM_PLAYLISTS) }
+    } else {
+        items(panel.fromPlaylist, key = { prefix + it.key }) { EntryRow(it, cover, actions, drag?.fromPlaylist) }
+    }
+    if (panel.suggestionsPlace == SuggestionsPlace.BELOW) suggestionItems(panel, cover, actions, prefix)
+}
+
+private fun LazyListScope.suggestionItems(panel: PanelState, cover: CoverImage, actions: FrameActions, prefix: String) {
+    item(key = prefix + "h:sug") { SectionTitle(panel.suggestionsTitle) }
+    items(panel.suggestions, key = { prefix + it.key }) { EntryRow(it, cover, actions) }
+}
+
+private fun LazyListScope.nowPlayingItems(panel: PanelState, cover: CoverImage, actions: FrameActions, prefix: String, buttons: Boolean) {
+    item(key = prefix + "h:now") { SectionTitle(T.NOW_PLAYING) }
+    val now = panel.nowPlaying
+    if (now == null) {
+        item(key = prefix + "now.empty") { Muted(RoomPanel.NOTHING_IS_PLAYING) }
+    } else {
+        item(key = prefix + now.key) { EntryRow(if (buttons) now else now.copy(skip = false), cover, actions) }
+    }
+    val vs = panel.voteSkip
+    if (buttons && (vs != null || panel.nextEpisode)) {
+        item(key = prefix + "now.buttons") {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (vs != null) {
+                    OutlinedButton(onClick = { actions.panel?.voteSkip() }, enabled = vs.enabled, modifier = Modifier.testTag("panel.voteSkip")) {
+                        Text(vs.label)
+                    }
+                }
+                if (panel.nextEpisode) {
+                    OutlinedButton(onClick = { actions.panel?.nextEpisode() }, modifier = Modifier.testTag("panel.nextEpisode")
+                        .semantics { contentDescription = RoomPanel.NEXT_EPISODE_HINT }) {
+                        Text(RoomPanel.NEXT_EPISODE)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun LazyListScope.peopleItems(panel: PanelState, cover: CoverImage, actions: FrameActions, prefix: String) {
+    val manage = panel.manage
+    val route = panel.manageRoute
+    if (manage != null && route != null) {
+        item(key = prefix + "manage") {
+            TextButton(onClick = { actions.navigate(route) }, modifier = Modifier.testTag("panel.manage")) { Text(manage.label) }
+        }
+    }
+    if (panel.presence.isNotEmpty()) item(key = prefix + "presence") { Muted(panel.presence) }
+    items(panel.people, key = { prefix + "p:" + it.key }) { p -> PersonRow(p, panel, cover, actions) }
+}
+
+// ---- A song's row ----
+
+/**
+ * A song of the panel: cover, title and artist (a click opens the item), its status line (what ingest is doing,
+ * **Failed** with Retry), Pinned or where it played, and its buttons (heart, the vote with its count, ↑, ×, Accept /
+ * Reject); ⋯, a right-click or a long press opens its menu. With [reorder] it drags within its queue section.
+ */
+@Composable
+internal fun EntryRow(row: PanelRow, cover: CoverImage, actions: FrameActions, reorder: ReorderState? = null) {
+    var menu by remember { mutableStateOf(false) }
+    var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val current by rememberUpdatedState(row)
+    val r = reorder?.takeIf { row.movable && row.entryId != null }
+    val currentReorder by rememberUpdatedState(r)
+    val pin = rememberDragPin()
+    val open = { actions.navigate(Route.Item(current.itemId)) }
+    val gestures = Modifier
+        .onGloballyPositioned { coords = it }
+        .let { m -> r?.let { m.reorderRow(it, row.entryId!!) } ?: m }
+        .pointerInput(row.key) {
+            awaitEachGesture {
+                var event: PointerEvent
+                do {
+                    event = awaitPointerEvent()
+                } while (event.type != PointerEventType.Press)
+                val down = event.changes.first()
+                if (event.buttons.isSecondaryPressed) {
+                    down.consume()
+                    if (current.menu.isNotEmpty()) menu = true
+                    waitForUpOrCancellation()?.consume()
+                    return@awaitEachGesture
+                }
+                val d = currentReorder
+                if (down.type == PointerType.Mouse) {
+                    when (val end = awaitUpOrDrag(down.id, down.position, size, canDrag = d != null)) {
+                        is PressEnd.Up -> if (end.inside) {
+                            end.change.consume()
+                            open()
+                        }
+                        is PressEnd.Dragged -> if (d != null) {
+                            d.start(listOf(current.entryId!!))
+                            followDrag(down.id, { coords }, d, end.change, pin)
+                        }
+                        PressEnd.Cancelled -> Unit
+                    }
+                    return@awaitEachGesture
+                }
+                // Touch: a tap opens the item; a long press opens the menu, or, moved, drags the row.
+                var long = false
+                val up = try {
+                    withTimeout(viewConfiguration.longPressTimeoutMillis) { waitForUpOrCancellation() }
+                } catch (_: PointerEventTimeoutCancellationException) {
+                    long = true
+                    null
+                }
+                if (!long) {
+                    if (up == null) return@awaitEachGesture
+                    up.consume()
+                    open()
+                    return@awaitEachGesture
+                }
+                if (d != null) {
+                    when (val end = awaitUpOrDrag(down.id, down.position, size, canDrag = true)) {
+                        is PressEnd.Dragged -> {
+                            d.start(listOf(current.entryId!!))
+                            followDrag(down.id, { coords }, d, end.change, pin)
+                            return@awaitEachGesture
+                        }
+                        is PressEnd.Up -> end.change.consume()
+                        PressEnd.Cancelled -> return@awaitEachGesture
+                    }
+                } else {
+                    waitForUpOrCancellation()?.consume()
+                }
+                if (current.menu.isNotEmpty()) menu = true
+            }
+        }
+    Box {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).then(gestures).padding(6.dp).testTag("entry." + row.key),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            cover(row.coverUrl, 40.dp)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    row.title,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (row.skipped) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                )
+                if (row.artist.isNotEmpty()) {
+                    Text(row.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (row.pinned) Small(RoomPanel.PINNED, tag = "entry.pinned." + row.key)
+                row.place?.let { place ->
+                    val route = row.placeRoute
+                    Small(place, tag = "entry.place." + row.key, modifier = if (route != null) Modifier.clickable { actions.navigate(route) } else Modifier)
+                }
+                row.status?.let { s ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(s, style = MaterialTheme.typography.bodySmall,
+                            color = if (row.failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = if (row.failed) FontWeight.Medium else null,
+                            modifier = Modifier.testTag("entry.status." + row.key))
+                        if (row.retry) {
+                            TextButton(onClick = { actions.panel?.entryAction(row.entryId, row.itemId, EntryAction.RETRY) },
+                                modifier = Modifier.testTag("entry.retry." + row.key).semantics { contentDescription = RoomPanel.RETRY_HINT }) {
+                                Text(RoomPanel.RETRY)
+                            }
+                        }
+                    }
+                }
+            }
+            EntryButtons(row, actions)
+            if (row.menu.isNotEmpty() && row.menu != listOf(EntryAction.OPEN)) {
+                IconButton(onClick = { menu = true }, modifier = Modifier.size(36.dp).testTag("entry.more." + row.key)) {
+                    Icon(FrameIcons.MoreHoriz, contentDescription = row.moreLabel)
+                }
+            }
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            for (a in row.menu) {
+                DropdownMenuItem(
+                    text = { Text(a.label) },
+                    onClick = {
+                        menu = false
+                        actions.panel?.entryAction(row.entryId, row.itemId, a) ?: if (a == EntryAction.OPEN) open() else Unit
+                    },
+                    modifier = Modifier.testTag("entry.menu." + a.name),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EntryButtons(row: PanelRow, actions: FrameActions) {
+    val vm = actions.panel
+    if (row.heart) {
+        IconButton(onClick = { actions.toggleLikeOf(row.itemId) }, modifier = Modifier.size(36.dp).testTag("entry.heart." + row.key)) {
+            Icon(
+                if (row.liked) FrameIcons.Favorite else FrameIcons.FavoriteBorder,
+                contentDescription = row.heartLabel,
+                tint = if (row.liked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+    row.vote?.let { v ->
+        TextButton(onClick = { vm?.vote(row) }, enabled = v.enabled,
+            modifier = Modifier.testTag("entry.vote." + row.key).semantics { contentDescription = v.label }) {
+            Text(v.votes.toString() + " ↑", fontWeight = if (v.voted) FontWeight.Bold else null,
+                color = if (v.voted) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Unspecified)
+        }
+    }
+    if (row.request) {
+        IconButton(onClick = { vm?.entryAction(row.entryId, row.itemId, EntryAction.REQUEST) }, modifier = Modifier.size(36.dp).testTag("entry.request." + row.key)) {
+            Icon(FrameIcons.ArrowUpward, contentDescription = RoomPanel.REQUEST_IT, modifier = Modifier.size(20.dp))
+        }
+    }
+    if (row.accept) {
+        TextButton(onClick = { vm?.entryAction(row.entryId, row.itemId, EntryAction.ACCEPT) }, modifier = Modifier.testTag("entry.accept." + row.key)) {
+            Text(RoomPanel.ACCEPT)
+        }
+        TextButton(onClick = { vm?.entryAction(row.entryId, row.itemId, EntryAction.REJECT) }, modifier = Modifier.testTag("entry.reject." + row.key)) {
+            Text(RoomPanel.REJECT)
+        }
+    }
+    if (row.remove) {
+        val action = if (row.section == null) EntryAction.WITHDRAW else EntryAction.REMOVE
+        IconButton(onClick = { vm?.entryAction(row.entryId, row.itemId, action) }, modifier = Modifier.size(36.dp).testTag("entry.remove." + row.key)) {
+            Icon(FrameIcons.Close, contentDescription = row.removeLabel, modifier = Modifier.size(20.dp))
+        }
+    }
+    if (row.skip) {
+        IconButton(onClick = { vm?.entryAction(row.entryId, row.itemId, EntryAction.SKIP) }, modifier = Modifier.size(36.dp).testTag("entry.skip." + row.key)) {
+            Icon(FrameIcons.Close, contentDescription = RoomPanel.SKIP, modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
+@Composable
+private fun Small(text: String, tag: String, modifier: Modifier = Modifier) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier.testTag(tag))
+}
+
+// ---- People ----
+
+/** A person: the avatar (picture or letter), the name (with the guest badge), how they follow the room, and ⋯. */
+@Composable
+private fun PersonRow(p: PanelPerson, panel: PanelState, cover: CoverImage, actions: FrameActions) {
+    val vm = actions.panel
+    val open = panel.personMenu?.takeIf { it.key == p.key }
+    val press = if (p.moderate && vm != null) {
+        Modifier.pointerInput(p.key) {
+            awaitEachGesture {
+                var event: PointerEvent
+                do {
+                    event = awaitPointerEvent()
+                } while (event.type != PointerEventType.Press)
+                val down = event.changes.first()
+                if (event.buttons.isSecondaryPressed) {
+                    down.consume()
+                    vm.openPersonMenu(p.key)
+                    waitForUpOrCancellation()?.consume()
+                    return@awaitEachGesture
+                }
+                if (down.type == PointerType.Mouse) return@awaitEachGesture
+                // A long press on touch opens the same menu.
+                try {
+                    withTimeout(viewConfiguration.longPressTimeoutMillis) { waitForUpOrCancellation() }
+                } catch (_: PointerEventTimeoutCancellationException) {
+                    vm.openPersonMenu(p.key)
+                    waitForUpOrCancellation()?.consume()
+                }
+            }
+        }
+    } else {
+        Modifier
+    }
+    Box {
+        Row(
+            Modifier.fillMaxWidth().then(press).padding(horizontal = 8.dp, vertical = 6.dp).testTag("person." + p.key),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PersonAvatar(p, cover, 32.dp)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(p.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (p.guest) {
+                        Text(RoomPanel.GUEST, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 2.dp).testTag("person.guest." + p.key))
+                    }
+                }
+                Text(p.modeText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (p.moderate && vm != null) {
+                IconButton(onClick = { vm.openPersonMenu(p.key) }, modifier = Modifier.size(36.dp).testTag("person.more." + p.key)) {
+                    Icon(FrameIcons.MoreHoriz, contentDescription = p.moderateLabel)
+                }
+            }
+        }
+        if (vm != null) {
+            DropdownMenu(expanded = open != null, onDismissRequest = vm::closePersonMenu) {
+                val acts = open?.actions.orEmpty()
+                if (open != null && acts.isEmpty()) {
+                    DropdownMenuItem(text = { Text(RoomPanel.NOTHING_YOU_CAN_DO) }, onClick = vm::closePersonMenu, enabled = false)
+                }
+                for (a in acts) {
+                    DropdownMenuItem(text = { Text(a.label) }, onClick = { vm.personAction(a) }, modifier = Modifier.testTag("person.menu." + a.name))
+                }
+            }
+        }
+    }
+}
+
+/** A person's picture in a circle, or their letter on their colour (a grey circle for a deleted account). */
+@Composable
+fun PersonAvatar(p: PanelPerson, cover: CoverImage, size: Dp) {
+    val url = p.avatarUrl
+    if (url != null) {
+        Box(Modifier.size(size).clip(CircleShape).testTag("person.avatar." + p.key)) { cover(url, size) }
+        return
+    }
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val circle = when {
+        p.deleted -> if (dark) AvatarPalette.DELETED_DARK else AvatarPalette.DELETED_LIGHT
+        dark -> AvatarPalette.dark[p.colour % AvatarPalette.size]
+        else -> AvatarPalette.light[p.colour % AvatarPalette.size]
+    }
+    Box(
+        Modifier.size(size).clip(CircleShape).background(hexColor(circle)).testTag("person.letter." + p.key),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (!p.deleted) {
+            Text(p.letter, color = hexColor(if (dark) AvatarPalette.LETTER_DARK else AvatarPalette.LETTER_LIGHT),
+                style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+private fun hexColor(hex: String): Color = Color(("ff" + hex.removePrefix("#")).toLong(16).toInt())
+
+/** The moderation question: how long a timeout lasts (checked as typed), or whether to ban. */
+@Composable
+fun PersonDialogs(dialog: PersonDialog?, vm: RoomPanel?) {
+    if (dialog == null || vm == null) return
+    var text by remember(dialog.key, dialog.action) { mutableStateOf(dialog.value) }
+    AlertDialog(
+        onDismissRequest = vm::cancelPersonDialog,
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(dialog.text, modifier = Modifier.testTag("person.dialog.text"))
+                if (dialog.input) {
+                    OutlinedTextField(
+                        value = text,
+                        onValueChange = { text = it.take(40) },
+                        singleLine = true,
+                        isError = dialog.error != null,
+                        supportingText = dialog.error?.let { e -> { Text(e, modifier = Modifier.testTag("person.dialog.error")) } },
+                        modifier = Modifier.fillMaxWidth().testTag("person.dialog.field"),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { vm.submitPersonDialog(if (dialog.input) text else null) },
+                colors = if (dialog.danger) ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error) else ButtonDefaults.textButtonColors(),
+                modifier = Modifier.testTag("person.dialog.ok"),
+            ) { Text(dialog.okLabel) }
+        },
+        dismissButton = {
+            TextButton(onClick = vm::cancelPersonDialog, modifier = Modifier.testTag("person.dialog.cancel")) { Text(T.CANCEL) }
+        },
+        modifier = Modifier.testTag("person.dialog"),
+    )
+}
+
+/**
+ * A double-click (or double tap) seen without taking the clicks from the control underneath (a tab heading keeps
+ * selecting its tab): [action] on the second release within the double-tap time.
+ */
+internal fun Modifier.onDoubleClickSeen(action: () -> Unit): Modifier = pointerInput(Unit) {
+    var last = Long.MIN_VALUE / 2
+    awaitPointerEventScope {
+        while (true) {
+            val e = awaitPointerEvent(PointerEventPass.Initial)
+            if (e.type != PointerEventType.Release) continue
+            val t = e.changes.firstOrNull()?.uptimeMillis ?: continue
+            if (t - last <= viewConfiguration.doubleTapTimeoutMillis) {
+                last = Long.MIN_VALUE / 2
+                action()
+            } else {
+                last = t
+            }
+        }
+    }
+}

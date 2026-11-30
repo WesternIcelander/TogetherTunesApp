@@ -2,6 +2,8 @@ package io.siggi.togethertunes.shared.frame
 
 import io.ktor.http.HttpMethod
 import io.ktor.http.encodeURLPathPart
+import io.siggi.togethertunes.shared.api.model.Actor
+import io.siggi.togethertunes.shared.api.model.IngestStatus
 import io.siggi.togethertunes.shared.api.model.Me
 import io.siggi.togethertunes.shared.api.model.Playlist
 import io.siggi.togethertunes.shared.api.model.Room
@@ -63,6 +65,8 @@ class ListenFrameRoom(
     private val mutableLoads = MutableStateFlow(false)
 
     override val state: StateFlow<RoomState?> get() = client.state
+    override val actor: StateFlow<Actor?> get() = client.actor
+    override val ingest: StateFlow<Map<String, IngestStatus>> get() = client.ingest
     override val stopped: StateFlow<String?> = mutableStopped.asStateFlow()
     override val mode: StateFlow<RoomMode> = mutableMode.asStateFlow()
     override val forcedRequestsOnly: StateFlow<Boolean> = mutableForced.asStateFlow()

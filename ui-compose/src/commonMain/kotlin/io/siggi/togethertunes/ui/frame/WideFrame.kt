@@ -100,7 +100,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import io.siggi.togethertunes.shared.viewmodel.MobileTab
 import io.siggi.togethertunes.shared.viewmodel.MuteMenuKind
 import io.siggi.togethertunes.shared.viewmodel.NARROW_MAX_WIDTH
-import io.siggi.togethertunes.shared.viewmodel.PanelRow
+import io.siggi.togethertunes.shared.viewmodel.RoomPanel
 import io.siggi.togethertunes.shared.viewmodel.PanelState
 import io.siggi.togethertunes.shared.viewmodel.PanelTab
 import io.siggi.togethertunes.shared.viewmodel.PlayerBarState
@@ -159,6 +159,15 @@ interface FrameActions {
 
     /** The answer to Leave's fork / restore question (null: Cancel). */
     fun leaveAnswer(choice: LeaveChoice?) {}
+
+    /** The right panel's queue, Recents and people actions (null: the rows only show). */
+    val panel: RoomPanel? get() = null
+
+    /** A heart in the panel: likes or unlikes [itemId]. */
+    fun toggleLikeOf(itemId: String) {}
+
+    /** A panel tab's heading double-clicked: the room view. */
+    fun openRoomView() {}
 }
 
 /** [vm]'s actions. */
@@ -191,6 +200,9 @@ fun frameActions(vm: FrameViewModel): FrameActions = object : FrameActions {
     override val addLink: AddFromLinkViewModel? get() = vm.addLink
     override val rooms: RoomsViewModel get() = vm.roomsList
     override fun leaveAnswer(choice: LeaveChoice?) = vm.leaveAnswer(choice)
+    override val panel: RoomPanel get() = vm.panel
+    override fun toggleLikeOf(itemId: String) = vm.toggleLike(itemId)
+    override fun openRoomView() = vm.openRoomView()
 }
 
 /** Draws a cover ([url] absolute, null: none) in a [size] square. */
@@ -252,6 +264,7 @@ fun WideFrame(
     PlaylistDialogs(state.sidebar.playlistDialog, actions.playlists)
     AddFromLinkDialogs(actions.addLink)
     LeaveDialog(state.leave, actions::leaveAnswer)
+    PersonDialogs(state.panel?.personDialog, actions.panel)
 }
 
 private val SIDEBAR_WIDTH = 256.dp
@@ -458,7 +471,8 @@ private fun RightPanel(
                     selected = panel.tab == t,
                     onClick = { actions.selectPanelTab(t) },
                     text = { Text(t.label) },
-                    modifier = Modifier.testTag("panel.tab." + t.name),
+                    // A double-click on a tab heading opens the room view (ui.md).
+                    modifier = Modifier.onDoubleClickSeen(actions::openRoomView).testTag("panel.tab." + t.name),
                 )
             }
         }
@@ -470,8 +484,10 @@ private fun RightPanel(
                 TextButton(onClick = actions::leave, modifier = Modifier.testTag("panel.leave")) { Text(T.LEAVE) }
             }
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp)) {
-            panelItems(panel, panel.tab, cover, actions)
+        val list = rememberLazyListState()
+        val drag = rememberPanelDrag(panel, actions.panel, list)
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp).panelDragContainer(drag).testTag("panel.list"), state = list) {
+            panelItems(panel, panel.tab, cover, actions, drag)
         }
         if (error != null) {
             Text(
@@ -490,49 +506,6 @@ private fun RightPanel(
     }
 }
 
-/** The rows of the panel's [tab] (the wide right panel; the narrow Now Playing and This Room screens). */
-internal fun LazyListScope.panelItems(panel: PanelState, tab: PanelTab, cover: CoverImage, actions: FrameActions) {
-    panel.status?.let { s -> item(key = "status") { Muted(s) } }
-    when (tab) {
-        PanelTab.QUEUE -> {
-            panel.nowPlaying?.let { now ->
-                item(key = "h:now") { SectionTitle(T.NOW_PLAYING) }
-                item(key = now.key) { EntryRow(now, cover, actions) }
-            }
-            if (panel.requests.isNotEmpty()) {
-                item(key = "h:req") { SectionTitle(T.REQUESTS) }
-                items(panel.requests, key = { it.key }) { EntryRow(it, cover, actions) }
-            }
-            if (panel.fromPlaylist.isNotEmpty()) {
-                item(key = "h:auto") { SectionTitle(T.FROM_PLAYLIST) }
-                items(panel.fromPlaylist, key = { it.key }) { EntryRow(it, cover, actions) }
-            }
-            if (panel.status == null && panel.requests.isEmpty() && panel.fromPlaylist.isEmpty()) {
-                item(key = "empty") { Muted(T.NOTHING_QUEUED) }
-            }
-        }
-        PanelTab.RECENTS -> {
-            panel.nowPlaying?.let { now ->
-                item(key = "h:now") { SectionTitle(T.NOW_PLAYING) }
-                item(key = now.key) { EntryRow(now, cover, actions) }
-            }
-            if (panel.earlier.isNotEmpty()) {
-                item(key = "h:earlier") { SectionTitle(T.EARLIER) }
-                items(panel.earlier, key = { it.key }) { EntryRow(it, cover, actions) }
-            }
-        }
-        PanelTab.ROOM -> {
-            if (panel.presence.isNotEmpty()) item(key = "presence") { Muted(panel.presence) }
-            items(panel.people, key = { it.key }) { p ->
-                Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
-                    Text(p.name, style = MaterialTheme.typography.bodyMedium)
-                    Text(p.modeText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-    }
-}
-
 @Composable
 internal fun SectionTitle(text: String) {
     Text(text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 8.dp, top = 12.dp, bottom = 4.dp))
@@ -541,30 +514,6 @@ internal fun SectionTitle(text: String) {
 @Composable
 internal fun Muted(text: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
-}
-
-@Composable
-internal fun EntryRow(row: PanelRow, cover: CoverImage, actions: FrameActions) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable { actions.navigate(Route.Item(row.itemId)) }.padding(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        cover(row.coverUrl, 40.dp)
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                row.title,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (row.skipped) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-            )
-            if (row.artist.isNotEmpty()) {
-                Text(row.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
 }
 
 // ---- Player bar ----
