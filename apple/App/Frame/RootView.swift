@@ -58,16 +58,41 @@ private struct DebugHost: View {
     }
 }
 
-/// The frame: the wide layout. (The narrow layout for iPhones and narrow iPad windows is the next step; until then a
-/// compact window shows the same split view, which the system collapses into a stack.) The room and its players
+/// The frame in the layout the window calls for: the wide one from `NARROW_MAX_WIDTH` (800 pt), the narrow one below,
+/// and also in a horizontally compact size class (an iPhone in landscape is wider than 800 pt on the larger models,
+/// but a split view there would collapse into one column). The Mac always shows the wide layout. The view model is
+/// told when it changes (the layout coming in catches up with the other one's place); the room and its players
 /// belong to the app, not the layout, so a size change doesn't touch playback.
 struct FrameView: View {
     @ObservedObject var model: FrameModel
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    #endif
 
     var body: some View {
-        WideFrameView(model: model)
+        content
             #if DEBUG
             .onAppear { TokenSignInCheck.openLink(on: model.viewModel) }
             #endif
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        #if os(iOS)
+        GeometryReader { geo in
+            let narrow = sizeClass == .compact || isNarrow(width: Float(geo.size.width))
+            Group {
+                if narrow {
+                    NarrowFrameView(model: model)
+                } else {
+                    WideFrameView(model: model)
+                }
+            }
+            .onAppear { model.viewModel.setNarrow(narrow: narrow) }
+            .onChange(of: narrow) { model.viewModel.setNarrow(narrow: $0) }
+        }
+        #else
+        WideFrameView(model: model)
+        #endif
     }
 }

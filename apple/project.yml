@@ -104,6 +104,21 @@ targets:
         BUNDLE_LOADER: "$(TEST_HOST)"
         PRODUCT_BUNDLE_IDENTIFIER: io.siggi.togethertunes.tests
 
+  # The narrow layout driven on an iPhone simulator against a test server (skipped without one).
+  TogetherTunesUITests-iOS:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: TogetherTunes-iOS
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
+        TEST_TARGET_NAME: TogetherTunes-iOS
+        PRODUCT_BUNDLE_IDENTIFIER: io.siggi.togethertunes.uitests
+
   TogetherTunesTests-macOS:
     templates: [Tests]
     platform: macOS
@@ -127,6 +142,7 @@ schemes:
       config: Debug
       targets:
         - TogetherTunesTests-iOS
+        - TogetherTunesUITests-iOS
     archive:
       config: Release
   TogetherTunes-macOS:
