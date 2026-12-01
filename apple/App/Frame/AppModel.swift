@@ -18,6 +18,13 @@ final class AppModel: ObservableObject {
     /// The account's accent colour, heart colours and logo (applied to everything drawn, `ttAppearance()`).
     @Published private(set) var appearance: AppearancePrefs = AppearancePrefs.companion.DEFAULT
 
+    /// The uploads' chunks go over a background session, which the system carries on while the app is suspended (the
+    /// app delegate hands it the session's events when the system wakes the app for them).
+    static let uploadTransport = BackgroundUploadTransport(
+        identifier: (Bundle.main.bundleIdentifier ?? "io.siggi.togethertunes") + ".uploads",
+        background: true
+    )
+
     let players = AVPlatformPlayerFactory()
     /// The item page's own players (the trim preview): apart from the room's, so their picture is never the room's.
     let previews = AVPreviewPlayers()
@@ -38,7 +45,8 @@ final class AppModel: ObservableObject {
             prefs: FileKeyValueStore(dir: support.appendingPathComponent("prefs", isDirectory: true).path),
             deviceName: DebugModel.currentDeviceName(),
             onFullscreen: { weakSelf?.toggleFullscreen() },
-            previews: { [previews] in previews.make() }
+            previews: { [previews] in previews.make() },
+            uploadTransport: AppModel.uploadTransport
         )
         weakSelf = self
         observer = Task { [weak self, viewModel] in
@@ -105,6 +113,10 @@ final class FrameModel: ObservableObject {
     let addLink: AddLinkModel?
     /// The search field's dropdown (nil when the frame has none).
     let searchDrop: SearchDropModel?
+    /// The uploads: their box and questions (nil when the frame has none).
+    let uploads: UploadsModel?
+    /// The document picker shows while set ("+ Upload files", the room view's Upload files).
+    @Published var filePick: FilePick?
     /// Whether the wide layout's sidebar (Library | Rooms) is hidden: the frame's own state rather than the split
     /// view's, so the sidebar button, ⌃⌘S and the Mac's View menu share it, and a wide → narrow → wide switch keeps
     /// what the user chose.
@@ -117,6 +129,7 @@ final class FrameModel: ObservableObject {
         self.previews = previews
         addLink = viewModel.addLink.map { AddLinkModel(vm: $0) }
         searchDrop = viewModel.searchDrop.map { SearchDropModel(vm: $0) }
+        uploads = viewModel.uploads.map { UploadsModel(vm: $0) }
         state = viewModel.state.value
         progress = viewModel.progress.value
         nav = viewModel.nav.state.value

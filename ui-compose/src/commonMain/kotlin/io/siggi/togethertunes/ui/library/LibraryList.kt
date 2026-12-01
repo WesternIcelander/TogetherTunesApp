@@ -76,6 +76,9 @@ interface LibraryListActions {
 
     /** "+ Add from link". */
     fun addFromLink() = Unit
+
+    /** "+ Upload files": the picked [files]. */
+    fun uploadFiles(files: List<io.siggi.togethertunes.shared.upload.UploadSource>) = Unit
 }
 
 /** [vm]'s actions, with [navigate] the frame's. */
@@ -88,6 +91,7 @@ fun libraryListActions(vm: LibraryListViewModel, navigate: (Route) -> Unit): Lib
     override fun moveEntries(keys: List<String>, before: String?) = vm.moveEntries(keys, before)
     override fun dragKeys(key: String): List<String> = vm.dragKeys(key)
     override fun addFromLink() = vm.addFromLink()
+    override fun uploadFiles(files: List<io.siggi.togethertunes.shared.upload.UploadSource>) = vm.uploadFiles(files)
 }
 
 /**
@@ -260,7 +264,9 @@ fun ListHeader(
                     modifier = Modifier.testTag("list.summary"),
                 )
             }
-            actions.songs?.let { s -> SongHeaderActions(state, songs, s, wide, onAddLink = actions::addFromLink) }
+            val picker = LocalFilePicker.current
+            val onUpload: (() -> Unit)? = if (state.upload != null && picker != null) ({ picker.pick { actions.uploadFiles(it) } }) else null
+            actions.songs?.let { s -> SongHeaderActions(state, songs, s, wide, onAddLink = actions::addFromLink, onUpload = onUpload) }
         }
     }
 }

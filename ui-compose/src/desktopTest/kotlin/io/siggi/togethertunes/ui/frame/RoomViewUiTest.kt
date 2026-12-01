@@ -171,7 +171,7 @@ class RoomViewUiTest {
         outputs = listOf(OutputView("rtmp", "connected"), OutputView("hls", "ready")),
     )
 
-    private class Env {
+    private class Env(uploads: io.siggi.togethertunes.shared.viewmodel.UploadsApi? = null) {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val outputs = FakeOutputs()
         val clipboard = FakeClipboard()
@@ -183,6 +183,7 @@ class RoomViewUiTest {
             nav = Navigator(Route.Songs),
             tickMs = 0,
             outputsApi = outputs,
+            uploadsApi = uploads,
         )
     }
 
@@ -195,17 +196,44 @@ class RoomViewUiTest {
         return r
     }
 
-    private fun DesktopComposeUiTest.wide(env: Env) {
+    private fun DesktopComposeUiTest.wide(env: Env, picker: io.siggi.togethertunes.ui.library.FilePicker? = null) {
         val actions = frameActions(env.vm)
         setContent {
             val st by env.vm.state.collectAsState()
             val nav by env.vm.nav.state.collectAsState()
-            CompositionLocalProvider(LocalClipboardManager provides env.clipboard) {
+            CompositionLocalProvider(LocalClipboardManager provides env.clipboard, io.siggi.togethertunes.ui.library.LocalFilePicker provides picker) {
                 TogetherTunesTheme {
                     WideFrame(st, { PlayerProgress() }, nav.route, actions, video = { m -> Box(m.fillMaxSize().testTag("player.picture")) })
                 }
             }
         }
+    }
+
+    @Test
+    fun uploadFilesRequestsThemInTheRoom() = runDesktopComposeUiTest(width = 1600, height = 1000) {
+        val uploads = io.siggi.togethertunes.ui.library.FakeUploads()
+        val env = Env(uploads)
+        val s = state()
+        val room = open(env, s.copy(room = s.room.copy(you = owner.copy(canUpload = true))))
+        val picker = io.siggi.togethertunes.ui.library.FakePicker(
+            listOf(io.siggi.togethertunes.ui.library.audioFile("song.mp3"), io.siggi.togethertunes.ui.library.videoFile("clip.mp4")),
+        )
+        wide(env, picker)
+        onNodeWithTag("rv.upload").assertTextEquals("Upload files")
+        onNodeWithTag("rv.upload").performClick()
+        waitUntil(timeoutMillis = 5000) { room.types().count { it == "queue.add" } == 2 }
+        assertEquals(listOf("u0", "u1"), room.sent.filter { it["type"]!!.jsonPrimitive.content == "queue.add" }.map { it["uploadId"]!!.jsonPrimitive.content })
+        assertEquals("r1", uploads.starts["song.mp3"]!!["roomId"]!!.jsonPrimitive.content)
+        // no type question for requests
+        assertEquals(0, count("uploadType.dialog"))
+        waitUntil(timeoutMillis = 3000) { count("uploads.summary") > 0 }
+        onNodeWithTag("uploads.title", useUnmergedTree = true).assertTextEquals("Uploading requests")
+        onNodeWithTag("uploads.summary", useUnmergedTree = true).assertTextEquals("2 files requested.")
+        screenshot("a7-upload-room-requests.png")
+        // Without the room's right: no button.
+        room.state.value = s
+        waitForIdle()
+        assertEquals(0, count("rv.upload"))
     }
 
     @Test

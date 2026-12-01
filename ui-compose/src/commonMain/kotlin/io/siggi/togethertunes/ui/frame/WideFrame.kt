@@ -105,6 +105,8 @@ import io.siggi.togethertunes.ui.rooms.ManageRoomScreen
 import io.siggi.togethertunes.ui.library.LibraryListScreen
 import io.siggi.togethertunes.ui.library.LibraryPlaylistRow
 import io.siggi.togethertunes.ui.library.AddFromLinkDialogs
+import io.siggi.togethertunes.ui.library.UploadDialogs
+import io.siggi.togethertunes.ui.library.UploadsBox
 import io.siggi.togethertunes.ui.library.PlaylistDialogs
 import io.siggi.togethertunes.ui.library.ReorderState
 import io.siggi.togethertunes.ui.library.playlistItems
@@ -199,6 +201,9 @@ interface FrameActions {
 
     /** The search field's results dropdown (null: Enter opens the search screen, nothing more). */
     val searchDrop: SearchDropViewModel? get() = null
+
+    /** The uploads' box and questions (null: none). */
+    val uploads: io.siggi.togethertunes.shared.viewmodel.UploadsViewModel? get() = null
 }
 
 /** [vm]'s actions. */
@@ -238,6 +243,7 @@ fun frameActions(vm: FrameViewModel): FrameActions = object : FrameActions {
     override fun exitNowPlaying() = vm.exitNowPlaying()
     override fun moveSoundHere() = vm.moveSoundHere()
     override val searchDrop: SearchDropViewModel? get() = vm.searchDrop
+    override val uploads: io.siggi.togethertunes.shared.viewmodel.UploadsViewModel? get() = vm.uploads
 }
 
 /**
@@ -332,10 +338,13 @@ private fun WideFrameBody(
                 HorizontalDivider()
                 PlayerBar(state.player, progress, actions, cover)
             }
+            // The uploads' box, at the bottom right above the player bar.
+            UploadsBox(actions.uploads, Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 136.dp))
         }
     }
     PlaylistDialogs(state.sidebar.playlistDialog, actions.playlists)
     AddFromLinkDialogs(actions.addLink)
+    UploadDialogs(actions.uploads)
     LeaveDialog(state.leave, actions::leaveAnswer)
     PersonDialogs(state.panel?.personDialog, actions.panel)
 }

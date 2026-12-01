@@ -10,6 +10,11 @@ class FileUploadSource(val file: File) : UploadSource {
     override val name: String = file.name
     override val size: Long = file.length()
     override val lastModified: Long = file.lastModified()
+    override val type: String = try {
+        java.nio.file.Files.probeContentType(file.toPath()).orEmpty()
+    } catch (_: Exception) {
+        "" // unknown: the rules go by the extension
+    }
 
     override suspend fun read(start: Long, end: Long): ByteArray = withContext(Dispatchers.IO) {
         require(start in 0..end && end <= size) { "Bad range $start-$end of $size" }

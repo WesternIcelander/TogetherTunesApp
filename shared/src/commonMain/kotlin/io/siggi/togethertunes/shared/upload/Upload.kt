@@ -112,6 +112,8 @@ class Upload(
     private val precheck: Boolean = ContentId.precheckAvailable(api.baseUrl),
     private val onProgress: ((UploadProgress) -> Unit)? = null,
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    /** Sends the chunks another way (iOS: a background session that goes on while the app is suspended); null: [api]'s own. */
+    private val transport: UploadTransport? = null,
 ) {
     /** The key the upload id is remembered under: the file's size, modification time and name. */
     val key: String = STORE_PREFIX + source.size + ":" + source.lastModified + ":" + source.name
@@ -272,10 +274,13 @@ class Upload(
             val end = minOf(size, start + chunkSize)
             val bytes = source.read(start, end)
             try {
-                val r = api.requestBytes(
-                    HttpMethod.Put, path, UploadStatus.serializer(), bytes, "application/octet-stream",
-                    mapOf("Content-Range" to "bytes $start-${end - 1}/$size"),
-                ) { n -> publish(UploadProgress(UploadState.UPLOADING, start + n, size)) }
+                val range = mapOf("Content-Range" to "bytes $start-${end - 1}/$size")
+                val onSent = { n: Long -> publish(UploadProgress(UploadState.UPLOADING, start + n, size)) }
+                val r = if (transport != null) {
+                    api.requestVia(transport, HttpMethod.Put, path, UploadStatus.serializer(), bytes, OCTET_STREAM, range, onSent)
+                } else {
+                    api.requestBytes(HttpMethod.Put, path, UploadStatus.serializer(), bytes, OCTET_STREAM, range, onSent)
+                }
                 sent = r.receivedBytes
             } catch (e: ApiException) {
                 if (e.status != 409) throw e
@@ -378,6 +383,8 @@ class Upload(
         val RETRY_DELAYS_MS: List<Long> = listOf(1000, 2000, 5000, 10000, 30000)
 
         const val CANCELLED = "Cancelled"
+
+        private const val OCTET_STREAM = "application/octet-stream"
 
         /**
          * Whether an error is worth retrying: no connection, a timeout, or a server-side failure. Not `507

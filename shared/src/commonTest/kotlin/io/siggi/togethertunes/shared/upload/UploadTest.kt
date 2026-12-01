@@ -372,4 +372,63 @@ class UploadTest {
         assertFalse(asked)
         assertEquals("msg upload_requests_off", u.progress.value.error)
     }
+
+    /** A transport (iOS: the background session) that answers the chunks itself, like the server would. */
+    private class FakeTransport(private val file: ByteArray) : UploadTransport {
+        val calls = mutableListOf<Pair<String, Map<String, String>>>()
+        var received = 0L
+        val failures = ArrayDeque<TransportAnswer>()
+        var noAnswer = 0
+
+        override suspend fun send(method: String, url: String, headers: Map<String, String>, body: ByteArray, onSent: (Long) -> Unit): TransportAnswer {
+            calls += "$method $url" to headers
+            if (noAnswer > 0) {
+                noAnswer--
+                throw IllegalStateException("The network connection was lost.")
+            }
+            failures.removeFirstOrNull()?.let { return it }
+            val range = Regex("bytes (\\d+)-(\\d+)/(\\d+)").matchEntire(headers["Content-Range"]!!)!!
+            val start = range.groupValues[1].toLong()
+            assertTrue(body.contentEquals(file.copyOfRange(start.toInt(), start.toInt() + body.size)))
+            onSent(body.size.toLong())
+            received = start + body.size
+            return TransportAnswer(200, """{"receivedBytes":$received,"size":${file.size}}""")
+        }
+    }
+
+    @Test
+    fun chunksGoThroughTheTransportWithTheSameHeadersAndErrors() = runTest {
+        val server = FakeServer(this)
+        val transport = FakeTransport(file)
+        transport.failures += TransportAnswer(503, """{"error":{"code":"unavailable","message":"busy"}}""", "7")
+        transport.noAnswer = 0
+        val states = mutableListOf<UploadProgress>()
+        val u = Upload(server.client(), source, MemoryKeyValueStore(), onProgress = { states += it }, now = { 100 * day }, transport = transport)
+        u.start()
+        assertEquals(UploadState.DONE, u.state)
+        // the API client's own connection sent no chunk
+        assertEquals(0, server.count(HttpMethod.Put, "/api/uploads/up1"))
+        assertEquals(1, server.count(HttpMethod.Post, "/api/uploads/up1/complete"))
+        val (first, headers) = transport.calls.first()
+        assertEquals("PUT http://tt.example/api/uploads/up1", first)
+        assertEquals("Bearer tok", headers["Authorization"])
+        assertEquals("application/octet-stream", headers["Content-Type"])
+        assertEquals("bytes 0-3/10", headers["Content-Range"])
+        // the 503 was retried after 1 s like any server error; then every chunk went through the transport
+        assertEquals(listOf("bytes 0-3/10", "bytes 0-3/10", "bytes 4-7/10", "bytes 8-9/10"), transport.calls.map { it.second["Content-Range"] })
+        assertTrue(states.any { it.state == UploadState.RETRYING && it.error == "busy; retrying in 1 s" })
+        assertTrue(states.any { it.state == UploadState.UPLOADING && it.sentBytes == 4L })
+    }
+
+    @Test
+    fun aTransportWithoutAnAnswerIsANetworkErrorAndRetried() = runTest {
+        val server = FakeServer(this)
+        val transport = FakeTransport(file)
+        transport.noAnswer = 1
+        val states = mutableListOf<UploadProgress>()
+        val u = Upload(server.client(), source, MemoryKeyValueStore(), onProgress = { states += it }, now = { 100 * day }, transport = transport)
+        u.start()
+        assertEquals(UploadState.DONE, u.state)
+        assertTrue(states.any { it.state == UploadState.RETRYING && it.error == "Could not reach the server; retrying in 1 s" })
+    }
 }

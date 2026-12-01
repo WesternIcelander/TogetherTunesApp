@@ -338,7 +338,7 @@ class LibraryListTest {
             "navigate" -> { navigated += (args[0] as Route).path; Unit }
             "title" -> screenTitle(args[0] as Route)
             "isThisRoom" -> false
-            "getPlaylists", "getAddLink", "getRooms", "getPanel", "getSearchDrop" -> null
+            "getPlaylists", "getAddLink", "getRooms", "getPanel", "getSearchDrop", "getUploads" -> null
             "hashCode" -> 0
             "equals" -> identity && args[0] === proxy
             "toString" -> "recorder"

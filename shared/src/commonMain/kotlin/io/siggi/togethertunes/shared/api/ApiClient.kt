@@ -14,6 +14,7 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.URLBuilder
 import io.ktor.http.takeFrom
 import io.ktor.http.content.ByteArrayContent
@@ -28,6 +29,7 @@ import io.siggi.togethertunes.shared.api.model.ApiJson
 import io.siggi.togethertunes.shared.api.model.CursorPage
 import io.siggi.togethertunes.shared.api.model.YoutubeImportRequest
 import io.siggi.togethertunes.shared.api.model.YoutubeImportResult
+import io.siggi.togethertunes.shared.upload.UploadTransport
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
@@ -149,6 +151,36 @@ class ApiClient(
         }
         val text = requestText(method, path, ByteArrayContent(bytes, type), true, headers, onSent)
         return decode(deserializer, text, 200)
+    }
+
+    /**
+     * [requestBytes] through [transport] instead of this client's own connection (an upload's chunk on a background
+     * session): the same headers (the bearer token, [headers]), the same answers and errors.
+     */
+    @Throws(ApiException::class, CancellationException::class)
+    suspend fun <T> requestVia(
+        transport: UploadTransport,
+        method: HttpMethod,
+        path: String,
+        deserializer: DeserializationStrategy<T>,
+        bytes: ByteArray,
+        contentType: String,
+        headers: Map<String, String> = emptyMap(),
+        onSent: ((sentBytes: Long) -> Unit)? = null,
+    ): T {
+        val token = tokens.bearerToken()
+        val all = LinkedHashMap<String, String>()
+        all[HttpHeaders.Accept] = ContentType.Application.Json.toString()
+        all[HttpHeaders.ContentType] = contentType
+        if (token != null) all[HttpHeaders.Authorization] = "Bearer $token"
+        all.putAll(headers)
+        val answer = network { transport.send(method.value, absoluteUrl(path), all, bytes) { onSent?.invoke(it) } }
+        observer?.onAnswer(answer.status, token)
+        if (answer.status !in 200..299) {
+            val retry = answer.retryAfter?.trim()?.toLongOrNull()?.takeIf { it >= 0 }
+            throw failure(answer.status, answer.text, retry, HttpStatusCode.fromValue(answer.status).description)
+        }
+        return decode(deserializer, answer.text, answer.status)
     }
 
     private suspend fun requestText(method: HttpMethod, path: String, body: JsonElement?, authenticated: Boolean): String =
@@ -301,7 +333,10 @@ class ApiClient(
         headers[HttpHeaders.RetryAfter]?.trim()?.toLongOrNull()?.takeIf { it >= 0 }
 
     /** The exception for a failed answer with body [text]. */
-    private fun failure(response: HttpResponse, text: String): ApiException {
+    private fun failure(response: HttpResponse, text: String): ApiException =
+        failure(response.status.value, text, response.retryAfter(), response.status.description)
+
+    private fun failure(status: Int, text: String, retryAfter: Long?, description: String): ApiException {
         val error = try {
             ApiJson.decodeFromString(ApiErrorBody.serializer(), text).error
         } catch (_: SerializationException) {
@@ -309,7 +344,7 @@ class ApiClient(
         } catch (_: IllegalArgumentException) {
             null
         }
-        return ApiException.of(response.status.value, error, response.retryAfter(), response.status.description)
+        return ApiException.of(status, error, retryAfter, description)
     }
 
     private fun <T> decode(deserializer: DeserializationStrategy<T>, text: String, status: Int): T {

@@ -86,7 +86,11 @@ data class RoomViewState(
     val outputsError: Boolean = false,
     /** The RTMP viewer URL (everyone, while the RTMP output is on), with Copy. */
     val viewerUrl: String? = null,
+    /** "Upload files" shows (under Request Link): the user may request files here (`you.canUpload`, not alone). */
+    val uploadRequests: Boolean = false,
 ) {
+    val uploadLabel: String get() = UploadsViewModel.UPLOAD_REQUESTS
+
     val viewerHeading: String get() = RoomViewModel.WATCH_ON_THE_STREAM
     val viewerHint: String get() = RoomViewModel.PASTE_INTO_PLAYER
 }
@@ -101,6 +105,12 @@ interface RoomViewHost {
 
     /** Something shown changed: draw again. */
     fun changed()
+
+    /** The frame can upload files (requests in the room). */
+    val canUploadRequests: Boolean get() = false
+
+    /** Uploads [files] as requests in the room open here. */
+    fun uploadRequests(files: List<io.siggi.togethertunes.shared.upload.UploadSource>) = Unit
 }
 
 /** How many columns the room view has at [viewWidth] (dp / pt, the view's own width, the sidebar not counted). */
@@ -207,6 +217,7 @@ class RoomViewModel(
             outputsStatus = outputsStatus.takeIf { moderator },
             outputsError = outputsError,
             viewerUrl = if (alone) null else rtmpPlaybackUrl(st.outputs, st.room.settings),
+            uploadRequests = !alone && you.canUpload && you.restriction == null && host.canUploadRequests,
         )
     }
 
@@ -233,6 +244,14 @@ class RoomViewModel(
         val key = outputsKey(st)
         if (key == loadedKey || loading) return
         reload(r, st.room.id, key)
+    }
+
+    /** "Upload files": uploads the picked [files] as requests in the room (the frame's uploads box shows them). */
+    fun uploadFiles(files: List<io.siggi.togethertunes.shared.upload.UploadSource>) {
+        val st = host.room?.state?.value ?: return
+        val you = st.room.you
+        if (st.room.alone || !you.canUpload || you.restriction != null || files.isEmpty()) return
+        host.uploadRequests(files)
     }
 
     /** The Request Link box's Request: asks the room to add [link] (`queue.add {youtubeUrl}`). */

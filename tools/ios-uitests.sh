@@ -53,6 +53,18 @@ if [ "${1:-}" = "--run-device" ]; then
   TEST_RUNNER_TT_UITEST_SONG2="$(item audioNoCover)"; export TEST_RUNNER_TT_UITEST_SONG2
   TEST_RUNNER_TT_UITEST_MV="$(item mvLandscape)"; export TEST_RUNNER_TT_UITEST_MV
   TEST_RUNNER_TT_UITEST_MOVIE="$(item movie)"; export TEST_RUNNER_TT_UITEST_MOVIE
+  # Files for UploadsUITests to "pick" (the system's document picker can't be driven): a short song, a short video
+  # and a 24 MB video (three 8 MiB chunks; uploaded with the app in the background). Made with ffmpeg; without it
+  # those tests skip.
+  media="$out/$name-upload-media"
+  if command -v ffmpeg >/dev/null 2>&1 && mkdir -p "$media" \
+    && ffmpeg -v error -y -f lavfi -i "sine=frequency=440:duration=3" "$media/upload song.wav" \
+    && ffmpeg -v error -y -f lavfi -i "testsrc2=s=320x180:r=30:d=2" -f lavfi -i "sine=frequency=660:duration=2" \
+         -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest "$media/upload clip.mp4" \
+    && ffmpeg -v error -y -f lavfi -i "nullsrc=s=640x360:r=30:d=5,geq=random(1)*255:128:128" -f lavfi -i "sine=frequency=550:duration=5" \
+         -c:v libx264 -pix_fmt yuv420p -b:v 40M -maxrate 40M -bufsize 10M -c:a aac -shortest "$media/upload big.mp4"; then
+    export TEST_RUNNER_TT_UITEST_UPLOAD_DIR="$media"
+  fi
   xcrun simctl uninstall "$udid" io.siggi.togethertunes >/dev/null 2>&1
   rm -rf "$out/$name.xcresult"
   xcodebuild test-without-building -xctestrun "$xctestrun" -destination "id=$udid" "$@" \

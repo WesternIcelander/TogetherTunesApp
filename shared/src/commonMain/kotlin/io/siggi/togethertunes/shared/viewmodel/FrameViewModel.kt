@@ -36,6 +36,7 @@ import io.siggi.togethertunes.shared.library.PlaylistApi
 import io.siggi.togethertunes.shared.time.MonotonicClock
 import io.siggi.togethertunes.shared.nav.Route
 import io.siggi.togethertunes.shared.prefs.KeyValueStore
+import io.siggi.togethertunes.shared.upload.UploadSource
 import io.siggi.togethertunes.shared.room.MOVE_PLAYER_TEXT
 import io.siggi.togethertunes.shared.room.OverlayInput
 import io.siggi.togethertunes.shared.room.RoomMode
@@ -317,6 +318,8 @@ class FrameViewModel(
     manageApi: ManageRoomApi? = null,
     /** The search's server calls (null: no search results, no dropdown). */
     searchApi: SearchApi? = null,
+    /** The uploads' server calls (null: no "+ Upload files"). */
+    uploadsApi: UploadsApi? = null,
 ) {
     private val libraryApi: LibraryApi? = libraryApi
 
@@ -335,6 +338,21 @@ class FrameViewModel(
 
     /** The Add from link dialog (with its classify question), or null without a [LinkImportApi]. */
     val addLink: AddFromLinkViewModel? = linkImportApi?.let { AddFromLinkViewModel(it, scope, onAdded = { _, text, _ -> linkAdded(text) }, nowMs = nowMs) }
+
+    /**
+     * The uploads (the box, the type question, the Show episodes dialog) of picked files, or null without an
+     * [UploadsApi]. Kept going while other screens show; stopped by [close].
+     */
+    val uploads: UploadsViewModel? = uploadsApi?.let {
+        UploadsViewModel(
+            it, scope,
+            onChanged = { t ->
+                library?.uploaded(t)
+                refreshLibrary()
+            },
+            onReport = { _, text, error -> library?.uploadReport(text, error) },
+        )
+    }
 
     /** The item pages in the middle ([ItemPages.page] for an item route), or null without an [ItemApi]. */
     val items: ItemPages? = itemApi?.let { ItemPages(it, scope, itemHost()) }
@@ -427,6 +445,7 @@ class FrameViewModel(
         closeRoom()
         roomsList.close()
         addLink?.cancel()
+        uploads?.stop()
         searchDrop?.stop()
         library?.close()
         items?.close()
@@ -765,7 +784,21 @@ class FrameViewModel(
         override fun findVideo(itemId: String) {
             items?.findVideoNext(itemId)
         }
+
+        override val canUpload: Boolean get() = canUploadFiles()
+
+        override fun upload(target: UploadTarget, files: List<UploadSource>) {
+            if (canUploadFiles()) uploads?.upload(target, files)
+        }
     }
+
+    /** Uploads [files] (picked for a list's "+ Upload files") to [target], where the account may upload files. */
+    fun upload(target: UploadTarget, files: List<UploadSource>) {
+        if (canUploadFiles() && files.isNotEmpty() && target !is UploadTarget.Room) uploads?.upload(target, files)
+    }
+
+    /** The account may upload files (`library.upload`) and the frame has uploads. */
+    private fun canUploadFiles(): Boolean = uploads != null && me?.permissions?.contains(UPLOAD_PERMISSION) == true
 
     /** The item page's view of the frame: the user's playlists, and the sidebar's refresh. */
     private fun itemHost(): ItemHost = object : ItemHost {
@@ -835,6 +868,14 @@ class FrameViewModel(
         override val room: FrameRoom? get() = this@FrameViewModel.room
         override fun absoluteUrl(path: String): String = api.absoluteUrl(path)
         override fun changed() = redraw()
+        override val canUploadRequests: Boolean get() = uploads != null
+
+        override fun uploadRequests(files: List<UploadSource>) {
+            val r = this@FrameViewModel.room ?: return
+            val st = r.state.value ?: return
+            if (st.room.alone) return
+            uploads?.upload(UploadTarget.Room(st.room.id.ifEmpty { r.ref }), files) { msg -> r.request(msg) }
+        }
     }
 
     /** The right panel's view of the frame. */
@@ -1435,6 +1476,7 @@ class FrameViewModel(
         const val ERROR = "Error"
         /** The permission to import links (`library.youtube`): Find a music video… in the song menu. */
         const val IMPORT_LINKS_PERMISSION = "library.youtube" // not-ui
+        const val UPLOAD_PERMISSION = "library.upload" // not-ui
     }
 }
 

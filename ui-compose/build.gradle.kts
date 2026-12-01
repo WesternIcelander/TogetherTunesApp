@@ -45,6 +45,8 @@ kotlin {
             implementation(libs.compose.ui.test)
             // Fake rooms answer with JSON acks.
             implementation(libs.kotlinx.serialization.json)
+            // Fake upload servers (UploadsUiTest) answer the shared uploader's requests.
+            implementation(libs.ktor.client.mock)
             implementation(compose.desktop.currentOs)
         }
     }

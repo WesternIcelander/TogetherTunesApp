@@ -113,7 +113,10 @@ private fun desktopApp(
             val itemTools = remember {
                 ItemToolsEnv(previewVideo = { m -> PlayerVideo(previews, m) }, imagePicker = DesktopImagePicker())
             }
-            AppRoot(app, LoopbackLoginLauncher(), video = { m -> PlayerVideo(players, m) }, itemTools = itemTools)
+            val files = remember { DesktopFilePicker() }
+            androidx.compose.runtime.CompositionLocalProvider(io.siggi.togethertunes.ui.library.LocalFilePicker provides files) {
+                AppRoot(app, LoopbackLoginLauncher(), video = { m -> PlayerVideo(players, m) }, itemTools = itemTools)
+            }
         }
     }
 }

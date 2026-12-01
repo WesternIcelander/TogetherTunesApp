@@ -28,6 +28,7 @@ import io.siggi.togethertunes.shared.listen.SignedUrlsStatus
 import io.siggi.togethertunes.shared.listen.bearerMedia
 import io.siggi.togethertunes.shared.prefs.MemoryKeyValueStore
 import io.siggi.togethertunes.shared.prefs.PrefixedKeyValueStore
+import io.siggi.togethertunes.shared.upload.UploadTransport
 import io.siggi.togethertunes.shared.sync.ChosenSourceResolver
 import io.siggi.togethertunes.shared.sync.maxGainDbOf
 import kotlin.concurrent.Volatile
@@ -127,6 +128,10 @@ class AppViewModel(
     private val settingsSource: (AccountSession) -> SettingsSource = { ApiSettingsSource(it.api) },
     /** The search's server calls (tests pass fakes). */
     private val searchApi: (AccountSession) -> SearchApi = { SessionSearchApi(it) },
+    /** The uploads' server calls (tests pass fakes); null: the account's API with its part of the prefs. */
+    private val uploadsApi: ((AccountSession) -> UploadsApi)? = null,
+    /** Sends the uploads' chunks (iOS: a background session); null: the API client's own connection. */
+    private val uploadTransport: UploadTransport? = null,
 ) {
     private var ownsScope = false
 
@@ -137,7 +142,7 @@ class AppViewModel(
      * the account's bearer header (URLSession sends headers), so [FrameViewModel.imageHeaders] gives it.
      * [onFullscreen] is the player bar's Fullscreen (the window on macOS). [previews] makes the item page's own
      * player (the trim preview; apart from [players], so its picture is never the room's), used on the main
-     * thread; null: no page player.
+     * thread; null: no page player. [uploadTransport] sends the uploads' chunks (the background session on iOS).
      */
     constructor(
         serverListPath: String,
@@ -148,6 +153,7 @@ class AppViewModel(
         deviceName: String?,
         onFullscreen: () -> Unit,
         previews: (() -> PreviewPlayer)?,
+        uploadTransport: UploadTransport?,
     ) : this(
         ServerList(FileServerListStorage(serverListPath), tokens),
         tokens,
@@ -156,6 +162,7 @@ class AppViewModel(
         deviceName,
         onFullscreen,
         previews,
+        uploadTransport,
     ) {
         ownsScope = true
     }
@@ -168,7 +175,8 @@ class AppViewModel(
         deviceName: String?,
         onFullscreen: () -> Unit,
         previews: (() -> PreviewPlayer)?,
-    ) : this(serverList, tokens, SessionManager(serverList, tokens), playback, scope, deviceName, onFullscreen, previews)
+        uploadTransport: UploadTransport?,
+    ) : this(serverList, tokens, SessionManager(serverList, tokens), playback, scope, deviceName, onFullscreen, previews, uploadTransport)
 
     private constructor(
         serverList: ServerList,
@@ -179,6 +187,7 @@ class AppViewModel(
         deviceName: String?,
         onFullscreen: () -> Unit,
         previews: (() -> PreviewPlayer)?,
+        uploadTransport: UploadTransport?,
     ) : this(
         serverList = serverList,
         tokens = tokens,
@@ -189,6 +198,7 @@ class AppViewModel(
         frameApi = { SessionFrameApi(it, tokens, signedUrls = false) },
         onFullscreen = onFullscreen,
         previewPlayers = previews,
+        uploadTransport = uploadTransport,
     )
 
     private val windowId: String = windowId ?: stableWindowId()
@@ -313,6 +323,7 @@ class AppViewModel(
             overlayApi = overlayApi(session),
             manageApi = manageApi(session),
             searchApi = searchApi(session),
+            uploadsApi = uploadsApi?.invoke(session) ?: SessionUploadsApi(session.api, accountStore(session), uploadTransport),
             localRooms = localRooms(session, account?.displayName?.ifEmpty { account.username }.orEmpty(), opener),
         )
         mutableScreen.value = AppScreen.Frame(frame, server?.name.orEmpty())

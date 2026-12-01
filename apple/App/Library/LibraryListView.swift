@@ -259,7 +259,7 @@ private struct ListHeaderView: View {
         return true
         #else
         let s = list.state
-        return s.backToShows || s.playlistHeader || list.songs.addAll || s.addLink != nil || !s.summary.isEmpty || (frame.state.error != nil && !(wide && frame.state.panel != nil))
+        return s.backToShows || s.playlistHeader || list.songs.addAll || s.addLink != nil || s.upload != nil || !s.summary.isEmpty || (frame.state.error != nil && !(wide && frame.state.panel != nil))
             || list.songs.notice != nil || list.songs.error != nil || s.loadingText != nil || s.failure != nil || s.isEmpty
         #endif
     }
@@ -284,6 +284,15 @@ private struct ListHeaderView: View {
             Button(AT.BUTTON) { list.viewModel.addFromLink() }
                 .lineLimit(1)
                 .accessibilityIdentifier("list.addLink")
+        }
+        if list.state.upload != nil {
+            Button(UT.UPLOAD_FILES) { [frame] in
+                // Where the files go is taken now, from the list shown; the frame uploads them (the list may be gone by then).
+                guard let target = list.state.upload else { return }
+                frame.pickFiles { frame.viewModel.upload(target: target, files: $0) }
+            }
+                .lineLimit(1)
+                .accessibilityIdentifier("list.upload")
         }
         if list.songs.addAll {
             HStack(spacing: 8) {
@@ -315,7 +324,7 @@ private struct ListHeaderView: View {
             if !s.summary.isEmpty {
                 Text(s.summary).foregroundColor(.secondary).accessibilityIdentifier("list.summary")
             }
-            if s.addLink != nil || list.songs.addAll {
+            if s.addLink != nil || s.upload != nil || list.songs.addAll {
                 // The action row: + Add from link (All My Songs, own playlists and Liked Songs, with the right to add
                 // links), then Add All (an own playlist with songs): to the room's queue in order or shuffled. Narrow:
                 // Add All goes under the button (one row doesn't fit beside the cover).

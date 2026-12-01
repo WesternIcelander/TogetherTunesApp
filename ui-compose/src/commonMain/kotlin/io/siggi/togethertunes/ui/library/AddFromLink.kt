@@ -144,7 +144,7 @@ private fun ClassifyDialog(c: AddLinkClassify, vm: AddFromLinkViewModel) {
 
 /** Show name, season ("none" when empty) and episode. */
 @Composable
-private fun ShowFields(
+internal fun ShowFields(
     fields: ClassifyFields,
     tag: String,
     enabled: Boolean,

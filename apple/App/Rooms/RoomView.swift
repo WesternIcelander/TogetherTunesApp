@@ -289,6 +289,12 @@ struct RequestPartsRows: View {
                 RequestLinkBox(model: model, link: link)
             }
         }
+        if rv.uploadRequests {
+            Section {
+                Button(rv.uploadLabel) { [model] in model.pickFiles { files in model.run { $0.roomView.uploadFiles(files: files) } } }
+                    .accessibilityIdentifier("rv.upload")
+            }
+        }
         if let url = rv.viewerUrl {
             Section(rv.viewerHeading) {
                 VStack(alignment: .leading, spacing: 4) {

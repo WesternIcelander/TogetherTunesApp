@@ -16,6 +16,8 @@ struct NarrowFrameView: View {
 
     var body: some View {
         tabs
+            // The uploads' box above the mini player and the tab bar.
+            .uploads(model, boxBottom: 130)
             .playlistDialogs(model)
             .addLinkDialogs(model)
             .leaveDialog(model)

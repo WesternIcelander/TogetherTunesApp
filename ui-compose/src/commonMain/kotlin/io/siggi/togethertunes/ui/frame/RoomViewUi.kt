@@ -323,6 +323,13 @@ internal fun RequestParts(rv: RoomViewState, actions: FrameActions, modifier: Mo
             }
         }
         rv.requestLink?.let { RequestLinkBox(it, vm) }
+        val picker = io.siggi.togethertunes.ui.library.LocalFilePicker.current
+        if (rv.uploadRequests && picker != null) {
+            OutlinedButton(
+                onClick = { picker.pick { files -> vm?.uploadFiles(files) } },
+                modifier = Modifier.padding(top = 8.dp).testTag("rv.upload"),
+            ) { Text(rv.uploadLabel) }
+        }
         rv.viewerUrl?.let { url ->
             Column(Modifier.testTag("rv.viewer")) {
                 Text(rv.viewerHeading, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))

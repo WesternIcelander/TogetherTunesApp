@@ -26,6 +26,8 @@ struct WideFrameView: View {
                     Divider()
                     PlayerBarView(model: model)
                 }
+                // The uploads' box at the bottom right, above the player bar.
+                .uploads(model, boxBottom: 96)
             }
         }
         .playlistDialogs(model)

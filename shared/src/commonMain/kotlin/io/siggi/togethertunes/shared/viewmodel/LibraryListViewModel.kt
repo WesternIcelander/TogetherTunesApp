@@ -119,6 +119,11 @@ data class LibraryListState(
      * where it adds; null: no button.
      */
     val addLink: AddLinkOptions? = null,
+    /**
+     * "+ Upload files" shows (the library views, an own playlist or Liked Songs, for people who may upload files), and
+     * where the files go; null: no button.
+     */
+    val upload: UploadTarget? = null,
 ) {
     /** The rows drag into a new order (`…/entries/move`): an own playlist sorted by # ascending. */
     val canReorder: Boolean get() = ownPlaylist && load == ListLoad.READY && sort.canReorder
@@ -215,6 +220,9 @@ class LibraryListViewModel(
 
     /** Where "+ Add from link" adds on this list once loaded, before the account's rights are applied. */
     private var addLinkTarget: AddLinkOptions? = null
+
+    /** Where "+ Upload files" uploads on this list once loaded, before the account's rights are applied. */
+    private var uploadTarget: UploadTarget? = null
     private var started = false
     private var closed = false
     private var cursor: String? = null
@@ -321,16 +329,26 @@ class LibraryListViewModel(
         if (!closed) host?.addFromLink(target)
     }
 
-    /** The account's rights may have changed (they loaded): "+ Add from link" shows or goes. */
+    /** "+ Upload files": uploads the picked [files] to this list's target (the frame's uploads box shows them). */
+    fun uploadFiles(files: List<io.siggi.togethertunes.shared.upload.UploadSource>) {
+        val target = mutableState.value.upload ?: return
+        if (!closed && files.isNotEmpty()) host?.upload(target, files)
+    }
+
+    /** The account's rights may have changed (they loaded): "+ Add from link" and "+ Upload files" show or go. */
     fun hostChanged() {
         if (closed) return
         online?.hostChanged()
         startOnline()
         val shown = addLinkShown()
         if (mutableState.value.addLink != shown) mutableState.value = mutableState.value.copy(addLink = shown)
+        val up = uploadShown()
+        if (mutableState.value.upload != up) mutableState.value = mutableState.value.copy(upload = up)
     }
 
     private fun addLinkShown(): AddLinkOptions? = addLinkTarget?.takeIf { host?.canAddFromLink == true }
+
+    private fun uploadShown(): UploadTarget? = uploadTarget?.takeIf { host?.canUpload == true }
 
     /** The rows a drag starting on [key] carries: the selected rows (in list order) when it is one of them. */
     fun dragKeys(key: String): List<String> {
@@ -426,9 +444,11 @@ class LibraryListViewModel(
                 val page = api.libraryPage(paged.first, paged.second + mutableState.value.sort.params, null, PAGE_SIZE)
                 cursor = page.nextCursor
                 addLinkTarget = if (route is Route.Songs) AddLinkOptions() else null
+                uploadTarget = libraryTargetOf(route)?.let { UploadTarget.Library(it) }
                 mutableState.value = mutableState.value.copy(
                     load = ListLoad.READY,
                     addLink = addLinkShown(),
+                    upload = uploadShown(),
                     summary = if (route is Route.Uncategorized) UNCATEGORIZED_SUMMARY else "",
                     sections = listOf(LibrarySection(null, entryRows(page.items, 0))),
                     emptyText = emptyText(route),
@@ -460,8 +480,10 @@ class LibraryListViewModel(
     }
 
     private fun showOverview(shows: List<ShowGroup>) {
+        uploadTarget = UploadTarget.Library(LibraryTarget.SHOWS)
         mutableState.value = mutableState.value.copy(
             load = ListLoad.READY,
+            upload = uploadShown(),
             summary = shows.size.toString() + if (shows.size == 1) " show" else " shows",
             shows = shows.map { show ->
                 val episodes = show.seasons.sumOf { it.episodes.size }
@@ -475,8 +497,9 @@ class LibraryListViewModel(
     }
 
     private fun showOne(show: ShowGroup?) {
+        uploadTarget = UploadTarget.Library(LibraryTarget.SHOWS, show?.name ?: (route as? Route.Show)?.name)
         if (show == null) {
-            mutableState.value = mutableState.value.copy(load = ListLoad.READY, summary = "", emptyText = NO_EPISODES)
+            mutableState.value = mutableState.value.copy(load = ListLoad.READY, summary = "", emptyText = NO_EPISODES, upload = uploadShown())
             return
         }
         val episodes = show.seasons.flatMap { it.episodes }
@@ -488,6 +511,7 @@ class LibraryListViewModel(
         }
         mutableState.value = mutableState.value.copy(
             load = ListLoad.READY,
+            upload = uploadShown(),
             title = show.name,
             summary = episodes.size.toString() + (if (episodes.size == 1) " episode" else " episodes") + " · " +
                 formatTotal(totalDuration(episodes.map { it.item })),
@@ -499,6 +523,7 @@ class LibraryListViewModel(
     private fun showPlaylist(p: PlaylistWithEntries, own: Boolean, owner: String?) {
         playlist = p
         addLinkTarget = if (own) AddLinkOptions(playlistId = p.id) else null
+        uploadTarget = if (own) UploadTarget.Playlist(p.id, p.name) else null
         songs.playlistLoaded(p.id, own, likes = p.builtin == PlaylistBuiltin.LIKES, entries = p.entries.size)
         mutableState.value = mutableState.value.copy(
             load = ListLoad.READY,
@@ -512,6 +537,7 @@ class LibraryListViewModel(
             othersPlaylist = !own,
             ownPlaylist = own,
             addLink = addLinkShown(),
+            upload = uploadShown(),
         )
     }
 
@@ -635,6 +661,18 @@ class LibraryLists(
     /** The account's rights loaded: the list shown updates what depends on them ("+ Add from link"). */
     fun hostChanged() {
         current?.hostChanged()
+    }
+
+    /** Files were uploaded to [target]: the list shown loads again when it is where they went. */
+    fun uploaded(target: UploadTarget) {
+        val vm = current ?: return
+        if (vm.state.value.upload == target) vm.reload()
+    }
+
+    /** An upload batch's summary line ("2 files added to Movies."): shown on the list shown, as its notice or error. */
+    fun uploadReport(text: String, error: Boolean) {
+        val vm = current ?: return
+        if (error) vm.songs.showError(text) else vm.songs.showNotice(text)
     }
 
     /** A link was added from the list shown: it loads again with [text] ("Added.") as its notice. */

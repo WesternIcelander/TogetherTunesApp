@@ -54,6 +54,12 @@ interface SongHost {
 
     /** Find a music video… for [itemId]: its item page opens next with the search started. */
     fun findVideo(itemId: String) = Unit
+
+    /** "+ Upload files" can be offered: the account may upload files (`library.upload`) and the frame has uploads. */
+    val canUpload: Boolean get() = false
+
+    /** Uploads [files] (picked or dropped) to [target]. */
+    fun upload(target: UploadTarget, files: List<io.siggi.togethertunes.shared.upload.UploadSource>) = Unit
 }
 
 /** A song row's open menu: the row, its title (the menu's heading) and the entries. */

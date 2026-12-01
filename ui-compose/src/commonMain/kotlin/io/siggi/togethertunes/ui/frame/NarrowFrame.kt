@@ -95,6 +95,8 @@ import io.siggi.togethertunes.shared.viewmodel.SongInteractionState
 import io.siggi.togethertunes.ui.library.ListHeader
 import io.siggi.togethertunes.ui.library.LibraryPlaylistRow
 import io.siggi.togethertunes.ui.library.AddFromLinkDialogs
+import io.siggi.togethertunes.ui.library.UploadDialogs
+import io.siggi.togethertunes.ui.library.UploadsBox
 import io.siggi.togethertunes.ui.library.PlaylistDialogs
 import io.siggi.togethertunes.ui.library.ReorderState
 import io.siggi.togethertunes.ui.library.playlistItems
@@ -224,6 +226,8 @@ private fun NarrowFrameBody(
             RoomSubTabs(nav, state, actions)
             Box(Modifier.weight(1f).fillMaxWidth().testTag("narrow.screen")) {
                 NarrowScreen(top, title, state, progress, list, actions, video, cover, listVm, listState, itemVm, manageVm)
+                // The uploads' box, above the mini player.
+                UploadsBox(actions.uploads, Modifier.align(Alignment.BottomCenter).padding(8.dp).fillMaxWidth())
             }
             if (nav.tab != MobileTab.NOW) {
                 HorizontalDivider()
@@ -234,6 +238,7 @@ private fun NarrowFrameBody(
     }
     PlaylistDialogs(state.sidebar.playlistDialog, actions.playlists)
     AddFromLinkDialogs(actions.addLink)
+    UploadDialogs(actions.uploads)
     LeaveDialog(state.leave, actions::leaveAnswer)
     PersonDialogs(state.panel?.personDialog, actions.panel)
 }

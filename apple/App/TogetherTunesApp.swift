@@ -5,6 +5,10 @@ import SwiftUI
 struct TogetherTunesApp: App {
     /// The app's window model: one per app (the room's players belong to it, not to a window or a layout).
     @StateObject private var app: AppModel
+    #if os(iOS)
+    /// Hands the uploads' background session its events when the system wakes the app for them.
+    @UIApplicationDelegateAdaptor(UploadsAppDelegate.self) private var delegate
+    #endif
 
     init() {
         // The `.playback` audio session (iOS): rooms play on with the silent switch on and in the background.
@@ -80,6 +84,22 @@ private struct SidebarToggleCommand: View {
             withAnimation { model.sidebarHidden.toggle() }
         }
         .keyboardShortcut("s", modifiers: [.control, .command])
+    }
+}
+#endif
+
+#if os(iOS)
+/// The app delegate's one job: the uploads' background session (BackgroundUploadTransport). When a chunk finishes while
+/// the app is suspended (or was ended), the system wakes it and passes a completion handler, called once the session
+/// has delivered its events (and the next chunk is on its way).
+final class UploadsAppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String, completionHandler: @escaping () -> Void) {
+        let transport = AppModel.uploadTransport
+        if identifier == transport.identifier {
+            transport.handleEvents(completion: completionHandler)
+        } else {
+            completionHandler()
+        }
     }
 }
 #endif

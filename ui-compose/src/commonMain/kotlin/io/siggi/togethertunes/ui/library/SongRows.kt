@@ -268,10 +268,12 @@ internal fun SongHeaderActions(
     wide: Boolean,
     /** "+ Add from link" (shown while [LibraryListState.addLink] is set). */
     onAddLink: () -> Unit = {},
+    /** "+ Upload files" (null: not shown; [LibraryListState.upload] and a file picker). */
+    onUpload: (() -> Unit)? = null,
 ) {
     val select = !wide && state.rows.isNotEmpty()
     val addLink = state.addLink != null
-    if (!songState.addAll && !select && !addLink) return
+    if (!songState.addAll && !select && !addLink && onUpload == null) return
     FlowRow(
         Modifier.padding(top = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -280,6 +282,9 @@ internal fun SongHeaderActions(
     ) {
         if (addLink) {
             OutlinedButton(onClick = onAddLink, modifier = Modifier.testTag("list.addLink")) { Text(AddFromLinkViewModel.BUTTON) }
+        }
+        if (onUpload != null) {
+            OutlinedButton(onClick = onUpload, modifier = Modifier.testTag("list.upload")) { Text(io.siggi.togethertunes.shared.viewmodel.UploadsViewModel.UPLOAD_FILES) }
         }
         if (songState.addAll) {
             Text(S.ADD_ALL, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

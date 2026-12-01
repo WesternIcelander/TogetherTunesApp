@@ -1,5 +1,7 @@
 package io.siggi.togethertunes.android
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.view.View
@@ -7,7 +9,10 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -21,6 +26,14 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import io.siggi.togethertunes.android.device.DeviceProfile
 import io.siggi.togethertunes.android.login.CustomTabsLoginLauncher
 import io.siggi.togethertunes.android.media.rememberAndroidImagePicker
+import io.siggi.togethertunes.android.upload.UploadService
+import io.siggi.togethertunes.android.upload.rememberAndroidFilePicker
+import io.siggi.togethertunes.ui.library.LocalFilePicker
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import io.siggi.togethertunes.android.player.AndroidPlayback
 import io.siggi.togethertunes.android.player.NowPlaying
 import io.siggi.togethertunes.android.player.PlaybackControls
@@ -49,7 +62,7 @@ import java.io.File
  * in, and the A3 debug screen from the account menu. The activity handles configuration changes itself
  * (manifest), so turning the device doesn't leave the room.
  */
-@OptIn(ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalCoroutinesApi::class)
 class MainActivity : ComponentActivity() {
     private var app: AppViewModel? = null
     private var fullscreen = false
@@ -79,6 +92,13 @@ class MainActivity : ComponentActivity() {
         )
         app = model
         model.start()
+        // The uploads keep the app in the foreground (UploadService) while they run, also with the app in the background:
+        // followed here, not in the composition, which pauses then.
+        scope.launch {
+            model.screen
+                .flatMapLatest { s -> (s as? AppScreen.Frame)?.frame?.uploads?.let { u -> u.state.map { u to it } } ?: flowOf(null) }
+                .collect { p -> UploadService.update(applicationContext, p?.first, p?.second) }
+        }
         val launcher = CustomTabsLoginLauncher(this)
         setContent {
             AppTheme(model) {
@@ -87,10 +107,14 @@ class MainActivity : ComponentActivity() {
                 MediaSession(screen)
                 val picker = rememberAndroidImagePicker()
                 val itemTools = remember(picker) { ItemToolsEnv(previewVideo = { m -> PlayerVideo(previews, m) }, imagePicker = picker) }
+                val files = rememberAndroidFilePicker()
+                AskForNotifications(screen)
                 // The test tags as resource ids, so UiAutomator (the baseline profile generator, the scroll
                 // benchmark, tools/android-scrollperf.py) finds the screens' parts by their tags.
-                AppRoot(model, remember { launcher }, video = { m -> PlayerVideo(players, m) },
-                    modifier = Modifier.semantics { testTagsAsResourceId = true }, itemTools = itemTools)
+                CompositionLocalProvider(LocalFilePicker provides files) {
+                    AppRoot(model, remember { launcher }, video = { m -> PlayerVideo(players, m) },
+                        modifier = Modifier.semantics { testTagsAsResourceId = true }, itemTools = itemTools)
+                }
             }
         }
     }
@@ -107,6 +131,25 @@ class MainActivity : ComponentActivity() {
         }
         super.onDestroy()
     }
+
+    /** Android 13+: asks once per run for notifications when the first upload starts (the upload's progress shows there). */
+    @Composable
+    private fun AskForNotifications(screen: AppScreen) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val uploads = (screen as? AppScreen.Frame)?.frame?.uploads ?: return
+        val running = uploads.state.collectAsState().value.running
+        val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+        LaunchedEffect(running) {
+            if (running && !askedNotifications &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                askedNotifications = true
+                ask.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    private var askedNotifications = false
 
     /** Back: the frame's previous screen (of the layout shown), the debug screen's own steps, then out of the debug screen. */
     @Composable
