@@ -94,6 +94,9 @@ class FrameViewModelTest {
         override val audioOnlyToggle = MutableStateFlow(AudioOnlyToggle(shown = true, enabled = true, checked = false))
         override val loadsMedia = MutableStateFlow(true)
         override val soundHolder = MutableStateFlow(SoundHolder.HERE)
+        override val holderMuted = MutableStateFlow<Boolean?>(null)
+        override val remoteMutes = kotlinx.coroutines.flow.MutableSharedFlow<Boolean>(extraBufferCapacity = 8)
+        val reportedMutes = mutableListOf<Boolean>()
         var moves = 0
         var now = 0.0
         var connected = true
@@ -121,6 +124,9 @@ class FrameViewModelTest {
             this.gain = gain to muted
         }
         override fun onForeground() = Unit
+        override fun reportMuted(muted: Boolean) {
+            reportedMutes += muted
+        }
         override fun moveSoundHere() {
             moves++
             soundHolder.value = SoundHolder.HERE
@@ -520,6 +526,81 @@ class FrameViewModelTest {
         assertNotNull(vm.mediaSession.value.metadata)
         room.stopped.value = "kicked"
         assertEquals(SessionPlan.EMPTY, vm.mediaSession.value)
+        vm.close()
+        env.scope.cancel()
+    }
+
+    @Test
+    fun withoutTheRightToPausePlayPauseMuteTheWindowThatHasTheSound() = runTest {
+        val env = Env(this)
+        val vm = env.vm(start = Route.Room("lounge"))
+        vm.start()
+        val room = env.opened[0]
+        room.now = 3_000.0
+        room.soundHolder.value = SoundHolder.ELSEWHERE
+        room.loadsMedia.value = false
+        val voter = RoomStateYou(identified = true, canSkip = false, canRequest = true)
+        room.state.value = state(you = voter)
+        var plan = vm.mediaSession.value
+        assertTrue(plan.soundElsewhere)
+        assertEquals(emptyList(), plan.actions, "the holder's mute isn't known yet")
+        vm.sessionAction(SessionAction.PAUSE)
+        assertTrue(room.sent.isEmpty())
+        // The holder reported: unmuted.
+        room.holderMuted.value = false
+        plan = vm.mediaSession.value
+        assertTrue(plan.remoteMute)
+        assertEquals(listOf(SessionAction.PLAY, SessionAction.PAUSE), plan.actions)
+        assertEquals(SessionPlaybackState.PLAYING, plan.playbackState)
+        vm.sessionAction(SessionAction.PLAY)
+        assertTrue(room.sent.isEmpty(), "already unmuted")
+        vm.sessionAction(SessionAction.PAUSE)
+        assertEquals(listOf("sound.mute"), room.types())
+        assertEquals(true, room.sent.last()["muted"]!!.jsonPrimitive.content.toBoolean())
+        assertFalse(vm.state.value.player.muted, "this window's own mute stays")
+        // The holder muted: shown paused; Play unmutes it.
+        room.holderMuted.value = true
+        assertEquals(SessionPlaybackState.PAUSED, vm.mediaSession.value.playbackState)
+        vm.sessionAction(SessionAction.PAUSE)
+        assertEquals(listOf("sound.mute"), room.types(), "already muted")
+        vm.sessionAction(SessionAction.PLAY)
+        assertEquals(listOf("sound.mute", "sound.mute"), room.types())
+        assertEquals(false, room.sent.last()["muted"]!!.jsonPrimitive.content.toBoolean())
+        // Someone claimed the sound: unknown again, no Play / Pause.
+        room.holderMuted.value = null
+        assertEquals(emptyList(), vm.mediaSession.value.actions)
+        // A person who may pause still pauses the room, whatever the holder's mute.
+        room.holderMuted.value = true
+        room.state.value = state()
+        plan = vm.mediaSession.value
+        assertFalse(plan.remoteMute)
+        assertEquals(SessionPlaybackState.PLAYING, plan.playbackState)
+        vm.sessionAction(SessionAction.PAUSE)
+        assertEquals(listOf("sound.mute", "sound.mute", "pause"), room.types())
+        vm.close()
+        env.scope.cancel()
+    }
+
+    @Test
+    fun theWindowWithTheSoundAppliesARemoteMuteAndReportsItsMute() = runTest {
+        val env = Env(this)
+        val vm = env.vm(start = Route.Room("lounge"))
+        vm.start()
+        val room = env.opened[0]
+        room.state.value = state()
+        assertEquals(false, room.reportedMutes.last(), "the mute is reported with the volume")
+        room.remoteMutes.tryEmit(true)
+        assertTrue(vm.state.value.player.muted, "applied as the listener's own mute")
+        assertEquals(true, room.gain?.second)
+        assertEquals(true, room.reportedMutes.last())
+        assertEquals(SessionPlaybackState.PAUSED, vm.mediaSession.value.playbackState)
+        room.remoteMutes.tryEmit(false)
+        assertFalse(vm.state.value.player.muted)
+        assertEquals(false, room.gain?.second)
+        assertEquals(false, room.reportedMutes.last())
+        // The mute button reports too.
+        vm.toggleMute()
+        assertEquals(true, room.reportedMutes.last())
         vm.close()
         env.scope.cancel()
     }

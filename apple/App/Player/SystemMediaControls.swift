@@ -14,8 +14,9 @@ import UIKit
 /// while the listener is muted. Their buttons go through `MPRemoteCommandCenter` to the frame: Play / Pause are the
 /// listener's own unmute / mute, Next skips only for people who may skip; previous and seeking are always off.
 /// While another device of the person has the sound they mirror the room (PLAN.md A9, `SessionPlan.soundElsewhere`):
-/// its state, Play / Pause pausing the room for people who may. macOS shows that without audio; iOS needs an audio
-/// session that plays, so `SilentKeeper` loops silence while the room plays elsewhere. Everything is cleared in
+/// its state, Play / Pause pausing the room for people who may, and muting the device that has the sound for everybody
+/// else (`SessionPlan.remoteMute`). macOS shows that without audio; iOS needs an audio session that plays, so
+/// `SilentKeeper` loops silence while the room plays elsewhere (`roomPlaying`, also while that device is muted). Everything is cleared in
 /// requests-only mode and when nothing plays.
 ///
 /// One per app, used on the main thread (`AppModel` follows the frame shown).
@@ -35,7 +36,7 @@ final class SystemMediaControls: MediaSessionTarget {
     private var commandsInstalled = false
     private let keeper = SilentKeeper()
 
-    /// Whether the silent keeper runs (iOS, the sound elsewhere and the room playing); for tests.
+    /// Whether the silent keeper runs (iOS, the sound elsewhere and the room playing, muted there or not); for tests.
     var silentKeeperRunning: Bool { keeper.running }
 
     private init() {}
@@ -68,7 +69,9 @@ final class SystemMediaControls: MediaSessionTarget {
         if sync == nil { sync = MediaSessionSync(target: self) }
         sync?.apply(plan: plan)
         #if os(iOS)
-        if plan.soundElsewhere && plan.active && plan.playbackState == .playing {
+        // While the room plays elsewhere, also while the remote mute shows it paused (the holder muted): the controls
+        // must stay so Play can unmute it.
+        if plan.soundElsewhere && plan.active && plan.roomPlaying {
             keeper.start()
         } else {
             keeper.stop()

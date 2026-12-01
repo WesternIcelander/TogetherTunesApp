@@ -15,6 +15,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
@@ -172,6 +173,50 @@ class RoomClientLiveTest {
         } finally {
             first.close()
             second.close()
+        }
+    }
+
+    @Test
+    fun anotherWindowMutesTheWindowThatHasTheSound() = runBlocking {
+        // Two app windows of user B: the holder reports its mute (`sound.muted`), the other sees it (`sound {muted}`)
+        // and mutes it (`sound.mute`, the system media controls' remote mute, PLAN.md A9).
+        val token = token("B")
+        val ids = WindowIds(MemoryKeyValueStore())
+        val holder = RoomClient(base, roomSlug, "listen", ids.forWindow(), BearerTokenSource { token })
+        val other = RoomClient(base, roomSlug, RoomMode.REMOTE.wire, ids.forWindow("other"), BearerTokenSource { token })
+        try {
+            holder.connect()
+            withTimeout(15_000) { holder.connected.first { it } }
+            if (withTimeout(15_000) { holder.soundHolder.first { it != SoundHolder.UNKNOWN } } == SoundHolder.ELSEWHERE) holder.moveSoundHere()
+            withTimeout(15_000) { holder.sound.first { it == true } }
+            other.connect()
+            withTimeout(15_000) { other.connected.first { it } }
+            assertEquals(SoundHolder.ELSEWHERE, withTimeout(15_000) { other.soundHolder.first { it != SoundHolder.UNKNOWN } })
+            // The holder reported at once (unmuted) when it got the sound.
+            assertEquals(false, withTimeout(15_000) { other.holderMuted.filterNotNull().first() })
+            assertNull(holder.holderMuted.value, "the holder itself: none")
+
+            // The other window mutes the holder: the holder is told; once it applies and reports it, the other sees it.
+            val told = CompletableDeferred<Boolean>()
+            val watcher = launch(kotlinx.coroutines.Dispatchers.Default) { told.complete(holder.remoteMutes.first()) }
+            delay(200)
+            other.request(buildJsonObject { put("type", "sound.mute"); put("muted", true) })
+            assertEquals(true, withTimeout(15_000) { told.await() })
+            watcher.cancel()
+            holder.reportMuted(true)
+            assertEquals(true, withTimeout(15_000) { other.holderMuted.first { it == true } })
+            holder.reportMuted(false)
+            assertEquals(false, withTimeout(15_000) { other.holderMuted.first { it == false } })
+
+            // The other window takes the sound: the old holder's mute is forgotten.
+            other.setMode(RoomMode.LISTEN)
+            other.moveSoundHere()
+            withTimeout(15_000) { other.sound.first { it == true } }
+            assertNull(other.holderMuted.value)
+            assertEquals(false, withTimeout(15_000) { holder.holderMuted.filterNotNull().first() }, "the new holder reports its mute")
+        } finally {
+            holder.close()
+            other.close()
         }
     }
 

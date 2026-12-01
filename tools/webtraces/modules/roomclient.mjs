@@ -10,9 +10,10 @@ const DESCRIPTION = [
   "is delivered as the socket's close event at the end of the same op. Ops: connect; open {socket}; message {socket,",
   "data} (data as JSON text); raw {socket, text} (text as is); serverClose {socket}; advanceTo {t}; request {call, msg}",
   "(`request(msg)`; its outcome shows up in `settled` of the op where it settles, as {call, ok, ack} or {call, ok,",
-  "error {status, code, message}}); send {msg} (out.result); sendTime {t0}; claimSound; reconnect; stop. Every op's",
+  "error {status, code, message}}); send {msg} (out.result); sendTime {t0}; claimSound; reportMuted {muted}; reconnect;",
+  "stop. Every op's",
   "out: sent [{socket, msg}] (parsed), events (state: a copy of the state passed; connection {connected}; kicked",
-  "{reason, final}; request; identity; time {t0, ts, t1}; ingest; sound {holder}), opened [{socket, url}], closed",
+  "{reason, final}; request; identity; time {t0, ts, t1}; ingest; sound {holder, muted?}; soundMute {muted}), opened [{socket, url}], closed",
   "[socket ids the client closed], timers [delays of the timers set], settled, joined, and progress [{call, stage,",
   "text}] for request.progress. `positionAt` calls the function; `soundWindowId` calls it with a store holding",
   "`stored` under tt.windowId (out: the id when it was taken from the store, else {generated, stored}).",
@@ -83,7 +84,8 @@ export async function record(web) {
       chooseGuestName: (generated) => Promise.resolve(generated),
       time: (t0, ts, t1) => events.push({ type: "time", t0, ts, t1 }),
       ingest: (items) => events.push({ type: "ingest", items: copy(items) }),
-      sound: (holder) => events.push({ type: "sound", holder }),
+      sound: (holder, muted) => events.push(muted === undefined ? { type: "sound", holder } : { type: "sound", holder, muted }),
+      soundMute: (muted) => events.push({ type: "soundMute", muted }),
     }, setup.windowId);
     const step = tb.scenario(name, setup);
     const sock = (id) => {
@@ -124,6 +126,7 @@ export async function record(web) {
         case "send": out.result = conn.send(a.msg); break;
         case "sendTime": out.result = conn.sendTime(a.t0); break;
         case "claimSound": conn.claimSound(); break;
+        case "reportMuted": conn.reportMuted(a.muted); break;
         case "reconnect": conn.reconnect(); break;
         case "stop": conn.stop(); break;
         default: throw new Error("unknown op " + a.op);
@@ -329,6 +332,31 @@ export async function record(web) {
     { op: "advanceTo", t: 1000 },
     { op: "open", socket: 3 },
     { op: "message", socket: 3, data: ack(3) },
+  ]);
+  await scenario("sound: the holder's mute (sound.muted, sound {muted}, sound.mute)", { room: "testroom", mode: "listen", windowId: "0123456789abcdef" }, [
+    { op: "connect" },
+    { op: "open", socket: 1 },
+    { op: "message", socket: 1, data: ack(1) },
+    { op: "message", socket: 1, data: { type: "sound", holder: false, muted: true } },
+    { op: "message", socket: 1, data: { type: "sound", holder: false, muted: false } },
+    { op: "message", socket: 1, data: { type: "sound", holder: false, muted: "yes" } },
+    { op: "message", socket: 1, data: { type: "sound", holder: false } },
+    { op: "message", socket: 1, data: { type: "sound", holder: true } },
+    { op: "reportMuted", muted: true },
+    { op: "message", socket: 1, data: { type: "ack", rid: 2 } },
+    { op: "message", socket: 1, data: { type: "sound.mute", muted: false } },
+    { op: "message", socket: 1, data: { type: "sound.mute", muted: "no" } },
+    { op: "message", socket: 1, data: { type: "sound.mute" } },
+    { op: "request", call: 1, msg: { type: "sound.mute", muted: true } },
+    { op: "message", socket: 1, data: { type: "error", rid: 3, status: 409, code: "no_window", message: "No window" } },
+    { op: "serverClose", socket: 1 },
+    { op: "reportMuted", muted: false },
+  ]);
+  await scenario("sound mute without a window id", { room: "testroom", mode: "listen" }, [
+    { op: "connect" },
+    { op: "open", socket: 1 },
+    { op: "message", socket: 1, data: ack(1) },
+    { op: "reportMuted", muted: true },
   ]);
   await scenario("sound without a window id", { room: "testroom", mode: "listen" }, [
     { op: "connect" },

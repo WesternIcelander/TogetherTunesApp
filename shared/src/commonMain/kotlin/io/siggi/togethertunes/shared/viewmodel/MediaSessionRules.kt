@@ -19,9 +19,12 @@ import kotlin.math.min
 //   player fills them): in a room whose sound another window of the person holds (`sound` `elsewhere`), the controls
 //   still show the room's current entry, like a remote-control app does for a speaker it controls. The state shown is
 //   the room's (PLAYING while it plays, PAUSED while it's paused); Play / Pause pause and resume **the room** for people
-//   who may (`canSkip` covers play and pause, rooms.md; not while restricted), and aren't offered to anybody else
-//   (their remote mute is a later step); Next as above. [SessionPlan.soundElsewhere] tells the platforms that nothing
-//   plays on this device (iOS keeps a silent player for it, Android mirrors the room in its session).
+//   who may (`canSkip` covers play and pause, rooms.md; not while restricted). Everybody else gets the **remote mute**
+//   (PLAN.md A9, Siggi, 2026-12-01; `sound.mute` / `sound.muted`): Play / Pause unmute and mute the window that has
+//   the sound, and the state shown is PAUSED while that window is muted ([SessionPlan.remoteMute]); while its mute
+//   isn't known (`sound` without `muted`) Play / Pause aren't offered. Next as above. [SessionPlan.soundElsewhere]
+//   tells the platforms that nothing plays on this device (iOS keeps a silent player for it while
+//   [SessionPlan.roomPlaying], also while the holder is muted, Android mirrors the room in its session).
 // - Otherwise (`unknown` sound, nothing plays, no room) they are empty. Alone mode always has the sound here.
 //
 // Deviations from the web module: the artwork is one absolute URL (the platforms load it themselves; no `sizes`,
@@ -65,6 +68,13 @@ data class SessionPlan(
      * Play / Pause act on the room itself.
      */
     val soundElsewhere: Boolean = false,
+    /**
+     * With [soundElsewhere]: Play / Pause unmute and mute the person's window that has the sound (`sound.mute`; for
+     * people who may not pause the room) instead of playing and pausing the room.
+     */
+    val remoteMute: Boolean = false,
+    /** The room's timeline plays (whatever this window's or the sound holder's mute): iOS's silent keeper runs then. */
+    val roomPlaying: Boolean = false,
 ) {
     /** Something shows (the controls are filled). */
     val active: Boolean get() = metadata != null
@@ -94,6 +104,11 @@ data class SessionInput(
     val absoluteUrl: (String) -> String = { it },
     /** Not [heard]: another window of the person holds the sound in this room (`sound` `elsewhere`). */
     val soundElsewhere: Boolean = false,
+    /**
+     * With [soundElsewhere]: the listener mute of the window that has the sound (`sound {holder: false, muted}`); null
+     * while unknown.
+     */
+    val holderMuted: Boolean? = null,
 )
 
 object MediaSessionRules {
@@ -157,10 +172,17 @@ object MediaSessionRules {
         if (!input.heard && !elsewhere) return SessionPlan.EMPTY
         val metadata = metadataFor(s, input.absoluteUrl) ?: return SessionPlan.EMPTY
         val roomPlays = s.timeline.state == TimelineState.PLAYING
-        // Heard: the listener's own mute shows as paused. Elsewhere: the room's state (the holder's mute isn't known here).
-        val playing = roomPlays && (elsewhere || !input.muted)
+        // Elsewhere, for people who may not pause the room: Play / Pause mute the holder (once its mute is known).
+        val remoteMute = elsewhere && !mayPauseRoom(s)
+        // Heard: the listener's own mute shows as paused. Elsewhere: the room's state, or the holder's mute with the
+        // remote mute.
+        val playing = roomPlays && when {
+            !elsewhere -> !input.muted
+            remoteMute -> input.holderMuted != true
+            else -> true
+        }
         val actions = buildList {
-            if (!elsewhere || mayPauseRoom(s)) {
+            if (!remoteMute || input.holderMuted != null) {
                 add(SessionAction.PLAY)
                 add(SessionAction.PAUSE)
             }
@@ -182,6 +204,8 @@ object MediaSessionRules {
             position = position,
             positionKey = positionKey,
             soundElsewhere = elsewhere,
+            remoteMute = remoteMute,
+            roomPlaying = roomPlays,
         )
     }
 }

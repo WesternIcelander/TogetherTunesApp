@@ -71,6 +71,8 @@ class ListenFrameRoom(
     override val actor: StateFlow<Actor?> get() = client.actor
     override val ingest: StateFlow<Map<String, IngestStatus>> get() = client.ingest
     override val soundHolder: StateFlow<SoundHolder> get() = client.soundHolder
+    override val holderMuted: StateFlow<Boolean?> get() = client.holderMuted
+    override val remoteMutes: kotlinx.coroutines.flow.Flow<Boolean> get() = client.remoteMutes
     override val stopped: StateFlow<String?> = mutableStopped.asStateFlow()
     override val mode: StateFlow<RoomMode> = mutableMode.asStateFlow()
     override val forcedRequestsOnly: StateFlow<Boolean> = mutableForced.asStateFlow()
@@ -141,6 +143,10 @@ class ListenFrameRoom(
     override fun setVolume(gain: Double, muted: Boolean) = onPlayerThread {
         controller?.setVolume(gain)
         controller?.setMuted(muted)
+    }
+
+    override fun reportMuted(muted: Boolean) {
+        if (!closed) client.reportMuted(muted)
     }
 
     override fun onForeground() = onPlayerThread { controller?.onForeground() }

@@ -27,7 +27,9 @@ final class SystemMediaControlsTests: XCTestCase {
         artwork: String? = nil,
         album: String = "Lounge",
         key: String = "e1|playing",
-        elsewhere: Bool = false
+        elsewhere: Bool = false,
+        remoteMute: Bool = false,
+        roomPlaying: Bool? = nil
     ) -> SessionPlan {
         SessionPlan(
             metadata: SessionMetadata(title: "Song", artist: "Band", album: album, artworkUrl: artwork),
@@ -35,7 +37,9 @@ final class SystemMediaControlsTests: XCTestCase {
             actions: actions,
             position: SessionPosition(durationMs: 200_000, positionMs: 7_000, playbackRate: 1),
             positionKey: key,
-            soundElsewhere: elsewhere
+            soundElsewhere: elsewhere,
+            remoteMute: remoteMute,
+            roomPlaying: roomPlaying ?? (state == .playing)
         )
     }
 
@@ -68,6 +72,18 @@ final class SystemMediaControlsTests: XCTestCase {
         XCTAssertFalse(c.nextTrackCommand.isEnabled)
         #if os(iOS)
         XCTAssertTrue(controls.silentKeeperRunning)
+        #endif
+
+        // The remote mute (no right to pause): the device with the sound is muted, shown paused, but the room plays,
+        // so the silence keeps the controls up for Play to unmute it.
+        controls.apply(plan(state: .paused, actions: [.play, .pause], key: "e1|muted|e", elsewhere: true,
+                            remoteMute: true, roomPlaying: true))
+        XCTAssertEqual(MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPNowPlayingInfoPropertyPlaybackRate] as? Double, 0)
+        XCTAssertTrue(c.togglePlayPauseCommand.isEnabled)
+        #if os(iOS)
+        XCTAssertTrue(controls.silentKeeperRunning, "the controls must stay while the holder is muted")
+        #else
+        XCTAssertFalse(controls.silentKeeperRunning)
         #endif
 
         // The sound comes here: the real player takes over, the controls stay, the silence stops.

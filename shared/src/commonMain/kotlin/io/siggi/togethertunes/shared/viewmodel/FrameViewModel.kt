@@ -730,12 +730,21 @@ class FrameViewModel(
     /**
      * A system media control's button (lock screen, notification, headphones): Play / Pause are the listener's own
      * unmute / mute (the room keeps playing), Next skips through the room, only while it is offered. While the sound is
-     * elsewhere ([SessionPlan.soundElsewhere]) Play / Pause play and pause the room itself (offered only to people who
-     * may).
+     * elsewhere ([SessionPlan.soundElsewhere]) Play / Pause play and pause the room itself for people who may, and
+     * unmute / mute the person's window that has the sound for everybody else ([SessionPlan.remoteMute], `sound.mute`).
      */
     fun sessionAction(action: SessionAction) {
         val plan = mutableMediaSession.value
         if (!plan.offers(action)) return
+        if (plan.soundElsewhere && plan.remoteMute) {
+            val holderMuted = room?.holderMuted?.value
+            when (action) {
+                SessionAction.PLAY -> if (holderMuted != false) muteSoundHolder(false)
+                SessionAction.PAUSE -> if (holderMuted != true) muteSoundHolder(true)
+                SessionAction.NEXT -> next()
+            }
+            return
+        }
         if (plan.soundElsewhere) {
             val roomPlays = snap?.state?.timeline?.state == TimelineState.PLAYING
             when (action) {
@@ -758,6 +767,32 @@ class FrameViewModel(
             }
             SessionAction.NEXT -> next()
         }
+    }
+
+    /** Mutes or unmutes the person's window that has the sound (`sound.mute`); the server's refusal shows as an error. */
+    private fun muteSoundHolder(muted: Boolean) {
+        val r = room ?: return
+        val msg = buildJsonObject {
+            put("type", "sound.mute")
+            put("muted", muted)
+        }
+        scope.launch {
+            try {
+                r.request(msg)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showError(message(e))
+            }
+        }
+    }
+
+    /** `sound.mute` from another window of the person: this window has the sound and mutes or unmutes as told. */
+    private fun remoteMute(muted: Boolean) {
+        if (muted == mute.muted) return
+        if (muted) mute.mute() else mute.unmute()
+        applyVolume()
+        redraw()
     }
 
     /** The heart: likes or unlikes the current song. */
@@ -916,6 +951,7 @@ class FrameViewModel(
                 serverNow = r?.serverNow() ?: 0.0,
                 absoluteUrl = { api.absoluteUrl(it) },
                 soundElsewhere = elsewhere,
+                holderMuted = if (elsewhere) r?.holderMuted?.value else null,
             ),
         )
         if (plan.withoutPosition() != mutableMediaSession.value.withoutPosition()) mutableMediaSession.value = plan
@@ -1292,8 +1328,11 @@ class FrameViewModel(
             }
         }
         // What the panel shows besides the state: the socket's identity, the ingest of entries that aren't ready.
+        // The sound holder's mute (the system media controls' remote mute) too.
         watchJob = scope.launch {
-            combine(r.actor, r.ingest) { a, i -> a to i }.collect { if (room === r) redraw() }
+            launch { combine(r.actor, r.ingest, r.holderMuted) { a, i, m -> Triple(a, i, m) }.collect { if (room === r) redraw() } }
+            // This window has the sound: another window of the person mutes or unmutes it (`sound.mute`).
+            launch { r.remoteMutes.collect { m -> if (room === r) remoteMute(m) } }
         }
         watchLocalAutoplay(r)
         if (tickMs > 0) {
@@ -1356,6 +1395,8 @@ class FrameViewModel(
 
     private fun applyVolume() {
         room?.setVolume(volumeGain(volume.toDouble()), mute.muted || previewDucked)
+        // While this window has the sound, the person's other windows are told its mute (`sound.muted`).
+        room?.reportMuted(mute.muted)
     }
 
     private fun canHeartNow(): Boolean = canHeart(me?.kind?.ifEmpty { null } ?: ActorKind.USER)

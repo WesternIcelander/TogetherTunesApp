@@ -44,8 +44,8 @@ class MediaSessionRulesTest {
         MediaSessionRules.sessionPlan(input(s, heard, muted, serverNow))
 
     /** The sound elsewhere: another window of the person holds it (this one isn't heard). */
-    private fun elsewhere(s: RoomState?, muted: Boolean = false, serverNow: Double = 12_000.0) =
-        MediaSessionRules.sessionPlan(input(s, heard = false, muted = muted, serverNow = serverNow, elsewhere = true))
+    private fun elsewhere(s: RoomState?, muted: Boolean = false, serverNow: Double = 12_000.0, holderMuted: Boolean? = null) =
+        MediaSessionRules.sessionPlan(input(s, heard = false, muted = muted, serverNow = serverNow, elsewhere = true).copy(holderMuted = holderMuted))
 
     @Test
     fun aPlayingSong() {
@@ -208,7 +208,7 @@ class MediaSessionRulesTest {
         assertEquals(listOf(SessionAction.PLAY, SessionAction.PAUSE, SessionAction.NEXT), elsewhere(state()).actions)
         val voter = elsewhere(state(room = room(controlMode = "vote", you = you(false))))
         assertNotNull(voter.metadata, "the metadata still shows")
-        assertEquals(emptyList(), voter.actions, "no Play / Pause (the remote mute is a later step), no Next")
+        assertEquals(emptyList(), voter.actions, "no Play / Pause while the holder's mute isn't known, no Next")
         assertEquals(SessionPlaybackState.PLAYING, voter.playbackState)
         assertEquals(emptyList(), elsewhere(state(room = room(you = you(true, RoomRestriction("ban"))))).actions, "restricted")
         assertEquals(listOf(SessionAction.PLAY, SessionAction.PAUSE, SessionAction.NEXT), elsewhere(state(room = room(controlMode = "vote", you = you(true)))).actions)
@@ -238,5 +238,48 @@ class MediaSessionRulesTest {
         sync.apply(elsewhere(null))
         assertNull(t.metadata)
         assertEquals(SessionPlaybackState.NONE, t.state)
+    }
+
+    // ---- The remote mute (PLAN.md A9: `sound.mute` / `sound.muted`) ----
+
+    private val voterState get() = state(room = room(controlMode = "vote", you = you(false)))
+
+    @Test
+    fun remoteMuteForPeopleWhoMayNotPauseOnceTheHoldersMuteIsKnown() {
+        val unknown = elsewhere(voterState)
+        assertEquals(emptyList(), unknown.actions)
+        assertEquals(true, unknown.remoteMute)
+        val unmuted = elsewhere(voterState, holderMuted = false)
+        assertEquals(listOf(SessionAction.PLAY, SessionAction.PAUSE), unmuted.actions, "Play / Pause, no Next")
+        assertEquals(SessionPlaybackState.PLAYING, unmuted.playbackState)
+        assertEquals(true, unmuted.remoteMute)
+        assertEquals(true, unmuted.roomPlaying)
+        val muted = elsewhere(voterState, holderMuted = true)
+        assertEquals(SessionPlaybackState.PAUSED, muted.playbackState, "the holder's mute shows as paused")
+        assertEquals(listOf(SessionAction.PLAY, SessionAction.PAUSE), muted.actions)
+        assertEquals(true, muted.roomPlaying, "the room still plays (iOS keeps its silence)")
+        assertNotEquals(unmuted.positionKey, muted.positionKey)
+        val pausedRoom = elsewhere(
+            state(room = room(controlMode = "vote", you = you(false)), timeline = Timeline("paused", "e1", anchorPositionMs = 3_000)),
+            holderMuted = false,
+        )
+        assertEquals(SessionPlaybackState.PAUSED, pausedRoom.playbackState, "a paused room shows paused")
+        assertEquals(false, pausedRoom.roomPlaying)
+        assertEquals(SessionPlaybackState.PLAYING, elsewhere(voterState, muted = true, holderMuted = false).playbackState, "this window's mute plays no part")
+        val restricted = elsewhere(state(room = room(you = you(true, RoomRestriction("ban")))), holderMuted = false)
+        assertEquals(listOf(SessionAction.PLAY, SessionAction.PAUSE), restricted.actions, "restricted: the remote mute, no Next")
+        assertEquals(true, restricted.remoteMute)
+    }
+
+    @Test
+    fun peopleWhoMayPauseStillPauseTheRoom() {
+        val p = elsewhere(state(), holderMuted = true)
+        assertEquals(false, p.remoteMute)
+        assertEquals(SessionPlaybackState.PLAYING, p.playbackState, "the room's state, not the holder's mute")
+        assertEquals(listOf(SessionAction.PLAY, SessionAction.PAUSE, SessionAction.NEXT), p.actions)
+        val heard = MediaSessionRules.sessionPlan(input(voterState).copy(holderMuted = true))
+        assertEquals(false, heard.remoteMute, "the heard player: its own mute")
+        assertEquals(SessionPlaybackState.PLAYING, heard.playbackState)
+        assertEquals(listOf(SessionAction.PLAY, SessionAction.PAUSE), heard.actions)
     }
 }

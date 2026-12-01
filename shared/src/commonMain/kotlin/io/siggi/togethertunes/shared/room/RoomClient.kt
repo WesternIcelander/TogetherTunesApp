@@ -93,6 +93,14 @@ class RoomClient(
     private val mutableIngest = MutableStateFlow<Map<String, IngestStatus>>(emptyMap())
     private val mutableSound = MutableStateFlow<Boolean?>(null)
     private val mutableSoundHolder = MutableStateFlow(initialSoundHolder(windowId))
+    private val mutableHolderMuted = MutableStateFlow<Boolean?>(null)
+    private val mutableRemoteMutes = MutableSharedFlow<Boolean>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /** Tells the person's other windows this window's listener mute while it holds the sound (`sound.muted`). */
+    private val muteReport = HolderMuteReport()
+
+    /** The listener's mute as last given to [reportMuted]. */
+    private var listenerMuted = false
     private val mutableMode = MutableStateFlow(RoomMode.of(mode) ?: RoomMode.LISTEN)
     private val mutableKicked = MutableStateFlow<RoomKick?>(null)
     private val mutableRequests = MutableSharedFlow<NewRequest>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
@@ -118,6 +126,15 @@ class RoomClient(
      * whether media are loaded at all ([loadsMedia]).
      */
     override val soundHolder: StateFlow<SoundHolder> = mutableSoundHolder.asStateFlow()
+
+    /**
+     * The listener mute of the window that holds the person's sound, while another window does (`sound {holder: false,
+     * muted}`); null while unknown (nobody holds it, the holder hasn't reported yet, or this window holds it).
+     */
+    val holderMuted: StateFlow<Boolean?> = mutableHolderMuted.asStateFlow()
+
+    /** `sound.mute`: another window of the person mutes (`true`) or unmutes this one, which holds the sound. */
+    val remoteMutes: SharedFlow<Boolean> = mutableRemoteMutes.asSharedFlow()
 
     /** The mode the socket is joined in (listen or requests-only, [setMode]). */
     override val mode: StateFlow<RoomMode> = mutableMode.asStateFlow()
@@ -179,9 +196,15 @@ class RoomClient(
                 mutableIngest.value = items
             }
 
-            override fun sound(holder: Boolean) {
+            override fun sound(holder: Boolean, muted: Boolean?) {
                 mutableSound.value = holder
                 mutableSoundHolder.value = soundHolderOnMessage(holder)
+                mutableHolderMuted.value = if (holder) null else muted
+                muteReport.sound(holder, listenerMuted)?.let { connection.reportMuted(it) }
+            }
+
+            override fun soundMute(muted: Boolean) {
+                mutableRemoteMutes.tryEmit(muted)
             }
         },
         windowId = windowId,
@@ -205,6 +228,17 @@ class RoomClient(
     /** Opens a new socket at once (e.g. after signing in again); waiting requests fail. */
     fun reconnect() {
         scope.launch { connection.reconnect() }
+    }
+
+    /**
+     * The listener's mute now (call on every change): while this window holds the sound it is told to the person's
+     * other windows (`sound.muted`), and again after every `sound {holder: true}`.
+     */
+    fun reportMuted(muted: Boolean) {
+        scope.launch {
+            listenerMuted = muted
+            muteReport.muted(muted)?.let { connection.reportMuted(it) }
+        }
     }
 
     /** Takes the sound for this window (`sound.claim`; sent again after a reconnect until confirmed). */

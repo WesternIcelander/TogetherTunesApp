@@ -13,7 +13,9 @@ import io.siggi.togethertunes.shared.api.model.RoomState
 import io.siggi.togethertunes.shared.room.RoomMode
 import io.siggi.togethertunes.shared.room.SoundHolder
 import io.siggi.togethertunes.shared.sync.AudioOnlyToggle
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.JsonObject
 
@@ -56,6 +58,15 @@ interface FrameRoom {
      * here.
      */
     val soundHolder: StateFlow<SoundHolder> get() = SOUND_HERE
+
+    /**
+     * The listener mute of the person's window that holds the sound, while it is another window (`sound {holder: false,
+     * muted}`, PLAN.md A9 remote mute); null while unknown, while this window holds it, and for local alone mode.
+     */
+    val holderMuted: StateFlow<Boolean?> get() = NO_HOLDER_MUTE
+
+    /** `sound.mute` from another window of the person: this window, holding the sound, is to mute (`true`) or unmute. */
+    val remoteMutes: Flow<Boolean> get() = emptyFlow()
 
     /** Who the socket is (`identity`); null while anonymous, and for local alone mode. */
     val actor: StateFlow<Actor?> get() = NO_ACTOR
@@ -102,6 +113,12 @@ interface FrameRoom {
     /** The listener's volume (linear gain 0..1) and mute; the room keeps running in sync. */
     fun setVolume(gain: Double, muted: Boolean)
 
+    /**
+     * The listener's own mute now (call on every change): while this window holds the person's sound, the room tells
+     * the person's other windows (`sound.muted`). Local alone mode: nothing.
+     */
+    fun reportMuted(muted: Boolean) {}
+
     /** "Move player here": this window takes the person's sound (`sound.claim`; the current entry loads at once). */
     fun moveSoundHere() {}
 
@@ -119,6 +136,7 @@ interface FrameRoom {
 }
 
 private val SOUND_HERE: StateFlow<SoundHolder> = MutableStateFlow(SoundHolder.HERE)
+private val NO_HOLDER_MUTE: StateFlow<Boolean?> = MutableStateFlow(null)
 private val NO_ACTOR: StateFlow<Actor?> = MutableStateFlow(null)
 private val NO_INGEST: StateFlow<Map<String, IngestStatus>> = MutableStateFlow(emptyMap())
 

@@ -102,6 +102,34 @@ data class ClickPlan(
 fun overlayClickPlan(holder: SoundHolder, needsRestore: Boolean = false): ClickPlan =
     ClickPlan(claim = holder == SoundHolder.ELSEWHERE, then = if (needsRestore) ClickPlan.RESTORE else ClickPlan.UNLOCK)
 
+/**
+ * The holder's listener mute, told to the person's other windows (`sound.muted`, api.md; the web's
+ * `HolderMuteReport`): sent right after this window becomes the holder (every `sound {holder: true}`, also
+ * after a reconnect) and on every change while it holds the sound; never by a window that doesn't hold it.
+ * Each call returns the value to send now, or null.
+ */
+class HolderMuteReport {
+    /** The server said this window holds the sound (its last `sound` / `sound.released`). */
+    private var holder = false
+
+    /** What was last sent while holding; null: nothing yet. */
+    private var sent: Boolean? = null
+
+    /** A `sound` message ([holder] false also for `sound.released`), with the listener's mute now. */
+    fun sound(holder: Boolean, muted: Boolean): Boolean? {
+        this.holder = holder
+        sent = null
+        return muted(muted)
+    }
+
+    /** The listener's mute now (call on every change; repeats send nothing). */
+    fun muted(muted: Boolean): Boolean? {
+        if (!holder || sent == muted) return null
+        sent = muted
+        return muted
+    }
+}
+
 private val WINDOW_ID = Regex("^[A-Za-z0-9_-]{8,64}$")
 
 /** Whether [id] is a window id the server takes (8 to 64 of `A-Z a-z 0-9 _ -`). */

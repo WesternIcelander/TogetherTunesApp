@@ -1,10 +1,10 @@
 {
   "module": "roomclient",
   "source": "web/src/roomclient.ts",
-  "serverCommit": "8dfa0e8",
+  "serverCommit": "dfaed2b",
   "serverDirty": false,
   "recordedWith": "tools/webtraces/modules/roomclient.mjs",
-  "description": "RoomConnection (web/src/roomclient.ts) on a fake WebSocket and a virtual clock (timers: lib/trace.mjs semantics; the client clock for `time` replies is 1800000000000 + now). Each scenario constructs `new RoomConnection(setup.room, setup.mode, events, setup.windowId)`. Sockets are numbered from 1 in the order the connection opens them (`wss://tt.example/ws`); a socket only takes `send` while open, and a close() the client makes is delivered as the socket's close event at the end of the same op. Ops: connect; open {socket}; message {socket, data} (data as JSON text); raw {socket, text} (text as is); serverClose {socket}; advanceTo {t}; request {call, msg} (`request(msg)`; its outcome shows up in `settled` of the op where it settles, as {call, ok, ack} or {call, ok, error {status, code, message}}); send {msg} (out.result); sendTime {t0}; claimSound; reconnect; stop. Every op's out: sent [{socket, msg}] (parsed), events (state: a copy of the state passed; connection {connected}; kicked {reason, final}; request; identity; time {t0, ts, t1}; ingest; sound {holder}), opened [{socket, url}], closed [socket ids the client closed], timers [delays of the timers set], settled, joined, and progress [{call, stage, text}] for request.progress. `positionAt` calls the function; `soundWindowId` calls it with a store holding `stored` under tt.windowId (out: the id when it was taken from the store, else {generated, stored}).",
+  "description": "RoomConnection (web/src/roomclient.ts) on a fake WebSocket and a virtual clock (timers: lib/trace.mjs semantics; the client clock for `time` replies is 1800000000000 + now). Each scenario constructs `new RoomConnection(setup.room, setup.mode, events, setup.windowId)`. Sockets are numbered from 1 in the order the connection opens them (`wss://tt.example/ws`); a socket only takes `send` while open, and a close() the client makes is delivered as the socket's close event at the end of the same op. Ops: connect; open {socket}; message {socket, data} (data as JSON text); raw {socket, text} (text as is); serverClose {socket}; advanceTo {t}; request {call, msg} (`request(msg)`; its outcome shows up in `settled` of the op where it settles, as {call, ok, ack} or {call, ok, error {status, code, message}}); send {msg} (out.result); sendTime {t0}; claimSound; reportMuted {muted}; reconnect; stop. Every op's out: sent [{socket, msg}] (parsed), events (state: a copy of the state passed; connection {connected}; kicked {reason, final}; request; identity; time {t0, ts, t1}; ingest; sound {holder, muted?}; soundMute {muted}), opened [{socket, url}], closed [socket ids the client closed], timers [delays of the timers set], settled, joined, and progress [{call, stage, text}] for request.progress. `positionAt` calls the function; `soundWindowId` calls it with a store holding `stored` under tt.windowId (out: the id when it was taken from the store, else {generated, stored}).",
   "scenarios": [
     {
       "name": "positionAt",
@@ -245,6 +245,39 @@
         {"op":"advanceTo","in":{"t":1000},"out":{"sent":[],"events":[],"opened":[{"socket":3,"url":"wss://tt.example/ws"}],"closed":[],"timers":[],"settled":[],"progress":[],"joined":false}},
         {"op":"open","in":{"socket":3},"out":{"sent":[{"socket":3,"msg":{"type":"join","room":"testroom","mode":"listen","windowId":"0123456789abcdef","rid":3}}],"events":[],"opened":[],"closed":[],"timers":[],"settled":[],"progress":[],"joined":false}},
         {"op":"message","in":{"socket":3,"data":{"type":"ack","rid":3}},"out":{"sent":[],"events":[{"type":"connection","connected":true}],"opened":[],"closed":[],"timers":[],"settled":[],"progress":[],"joined":true}}
+      ]
+    },
+    {
+      "name": "sound: the holder's mute (sound.muted, sound {muted}, sound.mute)",
+      "setup": {"room":"testroom","mode":"listen","windowId":"0123456789abcdef"},
+      "steps": [
+        {"op":"connect","in":{},"out":{"sent":[],"events":[],"opened":[{"socket":1,"url":"wss://tt.example/ws"}],"closed":[],"timers":[],"settled":[],"progress":[],"joined":false}},
+        {"op":"open","in":{"socket":1},"out":{"sent":[{"socket":1,"msg":{"type":"join","room":"testroom","mode":"listen","windowId":"0123456789abcdef","rid":1}}],"events":[],"opened":[],"closed":[],"timers":[],"settled":[],"progress":[],"joined":false}},
+        {"op":"message","in":{"socket":1,"data":{"type":"ack","rid":1}},"out":{"sent":[],"events":[{"type":"connection","connected":true}],"opened":[],"closed":[],"timers":[],"settled":[],"progress":[],"joined":true}},
+        {"op":"message","in":{"socket":1,"data":{"type":"sound","holder":false,"muted":true}},"out":{"sent":[],"events":[{"type":"sound","holder":false,"muted":true}],"opened":[],"closed":[],"timers":[],"settled":[],"progress":[],"joined":true}},
+        {"op":"message","in":{"socket":1,"data":{"type":"sound","holder":false,"muted":false}},"out":{"sent":[],"events":[{"type":"sound","holder":false,"muted":false}],"opened":[],"closed":[],"timers":[],"settled":[],"progress":[],"joined":true}},
+        {"op":"message","in":{"socket":1,"data":{"type":"sound","holder":false,"muted":"yes"}},"out":{"sent":[],"events":[{"type":"sound","holder":false}],"opened":[],"closed":[],"timers":[],"settled":[],"progress":[],"joined":true}},
+        {"op":"message","in":{"socket":1,"data":{"type":"sound","holder":false}},"out":{"sent":[],"events":[{"type":"sound","holder":false}],"opened":[],"closed":[],"timers":[],"settled":[],"progress":[],"joined":true}},
+        {"op":"message","in":{"socket":1,"data":{"type":"sound","holder":true}},"out":{"sent":[],"events":[{"type":"sound","holder":true}],"opened":[],"closed":[],"timers":[],"settled":[],"progress":[],"joined":true}},
+        {"op":"reportMuted","in":{"muted":true},"out":{"sent":[{"socket":1,"msg":{"type":"sound.muted","muted":true,"rid":2}}],"events":[],"opened":[],"closed":[],"timers":[],"settled":[],"progress":[],"joined":true}},
+        {"op":"message","in":{"socket":1,"data":{"type":"ack","rid":2}},"out":{"sent":[],"events":[],"opened":[],"closed":[],"timers":[],"settled":[],"progress":[],"joined":true}},
+        {"op":"message","in":{"socket":1,"data":{"type":"sound.mute","muted":false}},"out":{"sent":[],"events":[{"type":"soundMute","muted":false}],"opened":[],"closed":[],"timers":[],"settled":[],"progress":[],"joined":true}},
+        {"op":"message","in":{"socket":1,"data":{"type":"sound.mute","muted":"no"}},"out":{"sent":[],"events":[],"opened":[],"closed":[],"timers":[],"settled":[],"progress":[],"joined":true}},
+        {"op":"message","in":{"socket":1,"data":{"type":"sound.mute"}},"out":{"sent":[],"events":[],"opened":[],"closed":[],"timers":[],"settled":[],"progress":[],"joined":true}},
+        {"op":"request","in":{"call":1,"msg":{"type":"sound.mute","muted":true}},"out":{"sent":[{"socket":1,"msg":{"type":"sound.mute","muted":true,"rid":3}}],"events":[],"opened":[],"closed":[],"timers":[],"settled":[],"progress":[],"joined":true}},
+        {"op":"message","in":{"socket":1,"data":{"type":"error","rid":3,"status":409,"code":"no_window","message":"No window"}},"out":{"sent":[],"events":[],"opened":[],"closed":[],"timers":[],"settled":[{"call":1,"ok":false,"error":{"status":409,"code":"no_window","message":"No window"}}],"progress":[],"joined":true}},
+        {"op":"serverClose","in":{"socket":1},"out":{"sent":[],"events":[{"type":"connection","connected":false}],"opened":[],"closed":[],"timers":[500],"settled":[],"progress":[],"joined":false}},
+        {"op":"reportMuted","in":{"muted":false},"out":{"sent":[],"events":[],"opened":[],"closed":[],"timers":[],"settled":[],"progress":[],"joined":false}}
+      ]
+    },
+    {
+      "name": "sound mute without a window id",
+      "setup": {"room":"testroom","mode":"listen"},
+      "steps": [
+        {"op":"connect","in":{},"out":{"sent":[],"events":[],"opened":[{"socket":1,"url":"wss://tt.example/ws"}],"closed":[],"timers":[],"settled":[],"progress":[],"joined":false}},
+        {"op":"open","in":{"socket":1},"out":{"sent":[{"socket":1,"msg":{"type":"join","room":"testroom","mode":"listen","rid":1}}],"events":[],"opened":[],"closed":[],"timers":[],"settled":[],"progress":[],"joined":false}},
+        {"op":"message","in":{"socket":1,"data":{"type":"ack","rid":1}},"out":{"sent":[],"events":[{"type":"connection","connected":true}],"opened":[],"closed":[],"timers":[],"settled":[],"progress":[],"joined":true}},
+        {"op":"reportMuted","in":{"muted":true},"out":{"sent":[],"events":[],"opened":[],"closed":[],"timers":[],"settled":[],"progress":[],"joined":true}}
       ]
     },
     {

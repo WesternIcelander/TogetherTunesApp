@@ -184,4 +184,20 @@ class SoundWindowTest {
         assertFalse(isValidWindowId("x".repeat(65)))
         assertTrue(isValidWindowId("abc_DEF-12"))
     }
+
+    /** soundwindow.test.mjs's HolderMuteReport case. */
+    @Test
+    fun theHolderReportsItsMuteWhenItBecomesTheHolderAndOnEveryChange() {
+        val r = HolderMuteReport()
+        assertEquals(null, r.muted(true), "not the holder yet")
+        assertEquals(null, r.sound(false, true), "another window holds it")
+        assertEquals(false, r.sound(true, false), "became the holder: report at once")
+        assertEquals(null, r.muted(false), "unchanged")
+        assertEquals(true, r.muted(true))
+        assertEquals(null, r.muted(true))
+        assertEquals(true, r.sound(true, true), "a fresh sound {holder: true} (a reconnect) reports again")
+        assertEquals(null, r.sound(false, true), "released")
+        assertEquals(null, r.muted(false), "not reported while another window holds it")
+        assertEquals(false, r.sound(true, false), "claimed back")
+    }
 }

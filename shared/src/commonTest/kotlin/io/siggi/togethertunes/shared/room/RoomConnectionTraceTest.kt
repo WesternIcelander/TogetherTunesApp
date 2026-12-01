@@ -20,6 +20,8 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
@@ -100,7 +102,11 @@ class RoomConnectionTraceTest {
                     override fun ingest(items: Map<String, IngestStatus>) = event("ingest") {
                         put("items", json.encodeToJsonElement(MapSerializer(String.serializer(), IngestStatus.serializer()), items))
                     }
-                    override fun sound(holder: Boolean) = event("sound") { put("holder", holder) }
+                    override fun sound(holder: Boolean, muted: Boolean?) = event("sound") {
+                        put("holder", holder)
+                        if (muted != null) put("muted", muted)
+                    }
+                    override fun soundMute(muted: Boolean) = event("soundMute") { put("muted", muted) }
                 },
                 windowId = setup.str("windowId"),
                 url = roomSocketUrl("https://tt.example"),
@@ -153,6 +159,7 @@ class RoomConnectionTraceTest {
                 "send" -> result = conn.send(input.obj("msg")!!)
                 "sendTime" -> result = conn.sendTime(input.requireNum("t0"))
                 "claimSound" -> conn.claimSound()
+                "reportMuted" -> conn.reportMuted(input.getValue("muted").jsonPrimitive.boolean)
                 "reconnect" -> conn.reconnect()
                 "stop" -> conn.stop()
                 else -> throw AssertionError("unknown op ${step.op}")

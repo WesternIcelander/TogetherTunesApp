@@ -62,8 +62,15 @@ interface RoomEvents {
     /** An `ingest` message: what the ingest of the entries' items that aren't ready is doing. */
     fun ingest(items: Map<String, IngestStatus>) {}
 
-    /** Whether this window has the sound (`sound`; `false` after `sound.released`). */
-    fun sound(holder: Boolean) {}
+    /**
+     * Whether this window has the sound (`sound`; `false` after `sound.released`). [muted]: the holder window's
+     * listener mute as a window without the sound is told it (`sound {holder: false, muted}`); null while unknown,
+     * and always for the holder and after `sound.released`.
+     */
+    fun sound(holder: Boolean, muted: Boolean?) {}
+
+    /** Another window of the person mutes (`true`) or unmutes this one, which holds the sound (`sound.mute`). */
+    fun soundMute(muted: Boolean) {}
 }
 
 /**
@@ -145,6 +152,15 @@ class RoomConnection(
         if (windowId == null) return
         claimPending = true
         send(message("sound.claim"))
+    }
+
+    /**
+     * The holder window's listener mute, for the person's other windows (`sound.muted`; acked, a failure is ignored:
+     * the next `sound {holder: true}` after a reconnect makes the caller report again).
+     */
+    fun reportMuted(muted: Boolean) {
+        if (windowId == null) return
+        sendRequest(buildJsonObject { put("type", "sound.muted"); put("muted", muted) }, null) {}
     }
 
     /** Opens the socket (and keeps it open until [stop]). */
@@ -392,7 +408,12 @@ class RoomConnection(
                 } else if (claimPending && type == "sound") {
                     return // A claim on its way wins over the state from before it.
                 }
-                events.sound(holder)
+                val muted = (msg["muted"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull
+                events.sound(holder, muted)
+            }
+            "sound.mute" -> {
+                val muted = (msg["muted"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull ?: return
+                events.soundMute(muted)
             }
             "identity" -> {
                 actor = msg["actor"]?.let { decodeOrNull(Actor.serializer(), it) }
