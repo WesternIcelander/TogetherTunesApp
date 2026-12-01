@@ -23,3 +23,15 @@ class DesktopFilePicker(private val title: String = "Upload files") : FilePicker
         if (files.isNotEmpty()) onPicked(files.map { FileUploadSource(it) })
     }
 }
+
+/** Administration's Import a music library: the system's file dialog for one `.zip` export. */
+class DesktopZipPicker(private val title: String = io.siggi.togethertunes.shared.viewmodel.LibraryImportRules.PICKER_TITLE) : FilePicker {
+    override fun pick(onPicked: (List<UploadSource>) -> Unit) {
+        val dialog = FileDialog(null as Frame?, title, FileDialog.LOAD)
+        dialog.isMultipleMode = false
+        dialog.setFilenameFilter { _, name -> io.siggi.togethertunes.shared.viewmodel.LibraryImportRules.isZipName(name) }
+        dialog.isVisible = true
+        val file = dialog.files.orEmpty().firstOrNull { it.isFile } ?: return
+        onPicked(listOf(FileUploadSource(file)))
+    }
+}

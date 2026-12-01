@@ -336,6 +336,10 @@ class FrameViewModel(
     jobsApi: io.siggi.togethertunes.shared.jobs.JobsApi? = null,
     /** The servers and accounts screen (null: not in the account menu). */
     private val onServers: (() -> Unit)? = null,
+    /** Administration's server calls (null: Administration shows only its title). */
+    adminApi: io.siggi.togethertunes.shared.admin.AdminApi? = null,
+    /** Where Administration remembers an unfinished zip upload (per account). */
+    adminStore: KeyValueStore? = null,
 ) {
     private val libraryApi: LibraryApi? = libraryApi
 
@@ -360,6 +364,14 @@ class FrameViewModel(
 
     /** The Encodes screen (the encode jobs of the user's library items), or null without a [JobsApi]. */
     val encodes: EncodesViewModel? = jobsApi?.let { EncodesViewModel(it, scope) }
+
+    /** Administration (Users, Guests, Roles, Login providers, Audit log), or null without an [AdminApi]. */
+    val admin: AdminViewModel? = adminApi?.let {
+        AdminViewModel(it, scope, adminHost(), adminStore ?: io.siggi.togethertunes.shared.prefs.MemoryKeyValueStore())
+    }
+
+    /** Whether Administration was showing at the last redraw (it opens, loading its section, when it comes up). */
+    private var adminShown = false
 
     /** The settings section last opened (the route's), so a return to the settings reopens the right tab. */
     private var openedSettings: Route.Account? = null
@@ -487,6 +499,7 @@ class FrameViewModel(
         items?.close()
         manage?.close()
         encodes?.close()
+        admin?.close()
     }
 
     // ---- Navigation ----
@@ -1269,6 +1282,7 @@ class FrameViewModel(
             me = m
             user = frameUserOf(m)
             settings?.hostChanged()
+            if (adminShown) admin?.hostChanged()
             library?.hostChanged()
             roomsList.redraw()
             redraw()
@@ -1305,6 +1319,7 @@ class FrameViewModel(
     private fun redraw() {
         if (closed) return
         openSettings()
+        openAdmin()
         val s = build()
         mutableState.value = s
         // The room open here and the account's rights decide the search's actions (Search online, Add to Queue).
@@ -1515,6 +1530,25 @@ class FrameViewModel(
         if (route == openedSettings) return
         openedSettings = route
         vm.open(route.section)
+    }
+
+    /** Administration opens (its sections from the user's permissions, the open one loading) when its route comes up. */
+    private fun openAdmin() {
+        val vm = admin ?: return
+        val shown = nav.state.value.route is Route.Admin
+        if (shown && !adminShown) vm.open()
+        adminShown = shown
+    }
+
+    /** Administration's view of the frame. */
+    private fun adminHost(): AdminHost = object : AdminHost {
+        override val me: Me? get() = this@FrameViewModel.me
+
+        override fun meChanged() {
+            scope.launch { loadMe() }
+        }
+
+        override fun signedOut() = onLogOut()
     }
 
     /** The settings' view of the frame. */

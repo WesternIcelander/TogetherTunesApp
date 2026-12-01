@@ -472,6 +472,11 @@ private fun LazyListScope.routeScreen(route: Route, state: FrameState, actions: 
         item(key = "encodes") { io.siggi.togethertunes.ui.encodes.EncodesContent(encodes, actions::navigate, wide = false) }
         return
     }
+    val admin = actions.admin
+    if (route is Route.Admin && admin != null) {
+        item(key = "admin") { io.siggi.togethertunes.ui.admin.AdminContent(admin, cover, wide = false) }
+        return
+    }
     when (route) {
         is Route.Rooms -> roomList(state, actions)
         is Route.Room -> {

@@ -141,6 +141,8 @@ class AppViewModel(
     private val settingsApi: (AccountSession) -> io.siggi.togethertunes.shared.settings.SettingsApi = { io.siggi.togethertunes.shared.settings.SessionSettingsApi(it) },
     /** The Encodes screen's server calls (tests pass fakes). */
     private val jobsApi: (AccountSession) -> io.siggi.togethertunes.shared.jobs.JobsApi = { io.siggi.togethertunes.shared.jobs.SessionJobsApi(it) },
+    /** Administration's server calls (tests pass fakes). */
+    private val adminApi: (AccountSession) -> io.siggi.togethertunes.shared.admin.AdminApi = { io.siggi.togethertunes.shared.admin.SessionAdminApi(it) },
     /** This device's name for the sessions signed in here (Settings → Sessions). */
     deviceName: String? = null,
     /** The sign-in's two ways in (headsets and TVs lead with the code). */
@@ -427,6 +429,8 @@ class AppViewModel(
             settingsApi = settingsApi(session),
             onPrefs = { p -> appearanceChanged(p.appearance) },
             jobsApi = jobsApi(session),
+            adminApi = adminApi(session),
+            adminStore = accountStore(session),
             onServers = { if ((mutableScreen.value as? AppScreen.Frame)?.frame === frame) openServers() },
         )
         mutableInUse.value = shown

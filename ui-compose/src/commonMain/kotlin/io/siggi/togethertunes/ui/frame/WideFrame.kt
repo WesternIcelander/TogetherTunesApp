@@ -225,6 +225,9 @@ interface FrameActions {
 
     /** The Encodes screen (null: it shows only its title). */
     val encodes: io.siggi.togethertunes.shared.viewmodel.EncodesViewModel? get() = null
+
+    /** Administration (null: it shows only its title). */
+    val admin: io.siggi.togethertunes.shared.viewmodel.AdminViewModel? get() = null
 }
 
 /** [vm]'s actions. */
@@ -268,6 +271,7 @@ fun frameActions(vm: FrameViewModel): FrameActions = object : FrameActions {
     override val dragDrop: io.siggi.togethertunes.shared.viewmodel.DragDrop get() = vm.dragDrop
     override val settings: io.siggi.togethertunes.shared.viewmodel.SettingsViewModel? get() = vm.settings
     override val encodes: io.siggi.togethertunes.shared.viewmodel.EncodesViewModel? get() = vm.encodes
+    override val admin: io.siggi.togethertunes.shared.viewmodel.AdminViewModel? get() = vm.admin
 }
 
 /**
@@ -553,6 +557,11 @@ private fun Middle(
     val encodes = actions.encodes
     if (route is Route.Encodes && encodes != null) {
         io.siggi.togethertunes.ui.encodes.EncodesScreen(encodes, actions.title(route), actions::navigate, modifier.testTag("frame.middle"))
+        return
+    }
+    val admin = actions.admin
+    if (route is Route.Admin && admin != null) {
+        io.siggi.togethertunes.ui.admin.AdminScreen(admin, actions.title(route), cover, modifier.testTag("frame.middle"))
         return
     }
     manage?.page(route)?.let { vm ->

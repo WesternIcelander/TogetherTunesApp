@@ -40,6 +40,24 @@ fun rememberAndroidFilePicker(): FilePicker {
     }
 }
 
+/** Administration's Import a music library: the document picker for one zip file (the export). */
+@Composable
+fun rememberAndroidZipPicker(): FilePicker {
+    val context = LocalContext.current.applicationContext
+    val pending = remember { arrayOfNulls<(List<UploadSource>) -> Unit>(1) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val done = pending[0] ?: return@rememberLauncherForActivityResult
+        pending[0] = null
+        if (uri != null) done(listOf(ContentUploadSource.of(context, uri)))
+    }
+    return remember(launcher) {
+        FilePicker { onPicked ->
+            pending[0] = onPicked
+            launcher.launch(arrayOf("application/zip", "application/x-zip-compressed")) // not-ui
+        }
+    }
+}
+
 /**
  * A document picked with the Storage Access Framework. Name, size, time and type come from the provider; the read
  * permission is kept while the upload runs (it can go on in the background) and given back by [close]. Pieces are
