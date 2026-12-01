@@ -2,6 +2,7 @@ package io.siggi.togethertunes.shared.api
 
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
+import io.ktor.client.plugins.onUpload
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.header
 import io.ktor.client.request.prepareRequest
@@ -127,8 +128,9 @@ class ApiClient(
     suspend fun delete(path: String) = send(HttpMethod.Delete, path)
 
     /**
-     * Sends [bytes] as the body with [contentType] (an uploaded file, e.g. Replace artwork's image) and decodes the
-     * JSON answer with [deserializer].
+     * Sends [bytes] as the body with [contentType] (an uploaded file, e.g. Replace artwork's image, or an upload's
+     * chunk) and decodes the JSON answer with [deserializer]. [headers] go along (e.g. `Content-Range`); [onSent]
+     * hears how many of the bytes have gone out so far, as they are sent.
      */
     @Throws(ApiException::class, CancellationException::class)
     suspend fun <T> requestBytes(
@@ -137,24 +139,35 @@ class ApiClient(
         deserializer: DeserializationStrategy<T>,
         bytes: ByteArray,
         contentType: String,
+        headers: Map<String, String> = emptyMap(),
+        onSent: ((sentBytes: Long) -> Unit)? = null,
     ): T {
         val type = try {
             ContentType.parse(contentType)
         } catch (_: Exception) {
             ContentType.Application.OctetStream
         }
-        val text = requestText(method, path, ByteArrayContent(bytes, type), true)
+        val text = requestText(method, path, ByteArrayContent(bytes, type), true, headers, onSent)
         return decode(deserializer, text, 200)
     }
 
     private suspend fun requestText(method: HttpMethod, path: String, body: JsonElement?, authenticated: Boolean): String =
         requestText(method, path, body?.let { TextContent(ApiJson.encodeToString(JsonElement.serializer(), it), ContentType.Application.Json) }, authenticated)
 
-    private suspend fun requestText(method: HttpMethod, path: String, content: OutgoingContent?, authenticated: Boolean): String {
+    private suspend fun requestText(
+        method: HttpMethod,
+        path: String,
+        content: OutgoingContent?,
+        authenticated: Boolean,
+        headers: Map<String, String> = emptyMap(),
+        onSent: ((Long) -> Unit)? = null,
+    ): String {
         val token = if (authenticated) tokens.bearerToken() else null
         val (response, text) = network {
             val response = http.request {
                 prepare(method, path, null, token, ContentType.Application.Json)
+                for ((name, value) in headers) header(name, value)
+                if (onSent != null) onUpload { sent, _ -> onSent(sent) }
                 if (content != null) setBody(content)
             }
             response to response.bodyAsText()
