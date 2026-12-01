@@ -34,6 +34,7 @@ import io.siggi.togethertunes.shared.library.SearchApi
 import io.siggi.togethertunes.shared.library.LinkImportApi
 import io.siggi.togethertunes.shared.library.PlaylistApi
 import io.siggi.togethertunes.shared.time.MonotonicClock
+import io.siggi.togethertunes.shared.time.wallClockMs
 import io.siggi.togethertunes.shared.nav.Route
 import io.siggi.togethertunes.shared.prefs.KeyValueStore
 import io.siggi.togethertunes.shared.upload.UploadSource
@@ -312,6 +313,8 @@ class FrameViewModel(
     /** Makes the item page's player (the trim preview; null: no player on the page). */
     private val previewPlayers: (() -> io.siggi.togethertunes.shared.player.PreviewPlayer)? = null,
     nowMs: () -> Double = MonotonicClock::nowMs,
+    /** The wall clock (epoch ms), for the Discord status's progress bar. */
+    private val wallNowMs: () -> Double = ::wallClockMs,
     /** The room list's server calls (null: [FrameApi.rooms], without search or New Room). */
     roomsApi: RoomsApi? = null,
     /** Local alone mode and room switching (null: rooms just open and close, no alone mode). */
@@ -478,6 +481,16 @@ class FrameViewModel(
      */
     val mediaSession: StateFlow<SessionPlan> = mutableMediaSession.asStateFlow()
 
+    private val mutablePresence = MutableStateFlow<io.siggi.togethertunes.shared.presence.PresenceActivity?>(null)
+
+    /**
+     * What the Discord status shows (PLAN.md A9; desktop only, [io.siggi.togethertunes.shared.presence.PresenceController]):
+     * what this device's player is heard playing, null while nothing is (paused, idle, muted, the sound elsewhere).
+     * Set when anything but the clock changes, and on a seek (the progress bar moving by more than
+     * [io.siggi.togethertunes.shared.presence.PresenceRules.SEEK_MS]).
+     */
+    val presence: StateFlow<io.siggi.togethertunes.shared.presence.PresenceActivity?> = mutablePresence.asStateFlow()
+
     /** The room open here (for the platform's video and the system media controls). */
     val currentRoom: FrameRoom? get() = room
 
@@ -508,6 +521,7 @@ class FrameViewModel(
         closed = true
         closeRoom()
         mutableMediaSession.value = SessionPlan.EMPTY
+        mutablePresence.value = null
         roomsList.close()
         addLink?.cancel()
         uploads?.stop()
@@ -886,6 +900,30 @@ class FrameViewModel(
             ),
         )
         if (plan.withoutPosition() != mutableMediaSession.value.withoutPosition()) mutableMediaSession.value = plan
+        val activity = io.siggi.togethertunes.shared.presence.PresenceRules.activity(
+            io.siggi.togethertunes.shared.presence.PresenceInput(
+                state = if (r != null) s?.state else null,
+                heard = heard,
+                muted = mute.muted,
+                videoShown = s != null && videoShown(s),
+                serverNow = r?.serverNow() ?: 0.0,
+                wallNow = wallNowMs(),
+                absoluteUrl = { api.absoluteUrl(it) },
+            ),
+        )
+        val shown = mutablePresence.value
+        if (activity == null) {
+            if (shown != null) mutablePresence.value = null
+        } else if (!activity.sameAs(shown)) {
+            mutablePresence.value = activity
+        }
+    }
+
+    /** The current item's video is shown (a video item, not audio-only, in listen mode with media loaded). */
+    private fun videoShown(s: RoomSnapshot): Boolean {
+        val item = s.state?.current?.item ?: return false
+        return item.kind == "video" && !item.presentAsAudio && item.videoUrl != null &&
+            !(s.audioOnly && s.toggle.shown) && s.mode == RoomMode.LISTEN && s.loadsMedia
     }
 
     // ---- Internals ----
@@ -1467,10 +1505,7 @@ class FrameViewModel(
 
     private fun buildPanel(r: FrameRoom, s: RoomSnapshot?): PanelState {
         val st = s?.state
-        val item = st?.current?.item
-        val video = s != null && item != null && item.kind == "video" && !item.presentAsAudio && item.videoUrl != null &&
-            !(s.audioOnly && s.toggle.shown) && s.mode == RoomMode.LISTEN && s.loadsMedia
-        return panel.build(r, st, s?.stopped, video)
+        return panel.build(r, st, s?.stopped, s != null && videoShown(s))
     }
 
     private fun buildPlayer(r: FrameRoom?, s: RoomSnapshot?, route: Route): PlayerBarState {

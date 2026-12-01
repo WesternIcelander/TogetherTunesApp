@@ -164,6 +164,8 @@ private fun PrefsView(p: PrefsPane, vm: SettingsViewModel) {
                 p.diagnosticsError?.let { ErrorLine(it, "settings.diagnostics.error") }
             }
         }
+        // This device's own setting (desktop only).
+        LocalDiscordStatus.current?.let { DiscordStatusSetting(it) }
         p.status?.let { Muted(it, "settings.prefs.status") }
         p.error?.let { ErrorLine(it, "settings.prefs.error") }
     }

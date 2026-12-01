@@ -186,4 +186,30 @@ class UiStringScannerTest {
         assertNull(UiStringScanner.classify("ui-compose/build.gradle.kts"))
         assertEquals(emptyList<Finding>(), UiStringScanner.scan("shared/src/commonMain/kotlin/a/api/Imports.kt", "val p = \"/api/imports/youtube\""))
     }
+
+    @Test
+    fun discordIsAServiceName() {
+        assertEquals(listOf("Discord" to 1), names(composeFile, """val a = "Share on Discord""""))
+    }
+
+    @Test
+    fun uiAllowExemptsDiscordOnlyOnItsLineAndOnlyInTheFeaturesFiles() {
+        val src = """
+            const val SETTING = "Show what's playing on Discord" // ui-allow: Discord
+            const val OTHER = "Discord friends"
+            const val SPOTIFY = "Spotify" // ui-allow: Spotify
+            const val BOTH = "Discord and YouTube" // ui-allow: Discord
+        """.trimIndent()
+        val feature = "shared/src/commonMain/kotlin/io/siggi/togethertunes/shared/viewmodel/DiscordStatusLabels.kt"
+        assertEquals(listOf("Discord" to 2, "Spotify" to 3, "YouTube" to 4), names(feature, src))
+        // Elsewhere the marker doesn't count.
+        assertEquals(listOf("Discord" to 1, "Discord" to 2, "Spotify" to 3, "YouTube" to 4, "Discord" to 4), names(composeFile, src))
+    }
+
+    @Test
+    fun uiAllowInSwiftFeatureFiles() {
+        val src = "let title = \"Show what's playing on Discord?\" // ui-allow: Discord"
+        assertEquals(emptyList<Pair<String, Int>>(), names("apple/Mac/DiscordStatusPrompt.swift", src))
+        assertEquals(listOf("Discord" to 1), names("apple/Mac/SettingsView.swift", src))
+    }
 }

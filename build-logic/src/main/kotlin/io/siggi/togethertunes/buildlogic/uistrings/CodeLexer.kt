@@ -3,7 +3,8 @@ package io.siggi.togethertunes.buildlogic.uistrings
 /** A string literal's text (without interpolated code) and the lines it starts and ends on. */
 data class Literal(val line: Int, val endLine: Int, val text: String)
 
-class LexResult(val literals: List<Literal>, val notUiLines: Set<Int>)
+/** [uiAllow]: the names each line's `// ui-allow: A, B` comment names. */
+class LexResult(val literals: List<Literal>, val notUiLines: Set<Int>, val uiAllow: Map<Int, Set<String>> = emptyMap())
 
 enum class Language { KOTLIN, JAVA, SWIFT }
 
@@ -16,17 +17,19 @@ enum class Language { KOTLIN, JAVA, SWIFT }
  * reported separately) and left out of the surrounding literal's text, so `"${item.youtubeUrl}"`
  * isn't UI text.
  *
- * Lines with a `// not-ui` comment are collected in [LexResult.notUiLines].
+ * Lines with a `// not-ui` comment are collected in [LexResult.notUiLines], and the names of a
+ * `// ui-allow: Name, Other` comment in [LexResult.uiAllow].
  */
 class CodeLexer(private val src: String, private val language: Language) {
     private var i = 0
     private var line = 1
     private val literals = mutableListOf<Literal>()
     private val notUi = mutableSetOf<Int>()
+    private val uiAllow = mutableMapOf<Int, MutableSet<String>>()
 
     fun lex(): LexResult {
         code(closer = null)
-        return LexResult(literals, notUi)
+        return LexResult(literals, notUi, uiAllow)
     }
 
     private fun at(s: String, pos: Int = i) = src.startsWith(s, pos)
@@ -61,6 +64,10 @@ class CodeLexer(private val src: String, private val language: Language) {
         val end = src.indexOf('\n', i).let { if (it < 0) src.length else it }
         val text = src.substring(i + 2, end).trim()
         if (text.startsWith("not-ui")) notUi += line
+        if (text.startsWith("ui-allow:")) {
+            text.removePrefix("ui-allow:").split(',').map { it.trim() }.filter { it.isNotEmpty() }
+                .forEach { uiAllow.getOrPut(line) { mutableSetOf() } += it }
+        }
         i = end
     }
 

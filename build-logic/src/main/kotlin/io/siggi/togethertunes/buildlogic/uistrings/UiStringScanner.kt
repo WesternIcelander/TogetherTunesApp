@@ -22,7 +22,9 @@ data class Finding(val path: String, val line: Int, val name: String, val text: 
  *   `viewmodels` package folder, or named `*ViewModel.kt`). The rest of `shared/` (API models,
  *   network code) isn't scanned, and neither are comments.
  *
- * A code literal that never reaches the UI is exempted by a `// not-ui` comment on its line.
+ * A code literal that never reaches the UI is exempted by a `// not-ui` comment on its line. A
+ * `// ui-allow: Discord` comment lets that line's literal name Discord, only in a file whose name
+ * contains "Discord" ([ServiceNames.allowedIn]; the Discord status, PLAN.md A9).
  */
 object UiStringScanner {
     /** Top-level folders of the app's code. Nothing outside them is scanned. */
@@ -98,9 +100,17 @@ object UiStringScanner {
                     else -> Language.SWIFT
                 }
                 val result = CodeLexer(content, language).lex()
-                result.literals
+                val fileName = path.substringAfterLast('/')
+                return result.literals
                     .filter { it.line !in result.notUiLines && it.endLine !in result.notUiLines }
-                    .map { it.line to it.text }
+                    .flatMap { lit ->
+                        // `// ui-allow: Name` on the literal's first or last line, honoured only in that feature's files.
+                        val allowed = (result.uiAllow[lit.line].orEmpty() + result.uiAllow[lit.endLine].orEmpty())
+                            .filter { ServiceNames.allowedIn(it, fileName) }
+                        ServiceNames.findIn(lit.text)
+                            .filter { found -> allowed.none { it.equals(found, ignoreCase = true) } }
+                            .map { Finding(path, lit.line, it, lit.text) }
+                    }
             }
         }
         return strings.flatMap { (line, text) -> ServiceNames.findIn(text).map { Finding(path, line, it, text) } }

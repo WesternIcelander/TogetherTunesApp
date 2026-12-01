@@ -12,8 +12,19 @@ object ServiceNames {
     private val ANYWHERE = listOf(
         "YouTube", "youtu.be", "Spotify", "SoundCloud", "Deezer", "Bandcamp", "Vimeo",
         "Dailymotion", "Mixcloud", "Audiomack", "Qobuz", "TikTok", "Instagram", "Facebook",
-        "Netflix", "VRChat", "VRCDN", "Truck Simulator",
+        "Netflix", "VRChat", "VRCDN", "Truck Simulator", "Discord",
     )
+
+    /**
+     * Names a literal may contain when its line carries `// ui-allow: <name>`, and only in that feature's files (the
+     * file name contains the name): Discord, for the Discord status setting and its first-time question (Siggi,
+     * 2026-11-29; PLAN.md A9).
+     */
+    val ALLOWABLE: Set<String> = setOf("Discord")
+
+    /** Whether `// ui-allow: [name]` may exempt [name] in the file named [fileName]. */
+    fun allowedIn(name: String, fileName: String): Boolean =
+        ALLOWABLE.any { it.equals(name, ignoreCase = true) } && fileName.contains(name, ignoreCase = true)
 
     private val WHOLE_WORD = listOf(
         "TIDAL", "Apple Music", "Amazon Music", "YT Music", "Pandora", "Napster", "Twitch",

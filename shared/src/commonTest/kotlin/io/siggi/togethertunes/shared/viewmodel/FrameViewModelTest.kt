@@ -144,7 +144,7 @@ class FrameViewModelTest {
         val layouts = mutableListOf<String>()
         var layout: OverlayLayout? = null
 
-        fun vm(start: Route = Route.Songs, tickMs: Long = 0, overlay: Boolean = false) = FrameViewModel(
+        fun vm(start: Route = Route.Songs, tickMs: Long = 0, overlay: Boolean = false, wallNow: () -> Double = { 0.0 }) = FrameViewModel(
             api = api,
             rooms = { ref -> FakeRoom(ref).also { opened += it } },
             scope = scope,
@@ -155,6 +155,7 @@ class FrameViewModelTest {
             onLogOut = { logOuts++ },
             onDebug = { debugs++ },
             onFullscreen = { fullscreens++ },
+            wallNowMs = wallNow,
             overlayApi = if (overlay) OverlayLayoutApi { id -> layouts += id; layout ?: throw ApiException(404, "room_not_found", "Not found") } else null,
         )
     }
@@ -520,6 +521,55 @@ class FrameViewModelTest {
         room.stopped.value = "kicked"
         assertEquals(SessionPlan.EMPTY, vm.mediaSession.value)
         vm.close()
+        env.scope.cancel()
+    }
+
+    @Test
+    fun theDiscordStatusFollowsWhatThisDeviceIsHeardPlaying() = runTest {
+        val env = Env(this)
+        val vm = env.vm(start = Route.Room("lounge"), wallNow = { 1_000_000.0 })
+        vm.start()
+        assertNull(vm.presence.value, "no room")
+        val room = env.opened[0]
+        room.now = 3_000.0
+        room.state.value = state()
+        var a = vm.presence.value!!
+        assertEquals(io.siggi.togethertunes.shared.presence.PresenceRules.LISTENING, a.type)
+        assertEquals("Song i1", a.details)
+        assertEquals("Band", a.state)
+        // 12 s in at wall clock 1 000 000.
+        assertEquals(988_000L, a.startMs)
+        assertEquals("https://tunes.example/media/i1/v/1/cover.jpg", a.largeImage)
+        // Only the clock moves: not sent again.
+        room.now = 5_000.0
+        vm.tick()
+        assertSame(a, vm.presence.value)
+        // The media controls' pause (the listener's mute) clears it; Play shows it again.
+        vm.sessionAction(SessionAction.PAUSE)
+        assertNull(vm.presence.value)
+        vm.sessionAction(SessionAction.PLAY)
+        assertNotNull(vm.presence.value)
+        // A video shown is watched; audio-only is listened to; a music video always listened to.
+        val video = item("v1", kind = "video").copy(mediaType = "movie")
+        room.state.value = state(current = CurrentEntry("e1", item = video))
+        assertEquals(io.siggi.togethertunes.shared.presence.PresenceRules.WATCHING, vm.presence.value?.type)
+        room.audioOnly.value = true
+        assertEquals(io.siggi.togethertunes.shared.presence.PresenceRules.LISTENING, vm.presence.value?.type)
+        room.audioOnly.value = false
+        room.state.value = state(current = CurrentEntry("e1", item = video.copy(mediaType = "music_video")))
+        assertEquals(io.siggi.togethertunes.shared.presence.PresenceRules.LISTENING, vm.presence.value?.type)
+        // Paused, the sound elsewhere, or closed: cleared.
+        room.state.value = state(timeline = Timeline(TimelineState.PAUSED, "e1", anchorServerMs = 3_000, anchorPositionMs = 12_000))
+        assertNull(vm.presence.value)
+        room.state.value = state()
+        assertNotNull(vm.presence.value)
+        room.soundHolder.value = SoundHolder.ELSEWHERE
+        assertNull(vm.presence.value)
+        room.soundHolder.value = SoundHolder.HERE
+        a = vm.presence.value!!
+        assertEquals("Song i1", a.details)
+        vm.close()
+        assertNull(vm.presence.value)
         env.scope.cancel()
     }
 

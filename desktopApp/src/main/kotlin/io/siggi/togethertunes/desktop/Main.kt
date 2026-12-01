@@ -11,6 +11,10 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import io.siggi.togethertunes.desktop.media.DesktopMediaControls
 import io.siggi.togethertunes.desktop.mpv.LibMpvLocator
+import io.siggi.togethertunes.desktop.presence.DiscordStatus
+import io.siggi.togethertunes.desktop.presence.DiscordStatusPrompt
+import io.siggi.togethertunes.shared.presence.PresenceController
+import io.siggi.togethertunes.ui.settings.LocalDiscordStatus
 import io.siggi.togethertunes.desktop.player.MpvPlatformPlayerFactory
 import io.siggi.togethertunes.desktop.player.PlayerVideo
 import io.siggi.togethertunes.shared.auth.DesktopTokenStore
@@ -77,7 +81,10 @@ fun main() {
     // The system media controls (MPRIS / the Windows controls) and the tray, followed outside the composition.
     val mediaControls = DesktopMediaControls.start()
     mediaControls.follow(scope, app)
-    desktopApp(app, players, previews, fullscreen, mediaControls)
+    // The Discord status (PLAN.md A9): what's playing, while the device setting is on.
+    val discord = DiscordStatus.start(scope, playback.prefs ?: io.siggi.togethertunes.shared.prefs.MemoryKeyValueStore())
+    discord?.let { DiscordStatus.follow(scope, app, it) }
+    desktopApp(app, players, previews, fullscreen, mediaControls, discord)
 }
 
 /**
@@ -90,6 +97,7 @@ private fun desktopApp(
     previews: MpvPlatformPlayerFactory,
     fullscreen: MutableStateFlow<Boolean>,
     mediaControls: DesktopMediaControls,
+    discord: PresenceController?,
 ) = application {
     val windowState = rememberWindowState(width = 1280.dp, height = 820.dp)
     val full by fullscreen.collectAsState()
@@ -99,6 +107,7 @@ private fun desktopApp(
     Window(
         onCloseRequest = {
             mediaControls.close()
+            discord?.close()
             app.close()
             players.execute { players.release() }
             previews.execute { previews.release() }
@@ -134,8 +143,10 @@ private fun desktopApp(
                 io.siggi.togethertunes.ui.admin.LocalZipPicker provides zips,
                 io.siggi.togethertunes.ui.admin.LocalAdminFilePicker provides adminFiles,
                 io.siggi.togethertunes.ui.dnd.LocalSystemDragDrop provides drops,
+                LocalDiscordStatus provides discord,
             ) {
                 AppRoot(app, LoopbackLoginLauncher(), video = { m -> PlayerVideo(players, m) }, itemTools = itemTools)
+                discord?.let { DiscordStatusPrompt(it) }
             }
         }
     }
