@@ -724,6 +724,16 @@ Every step here ports a DOM-free web module (`../web/src/*.ts`) so the app behav
     - The profile is committed and shipped in the `profile` and release builds. Measure with and without it.
   - **The same check on the desktop app** (Compose Desktop, the same screens) for the recomposition causes, since they share `ui-compose`.
   - **Manual:** Siggi checks the `profile` build on the Pixel. Mark that part `[?]` if it's the only thing left.
+- [ ] Fix: the iPad's sidebar can't be brought back once hidden (Siggi, 2026-12-01, on the iPad Pro with iPadOS 26.1, a device build). In the wide layout (`apple/App/Frame/WideFrameView.swift`, `NavigationSplitView` on iOS 16+), hiding the left sidebar (Library | Rooms) leaves no visible way to show it again.
+  - **Find out why** on the iPad simulator (iPadOS 26 and an older runtime if installed), landscape and portrait: is the system's sidebar toggle missing from the detail column's toolbar (for example hidden by the `.inspector` right panel, the `.searchable` toolbar field, or the custom toolbar items), or present but off screen?
+  - **The fix:**
+    - The split view's `columnVisibility` is a state the frame owns.
+    - A **sidebar button is always reachable:** the system toggle where it shows, otherwise an explicit `ToolbarItem(placement: .navigation)` with the `sidebar.left` symbol and the accessibility label "Show Sidebar" / "Hide Sidebar".
+    - **Keyboard:** ⌃⌘S (the system's Toggle Sidebar) on iPad with a keyboard and on the Mac.
+    - On the Mac, check that View > Show Sidebar and the toolbar button work.
+    - Hiding the sidebar must not stop playback or lose the middle's position.
+  - **iOS 15** (`NavigationView` with `.columns`): the same check. Its system button brings the sidebar back; add one if it doesn't.
+  - **Tests:** an XCUITest on the iPad: hide the sidebar, bring it back with the button, in landscape and portrait; and on the Mac.
 - [ ] Siggi's icons and missing-cover pictures in every app (Siggi, 2026-11-30; server commit `6256d54`): the graphics in `../web/static/img/icons/*.svg` and `../web/static/img/cover/*.png` replace the system symbols and the placeholder covers the apps have used so far (CLAUDE.md, Look native).
   - **First, `tools/ios-uitests.sh`** (Siggi, 2026-11-30; CLAUDE.md, Commands), built from the fix step's runner scripts and used for this step's own UI test runs:
     - one `xcodebuild build-for-testing`, then `test-without-building` on the iPhone 17 and the iPad Pro 13-inch (M5) in parallel;
