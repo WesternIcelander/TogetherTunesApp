@@ -474,7 +474,7 @@ private fun LazyListScope.routeScreen(route: Route, state: FrameState, actions: 
     }
     val admin = actions.admin
     if (route is Route.Admin && admin != null) {
-        item(key = "admin") { io.siggi.togethertunes.ui.admin.AdminContent(admin, cover, wide = false) }
+        item(key = "admin") { io.siggi.togethertunes.ui.admin.AdminContent(admin, cover, wide = false, onOpen = actions::navigate) }
         return
     }
     when (route) {

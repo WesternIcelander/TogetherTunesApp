@@ -111,7 +111,24 @@ fun FrameScreen(frame: FrameViewModel, video: @Composable (Modifier) -> Unit, mo
     var headers by remember(frame) { mutableStateOf<Map<String, String>?>(null) }
     LaunchedEffect(frame) { headers = frame.imageHeaders() }
     val cover = remember(headers) { coverImage(headers.orEmpty()) }
-    Frame(state, progress, nav, actions, video, onNarrow = frame::setNarrow, modifier = modifier, cover = cover, lists = frame.library, items = frame.items, manage = frame.manage)
+    androidx.compose.runtime.CompositionLocalProvider(LocalImageHeaders provides headers.orEmpty()) {
+        Frame(state, progress, nav, actions, video, onNarrow = frame::setNarrow, modifier = modifier, cover = cover, lists = frame.library, items = frame.items, manage = frame.manage)
+    }
+}
+
+/** The account's headers for pictures from its server that need credentials (Administration's card images). */
+val LocalImageHeaders = androidx.compose.runtime.staticCompositionLocalOf<Map<String, String>> { emptyMap() }
+
+/** A picture from the account's server at [url] (with [LocalImageHeaders]), fitted into [modifier]'s box. */
+@Composable
+fun ServerImage(url: String, description: String?, modifier: Modifier = Modifier) {
+    val context = LocalPlatformContext.current
+    val headers = LocalImageHeaders.current
+    val request = remember(url, headers) {
+        val h = NetworkHeaders.Builder().apply { for ((k, v) in headers) set(k, v) }.build()
+        ImageRequest.Builder(context).data(url).httpHeaders(h).build()
+    }
+    AsyncImage(model = request, contentDescription = description, contentScale = ContentScale.Fit, modifier = modifier)
 }
 
 /**

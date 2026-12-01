@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +40,7 @@ import io.siggi.togethertunes.shared.viewmodel.FrameViewModel
 import io.siggi.togethertunes.shared.viewmodel.JobRowView
 import io.siggi.togethertunes.shared.viewmodel.JobRules
 import io.siggi.togethertunes.shared.viewmodel.JobSection
+import io.siggi.togethertunes.shared.viewmodel.ServerAdminRules
 import io.siggi.togethertunes.ui.frame.FrameIcons
 
 // The Encodes screen (the web's `/encodes/`; library-and-ingest.md#encode-jobs-page), drawn from the shared
@@ -54,16 +58,20 @@ fun EncodesScreen(vm: EncodesViewModel, title: String, onOpen: (Route) -> Unit, 
     }
 }
 
-/** The three lists (in a scrolling column or a list item); polling runs while this is shown. */
+/**
+ * The three lists (in a scrolling column or a list item); polling runs while this is shown. [inset] pads the narrow
+ * layout's sides (off inside Administration, which pads them itself). Administration's Jobs adds each job's log, Retry
+ * and Cancel (asked first).
+ */
 @Composable
-fun EncodesContent(vm: EncodesViewModel, onOpen: (Route) -> Unit, wide: Boolean) {
+fun EncodesContent(vm: EncodesViewModel, onOpen: (Route) -> Unit, wide: Boolean, inset: Boolean = true) {
     DisposableEffect(vm) {
         vm.show()
         onDispose { vm.hide() }
     }
     val s by vm.state.collectAsState()
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = if (wide) 0.dp else 16.dp).widthIn(max = 1000.dp).testTag("encodes"),
+        Modifier.fillMaxWidth().padding(horizontal = if (wide || !inset) 0.dp else 16.dp).widthIn(max = 1000.dp).testTag("encodes"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Muted(s.intro)
@@ -87,6 +95,20 @@ fun EncodesContent(vm: EncodesViewModel, onOpen: (Route) -> Unit, wide: Boolean)
             Text(s.done.heading, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
         }
         if (s.doneOpen) SectionRows(s.done, vm, onOpen, wide)
+    }
+    s.cancelQuestion?.let { q ->
+        AlertDialog(
+            onDismissRequest = { vm.answerCancel(false) },
+            text = { Text(q.text, modifier = Modifier.testTag("encodes.cancel.text")) },
+            confirmButton = {
+                Button(
+                    onClick = { vm.answerCancel(true) },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
+                    modifier = Modifier.testTag("encodes.cancel.ok"),
+                ) { Text(q.okLabel) }
+            },
+            dismissButton = { TextButton(onClick = { vm.answerCancel(false) }, modifier = Modifier.testTag("encodes.cancel.keep")) { Text(q.cancelLabel) } },
+        )
     }
 }
 
@@ -113,8 +135,9 @@ private fun JobCard(r: JobRowView, vm: EncodesViewModel, onOpen: (Route) -> Unit
                 Column(Modifier.weight(1.2f)) { JobCell(r) }
                 Column(Modifier.weight(1.5f)) { StateCell(r, tag) }
                 Column(Modifier.weight(1.5f)) { TimesCell(r) }
-                RetryButton(r, vm, tag)
+                Column(horizontalAlignment = Alignment.End) { RetryButton(r, vm, tag) }
             }
+            LogPart(r, vm, tag, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp))
         } else {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 ItemCell(r, onOpen, tag)
@@ -122,6 +145,7 @@ private fun JobCard(r: JobRowView, vm: EncodesViewModel, onOpen: (Route) -> Unit
                 StateCell(r, tag)
                 TimesCell(r)
                 RetryButton(r, vm, tag)
+                LogPart(r, vm, tag, Modifier)
             }
         }
     }
@@ -160,8 +184,27 @@ private fun TimesCell(r: JobRowView) {
 
 @Composable
 private fun RetryButton(r: JobRowView, vm: EncodesViewModel, tag: String) {
-    if (!r.canRetry) return
-    TextButton(onClick = { vm.retry(r.id) }, enabled = !r.retrying, modifier = Modifier.testTag("$tag.retry")) { Text(JobRules.RETRY) }
+    if (r.canRetry) TextButton(onClick = { vm.retry(r.id) }, enabled = !r.retrying, modifier = Modifier.testTag("$tag.retry")) { Text(JobRules.RETRY) }
+    if (r.canCancel) {
+        TextButton(
+            onClick = { vm.askCancel(r.id) },
+            enabled = !r.retrying,
+            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            modifier = Modifier.testTag("$tag.cancel"),
+        ) { Text(ServerAdminRules.CANCEL_JOB) }
+    }
+}
+
+/** Administration: Log / Hide log, and the open log. */
+@Composable
+private fun LogPart(r: JobRowView, vm: EncodesViewModel, tag: String, modifier: Modifier) {
+    if (!r.hasLog) return
+    Column(modifier.fillMaxWidth()) {
+        TextButton(onClick = { vm.toggleLog(r.id) }, modifier = Modifier.testTag("$tag.log")) {
+            Text(if (r.log != null) ServerAdminRules.HIDE_LOG else ServerAdminRules.LOG)
+        }
+        r.log?.let { io.siggi.togethertunes.ui.admin.LogText(it, "$tag.logText") }
+    }
 }
 
 @Composable

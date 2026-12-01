@@ -58,6 +58,32 @@ fun rememberAndroidZipPicker(): FilePicker {
     }
 }
 
+/** Administration's uploads: the document picker for one font or card image. */
+@Composable
+fun rememberAndroidAdminFilePicker(): io.siggi.togethertunes.ui.admin.AdminFilePicker {
+    val context = LocalContext.current.applicationContext
+    val pending = remember { arrayOfNulls<(UploadSource) -> Unit>(1) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val done = pending[0] ?: return@rememberLauncherForActivityResult
+        pending[0] = null
+        if (uri != null) done(ContentUploadSource.of(context, uri))
+    }
+    return remember(launcher) {
+        io.siggi.togethertunes.ui.admin.AdminFilePicker { kind, onPicked ->
+            pending[0] = onPicked
+            val types = when (kind) {
+                // Font files come with many types (or none) depending on the provider; the server checks the file.
+                io.siggi.togethertunes.ui.admin.AdminFileKind.FONT -> arrayOf(
+                    "font/ttf", "font/otf", "font/sfnt", "application/x-font-ttf", "application/x-font-otf", // not-ui
+                    "application/font-sfnt", "application/vnd.ms-opentype", "application/octet-stream", // not-ui
+                )
+                io.siggi.togethertunes.ui.admin.AdminFileKind.CARD_IMAGE -> arrayOf("image/png", "image/jpeg") // not-ui
+            }
+            launcher.launch(types)
+        }
+    }
+}
+
 /**
  * A document picked with the Storage Access Framework. Name, size, time and type come from the provider; the read
  * permission is kept while the upload runs (it can go on in the background) and given back by [close]. Pieces are

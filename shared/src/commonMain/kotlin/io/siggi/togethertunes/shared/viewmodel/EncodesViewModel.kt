@@ -2,6 +2,8 @@ package io.siggi.togethertunes.shared.viewmodel
 
 import io.siggi.togethertunes.shared.api.ApiException
 import io.siggi.togethertunes.shared.api.model.ItemStatus
+import io.siggi.togethertunes.shared.api.model.JobState
+import io.siggi.togethertunes.shared.jobs.AdminJobsApi
 import io.siggi.togethertunes.shared.jobs.JobListState
 import io.siggi.togethertunes.shared.jobs.JobRow
 import io.siggi.togethertunes.shared.jobs.JobsApi
@@ -25,6 +27,8 @@ import kotlin.time.Clock
 // encode jobs of the items in the user's library in three lists (running and queued in the order the workers take
 // them, failed, and finished in the last 24 hours, folded away), polled every few seconds while the screen shows.
 // Read only like the web's, except Retry on a failed item that offers it (the item's `you.canRetry`, from the server).
+// Administration's Jobs (*admin.jobs*, `jobs.ts` with `admin`) is the same screen over `/api/admin/jobs` with every job,
+// each job's log, Retry on every failed job and Cancel (asked) on a queued one.
 
 /** A job row as the screen draws it. */
 data class JobRowView(
@@ -47,6 +51,12 @@ data class JobRowView(
     /** Retry shows (the item offers it to this user). */
     val canRetry: Boolean = false,
     val retrying: Boolean = false,
+    /** Administration: Cancel shows (a queued job). */
+    val canCancel: Boolean = false,
+    /** Administration: the Log / Hide log button shows. */
+    val hasLog: Boolean = false,
+    /** Administration: the job's log while it is open ("(no log)" when empty), else null. */
+    val log: String? = null,
 ) {
     /** The item's page. */
     val itemRoute: Route get() = Route.Item(itemId)
@@ -80,7 +90,15 @@ data class EncodesState(
     val error: String? = null,
     /** What the last action did ("Queued "…" again."). */
     val notice: String? = null,
+    /** Administration: the question before Cancel, or null. */
+    val cancelQuestion: JobCancelQuestion? = null,
 )
+
+/** Cancel the queued job [jobId]? */
+data class JobCancelQuestion(val jobId: String, val text: String) {
+    val okLabel: String get() = ServerAdminRules.CANCEL_JOB_OK
+    val cancelLabel: String get() = ServerAdminRules.KEEP_IT
+}
 
 /**
  * The Encodes screen's state and actions over [api]. [show] starts polling every [pollMs] while the screen shows, [hide]
@@ -113,6 +131,13 @@ class EncodesViewModel(
     private val retryable = mutableMapOf<String, Boolean>()
     private val lookingUp = mutableSetOf<String>()
     private val retrying = mutableSetOf<String>()
+
+    /** Administration's calls (every job's log, Retry and Cancel), or null on the Encodes screen. */
+    private val adminJobs: AdminJobsApi? = if (admin) api as? AdminJobsApi else null
+
+    /** Administration: the open logs by job id. */
+    private val logs = mutableMapOf<String, String>()
+    private var cancelQuestion: JobCancelQuestion? = null
 
     private val loads = Mutex()
     private var poll: Job? = null
@@ -177,9 +202,19 @@ class EncodesViewModel(
         }
     }
 
-    /** Retry on a failed row: the item is fetched again (`POST /api/items/{id}/retry`), then the lists reload. */
+    /**
+     * Retry on a failed row: the item is fetched again (`POST /api/items/{id}/retry`), then the lists reload.
+     * Administration retries the job itself (`POST /api/admin/jobs/{id}/retry`).
+     */
     fun retry(jobId: String) {
         val row = failed.rows.firstOrNull { it.id == jobId } ?: return
+        if (adminJobs != null) {
+            adminAction(row.id, row.item.id) {
+                adminJobs.retryJob(row.id)
+                notice = JobRules.retriedText(row.item.title)
+            }
+            return
+        }
         if (closed || row.item.id in retrying || retryable[row.item.id] != true) return
         retrying += row.item.id
         notice = null
@@ -197,6 +232,67 @@ class EncodesViewModel(
                 error = message(e)
             } finally {
                 retrying -= row.item.id
+                redraw()
+            }
+        }
+    }
+
+    /** Administration: Cancel on a queued row asks first. */
+    fun askCancel(jobId: String) {
+        val row = active.rows.firstOrNull { it.id == jobId && it.state == JobState.QUEUED } ?: return
+        if (closed || adminJobs == null) return
+        cancelQuestion = JobCancelQuestion(row.id, ServerAdminRules.cancelJobText(row))
+        redraw()
+    }
+
+    /** The answer to Cancel's question: [ok] cancels the job (`POST /api/admin/jobs/{id}/cancel`). */
+    fun answerCancel(ok: Boolean) {
+        val q = cancelQuestion ?: return
+        cancelQuestion = null
+        redraw()
+        val api = adminJobs ?: return
+        if (!ok) return
+        val row = active.rows.firstOrNull { it.id == q.jobId } ?: return
+        adminAction(row.id, row.item.id) {
+            api.cancelJob(row.id)
+            notice = ServerAdminRules.cancelledText(row.item.title)
+        }
+    }
+
+    /** Administration: Log opens a job's log (fetched now), Hide log closes it. */
+    fun toggleLog(jobId: String) {
+        val api = adminJobs ?: return
+        if (closed) return
+        if (logs.remove(jobId) != null) {
+            redraw()
+            return
+        }
+        scope.launch {
+            guarded {
+                val detail = api.job(jobId)
+                logs[jobId] = detail.log.orEmpty()
+                redraw()
+            }
+        }
+    }
+
+    /** An Administration action on a row ([block]), then the lists reload; its failure is the screen's error. */
+    private fun adminAction(jobId: String, itemId: String, block: suspend () -> Unit) {
+        if (closed || itemId in retrying) return
+        retrying += itemId
+        notice = null
+        redraw()
+        scope.launch {
+            try {
+                block()
+                error = null
+                refreshNow()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = message(e)
+            } finally {
+                retrying -= itemId
                 redraw()
             }
         }
@@ -246,7 +342,7 @@ class EncodesViewModel(
         s.loaded = true
         if (s === active) paused = page.paused
         redraw()
-        if (s === failed) lookUpRetries()
+        if (s === failed && adminJobs == null) lookUpRetries()
     }
 
     /** Asks the server once per failed item that may offer Retry whether it does for this user. */
@@ -288,6 +384,7 @@ class EncodesViewModel(
     private fun build(): EncodesState {
         val now = nowMs()
         return EncodesState(
+            intro = if (admin) ServerAdminRules.JOBS_INTRO else JobRules.INTRO,
             active = view(active, now),
             failed = view(failed, now),
             done = view(done, now),
@@ -295,6 +392,7 @@ class EncodesViewModel(
             paused = if (paused) JobRules.PAUSED_TEXT else null,
             error = error,
             notice = notice,
+            cancelQuestion = cancelQuestion,
         )
     }
 
@@ -319,8 +417,11 @@ class EncodesViewModel(
         progress = JobRules.progressOf(r),
         error = JobRules.errorOf(r),
         times = JobRules.timeLines(r, now, timeText),
-        canRetry = JobRules.mayOfferRetry(r) && retryable[r.item.id] == true,
+        canRetry = if (adminJobs != null) r.state == JobState.FAILED else JobRules.mayOfferRetry(r) && retryable[r.item.id] == true,
         retrying = r.item.id in retrying,
+        canCancel = adminJobs != null && r.state == JobState.QUEUED,
+        hasLog = adminJobs != null,
+        log = logs[r.id]?.let { it.ifEmpty { ServerAdminRules.NO_LOG } },
     )
 
     private fun message(e: Exception): String = (e as? ApiException)?.message?.ifEmpty { null } ?: e.message ?: FrameViewModel.ERROR

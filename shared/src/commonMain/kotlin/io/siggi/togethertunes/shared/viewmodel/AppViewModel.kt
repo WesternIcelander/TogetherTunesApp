@@ -143,6 +143,12 @@ class AppViewModel(
     private val jobsApi: (AccountSession) -> io.siggi.togethertunes.shared.jobs.JobsApi = { io.siggi.togethertunes.shared.jobs.SessionJobsApi(it) },
     /** Administration's server calls (tests pass fakes). */
     private val adminApi: (AccountSession) -> io.siggi.togethertunes.shared.admin.AdminApi = { io.siggi.togethertunes.shared.admin.SessionAdminApi(it) },
+    /** Administration's server half: settings, fonts, card images (tests pass fakes; null: only the people half). */
+    private val serverAdminApi: ((AccountSession) -> io.siggi.togethertunes.shared.admin.ServerAdminApi)? = { io.siggi.togethertunes.shared.admin.SessionServerAdminApi(it) },
+    /** Administration's Jobs (tests pass fakes; null: no Jobs). */
+    private val adminJobsApi: ((AccountSession) -> io.siggi.togethertunes.shared.jobs.AdminJobsApi)? = {
+        io.siggi.togethertunes.shared.jobs.SessionJobsApi(it.api, io.siggi.togethertunes.shared.jobs.SessionJobsApi.ADMIN_JOBS)
+    },
     /** This device's name for the sessions signed in here (Settings → Sessions). */
     deviceName: String? = null,
     /** The sign-in's two ways in (headsets and TVs lead with the code). */
@@ -431,6 +437,8 @@ class AppViewModel(
             jobsApi = jobsApi(session),
             adminApi = adminApi(session),
             adminStore = accountStore(session),
+            serverAdminApi = serverAdminApi?.invoke(session),
+            adminJobsApi = adminJobsApi?.invoke(session),
             onServers = { if ((mutableScreen.value as? AppScreen.Frame)?.frame === frame) openServers() },
         )
         mutableInUse.value = shown

@@ -9,8 +9,8 @@ import io.siggi.togethertunes.shared.session.AccountSession
 import kotlinx.serialization.Serializable
 
 // The encode jobs lists (the web's `jobs.ts` / `jobtext.ts`; ../plan/docs/library-and-ingest.md#encode-jobs-page):
-// `GET /api/jobs` (the items in the caller's library) and, for Administration later, `GET /api/admin/jobs` (every
-// job), with the same rows. The server checks every rule again.
+// `GET /api/jobs` (the items in the caller's library) and, for Administration's Jobs, `GET /api/admin/jobs` (every
+// job, with logs, Retry and Cancel), with the same rows. The server checks every rule again.
 
 /** Which list (`?state=`). */
 object JobListState {
@@ -78,8 +78,27 @@ interface JobsApi {
     suspend fun retryItem(id: String)
 }
 
-/** [JobsApi] through an account's API client; [base] is `/api/jobs` (the Encodes screen) or `/api/admin/jobs`. */
-class SessionJobsApi(private val api: ApiClient, private val base: String = USER_JOBS) : JobsApi {
+/** A job with its log's tail (`GET /api/admin/jobs/{id}`; only the log is read). */
+@Serializable
+data class JobDetail(val id: String = "", val log: String? = null)
+
+/** Administration's Jobs (*admin.jobs*): every job's log, Retry and Cancel, on `/api/admin/jobs`. */
+interface AdminJobsApi : JobsApi {
+    /** `GET <base>/{id}`: the job with its log. */
+    suspend fun job(id: String): JobDetail
+
+    /** `POST <base>/{id}/retry`: a failed job again (a new job of the same kind and tier). */
+    suspend fun retryJob(id: String)
+
+    /** `POST <base>/{id}/cancel`: drops a queued job. */
+    suspend fun cancelJob(id: String)
+}
+
+/**
+ * [JobsApi] through an account's API client; [base] is `/api/jobs` (the Encodes screen) or `/api/admin/jobs`
+ * ([ADMIN_JOBS], where the [AdminJobsApi] calls work; on `/api/jobs` the server has none).
+ */
+class SessionJobsApi(private val api: ApiClient, private val base: String = USER_JOBS) : AdminJobsApi {
     constructor(session: AccountSession) : this(session.api)
 
     override suspend fun jobs(state: String, cursor: String?, limit: Int): JobPage {
@@ -94,9 +113,18 @@ class SessionJobsApi(private val api: ApiClient, private val base: String = USER
 
     override suspend fun retryItem(id: String) = api.send(HttpMethod.Post, ITEMS + id.encodeURLPathPart() + "/retry")
 
+    override suspend fun job(id: String): JobDetail = api.request(HttpMethod.Get, base + "/" + id.encodeURLPathPart(), JobDetail.serializer())
+
+    override suspend fun retryJob(id: String) = api.send(HttpMethod.Post, base + "/" + id.encodeURLPathPart() + "/retry")
+
+    override suspend fun cancelJob(id: String) = api.send(HttpMethod.Post, base + "/" + id.encodeURLPathPart() + "/cancel")
+
     companion object {
         /** The Encodes screen's list: the items in the caller's library. */
         const val USER_JOBS = "/api/jobs"
+
+        /** Administration's Jobs: every job. */
+        const val ADMIN_JOBS = "/api/admin/jobs"
         private const val ITEMS = "/api/items/"
     }
 }

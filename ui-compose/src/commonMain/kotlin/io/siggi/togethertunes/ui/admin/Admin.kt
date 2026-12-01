@@ -34,29 +34,30 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import io.siggi.togethertunes.shared.nav.Route
 import io.siggi.togethertunes.shared.viewmodel.AdminRules as A
 import io.siggi.togethertunes.shared.viewmodel.AdminSection
 import io.siggi.togethertunes.shared.viewmodel.AdminViewModel
 import io.siggi.togethertunes.ui.frame.CoverImage
 
 // Administration (the web's `/admin/`; `admin.ts`), drawn from the shared AdminViewModel with Material 3 controls: the
-// sections the user's permissions allow as tabs (Users, Guests, Roles, Login providers, Audit log), each section's own
-// screen below. The wide layout shows it in the middle (the account menu's Administration), the narrow one in the
+// sections the user's permissions allow as tabs (Users, Guests, Roles, Login providers, Settings, Fonts, Card images,
+// Jobs, Audit log), each section's own screen below. The wide layout shows it in the middle (the account menu's Administration), the narrow one in the
 // Account tab's screen (a user's panel replaces the list there, with "All users" to go back).
 
 /** Administration in the wide layout's middle: the title, then [AdminContent]. */
 @Composable
-fun AdminScreen(vm: AdminViewModel, title: String, cover: CoverImage, modifier: Modifier = Modifier) {
+fun AdminScreen(vm: AdminViewModel, title: String, cover: CoverImage, modifier: Modifier = Modifier, onOpen: (Route) -> Unit = {}) {
     Column(modifier.verticalScroll(rememberScrollState()).padding(24.dp)) {
         Text(title, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.testTag("middle.title"))
         Spacer(Modifier.size(16.dp))
-        AdminContent(vm, cover, wide = true)
+        AdminContent(vm, cover, wide = true, onOpen = onOpen)
     }
 }
 
-/** The sections' tabs and the section shown (in a scrolling column or a list item). */
+/** The sections' tabs and the section shown (in a scrolling column or a list item); [onOpen] follows a job's item link. */
 @Composable
-fun AdminContent(vm: AdminViewModel, cover: CoverImage, wide: Boolean) {
+fun AdminContent(vm: AdminViewModel, cover: CoverImage, wide: Boolean, onOpen: (Route) -> Unit = {}) {
     val s by vm.state.collectAsState()
     Column(
         Modifier.fillMaxWidth().padding(horizontal = if (wide) 0.dp else 16.dp).widthIn(max = 1100.dp).testTag("admin"),
@@ -76,6 +77,13 @@ fun AdminContent(vm: AdminViewModel, cover: CoverImage, wide: Boolean) {
             AdminSection.ROLES -> RolesSection(vm.roles)
             AdminSection.PROVIDERS -> ProvidersSection(vm.providers, wide)
             AdminSection.AUDIT -> AuditSection(vm.audit, wide)
+            AdminSection.SETTINGS -> vm.settings?.let { SettingsSection(it, wide) }
+            AdminSection.FONTS -> vm.fonts?.let { FontsSection(it, wide) }
+            AdminSection.CARDS -> vm.cards?.let { CardsSection(it) }
+            AdminSection.JOBS -> vm.jobs?.let {
+                SectionTitle(io.siggi.togethertunes.shared.viewmodel.ServerAdminRules.JOBS_TITLE)
+                io.siggi.togethertunes.ui.encodes.EncodesContent(it, onOpen, wide, inset = false)
+            }
             null -> Unit
         }
     }

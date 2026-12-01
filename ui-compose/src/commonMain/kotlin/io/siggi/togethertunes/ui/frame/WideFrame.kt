@@ -561,7 +561,7 @@ private fun Middle(
     }
     val admin = actions.admin
     if (route is Route.Admin && admin != null) {
-        io.siggi.togethertunes.ui.admin.AdminScreen(admin, actions.title(route), cover, modifier.testTag("frame.middle"))
+        io.siggi.togethertunes.ui.admin.AdminScreen(admin, actions.title(route), cover, modifier.testTag("frame.middle"), onOpen = actions::navigate)
         return
     }
     manage?.page(route)?.let { vm ->

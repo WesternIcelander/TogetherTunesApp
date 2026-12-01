@@ -35,3 +35,18 @@ class DesktopZipPicker(private val title: String = io.siggi.togethertunes.shared
         onPicked(listOf(FileUploadSource(file)))
     }
 }
+
+/** Administration's uploads: the system's file dialog for one font (`.ttf`, `.otf`) or card image (`.png`, `.jpg`). */
+class DesktopAdminFilePicker : io.siggi.togethertunes.ui.admin.AdminFilePicker {
+    override fun pick(kind: io.siggi.togethertunes.ui.admin.AdminFileKind, onPicked: (UploadSource) -> Unit) {
+        val font = kind == io.siggi.togethertunes.ui.admin.AdminFileKind.FONT
+        val title = if (font) io.siggi.togethertunes.shared.viewmodel.ServerAdminRules.FONT_PICKER_TITLE else io.siggi.togethertunes.shared.viewmodel.ServerAdminRules.CARD_PICKER_TITLE
+        val endings = if (font) listOf(".ttf", ".otf") else listOf(".png", ".jpg", ".jpeg") // not-ui
+        val dialog = FileDialog(null as Frame?, title, FileDialog.LOAD)
+        dialog.isMultipleMode = false
+        dialog.setFilenameFilter { _, name -> endings.any { name.lowercase().endsWith(it) } }
+        dialog.isVisible = true
+        val file = dialog.files.orEmpty().firstOrNull { it.isFile } ?: return
+        onPicked(FileUploadSource(file))
+    }
+}

@@ -30,7 +30,7 @@ class AdminRulesTest {
         assertEquals(listOf(AdminSection.USERS, AdminSection.GUESTS, AdminSection.AUDIT), AdminRules.sections(me("admin.users")))
         assertEquals(listOf(AdminSection.ROLES), AdminRules.sections(me("admin.roles")))
         assertEquals(listOf(AdminSection.PROVIDERS), AdminRules.sections(me("admin.providers")))
-        assertEquals(AdminSection.entries, AdminRules.sections(me("admin.users", "admin.roles", "admin.providers", "admin.settings")))
+        assertEquals(AdminSection.entries, AdminRules.sections(me("admin.users", "admin.roles", "admin.providers", "admin.settings", "admin.jobs")))
         assertEquals(emptyList(), AdminRules.sections(Me(kind = "guest", permissions = listOf("admin.users"))))
         assertFalse(AdminRules.canViewIps(me("admin.users")))
         assertTrue(AdminRules.canViewIps(me("ip.view")))

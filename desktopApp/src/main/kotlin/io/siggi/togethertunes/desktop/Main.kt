@@ -116,6 +116,7 @@ private fun desktopApp(
             }
             val files = remember { DesktopFilePicker() }
             val zips = remember { DesktopZipPicker() }
+            val adminFiles = remember { DesktopAdminFilePicker() }
             // Drag and drop with other apps: files and links dropped in, songs dragged out as links.
             val density = androidx.compose.ui.platform.LocalDensity.current
             val currentDensity = androidx.compose.runtime.rememberUpdatedState(density.density)
@@ -123,6 +124,7 @@ private fun desktopApp(
             androidx.compose.runtime.CompositionLocalProvider(
                 io.siggi.togethertunes.ui.library.LocalFilePicker provides files,
                 io.siggi.togethertunes.ui.admin.LocalZipPicker provides zips,
+                io.siggi.togethertunes.ui.admin.LocalAdminFilePicker provides adminFiles,
                 io.siggi.togethertunes.ui.dnd.LocalSystemDragDrop provides drops,
             ) {
                 AppRoot(app, LoopbackLoginLauncher(), video = { m -> PlayerVideo(players, m) }, itemTools = itemTools)

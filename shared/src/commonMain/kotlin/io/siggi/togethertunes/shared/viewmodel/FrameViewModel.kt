@@ -340,6 +340,10 @@ class FrameViewModel(
     adminApi: io.siggi.togethertunes.shared.admin.AdminApi? = null,
     /** Where Administration remembers an unfinished zip upload (per account). */
     adminStore: KeyValueStore? = null,
+    /** Administration's server half (Settings, Fonts, Card images); with [adminJobsApi], null: only the people half. */
+    serverAdminApi: io.siggi.togethertunes.shared.admin.ServerAdminApi? = null,
+    /** Administration's Jobs. */
+    adminJobsApi: io.siggi.togethertunes.shared.jobs.AdminJobsApi? = null,
 ) {
     private val libraryApi: LibraryApi? = libraryApi
 
@@ -365,9 +369,12 @@ class FrameViewModel(
     /** The Encodes screen (the encode jobs of the user's library items), or null without a [JobsApi]. */
     val encodes: EncodesViewModel? = jobsApi?.let { EncodesViewModel(it, scope) }
 
-    /** Administration (Users, Guests, Roles, Login providers, Audit log), or null without an [AdminApi]. */
+    /** Administration (the people half, and the server half with its calls), or null without an [AdminApi]. */
     val admin: AdminViewModel? = adminApi?.let {
-        AdminViewModel(it, scope, adminHost(), adminStore ?: io.siggi.togethertunes.shared.prefs.MemoryKeyValueStore())
+        AdminViewModel(
+            it, scope, adminHost(), adminStore ?: io.siggi.togethertunes.shared.prefs.MemoryKeyValueStore(),
+            server = serverAdminApi, jobs = adminJobsApi,
+        )
     }
 
     /** Whether Administration was showing at the last redraw (it opens, loading its section, when it comes up). */

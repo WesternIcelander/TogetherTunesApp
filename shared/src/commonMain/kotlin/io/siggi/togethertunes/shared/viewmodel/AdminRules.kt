@@ -27,7 +27,15 @@ enum class AdminSection(val label: String, val permission: String) {
     GUESTS("Guests", AdminRules.ADMIN_USERS),
     ROLES("Roles", AdminRules.ADMIN_ROLES),
     PROVIDERS("Login providers", AdminRules.ADMIN_PROVIDERS),
+    SETTINGS("Settings", ServerAdminRules.ADMIN_SETTINGS),
+    FONTS("Fonts", ServerAdminRules.ADMIN_SETTINGS),
+    CARDS("Card images", ServerAdminRules.ADMIN_SETTINGS),
+    JOBS("Jobs", ServerAdminRules.ADMIN_JOBS),
     AUDIT("Audit log", AdminRules.ADMIN_USERS),
+    ;
+
+    /** The server half (Settings, Fonts, Card images, Jobs). */
+    val server: Boolean get() = this == SETTINGS || this == FONTS || this == CARDS || this == JOBS
 }
 
 object AdminRules {
@@ -36,10 +44,13 @@ object AdminRules {
     const val ADMIN_PROVIDERS = "admin.providers" // not-ui
     const val IP_VIEW = "ip.view" // not-ui
 
-    /** The sections [me] sees, in the web's tab order (Guests is the app's own, after Users). */
-    fun sections(me: Me?): List<AdminSection> {
+    /**
+     * The sections [me] sees, in the web's tab order (Guests is the app's own, after Users); [server] false leaves out
+     * the server half (an app without its calls).
+     */
+    fun sections(me: Me?, server: Boolean = true): List<AdminSection> {
         if (me == null || me.kind != ActorKind.USER) return emptyList()
-        return AdminSection.entries.filter { it.permission in me.permissions }
+        return AdminSection.entries.filter { it.permission in me.permissions && (server || !it.server) }
     }
 
     /** Whether [me] may see IP addresses (`ip.view`): only then are they shown, and the IP sessions offered. */

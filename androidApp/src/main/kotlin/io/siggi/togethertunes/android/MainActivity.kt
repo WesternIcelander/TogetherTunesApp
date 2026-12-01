@@ -111,6 +111,7 @@ class MainActivity : ComponentActivity() {
                 val itemTools = remember(picker) { ItemToolsEnv(previewVideo = { m -> PlayerVideo(previews, m) }, imagePicker = picker) }
                 val files = rememberAndroidFilePicker()
                 val zips = io.siggi.togethertunes.android.upload.rememberAndroidZipPicker()
+                val adminFiles = io.siggi.togethertunes.android.upload.rememberAndroidAdminFilePicker()
                 AskForNotifications(screen)
                 // The test tags as resource ids, so UiAutomator (the baseline profile generator, the scroll
                 // benchmark, tools/android-scrollperf.py) finds the screens' parts by their tags.
@@ -119,6 +120,7 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(
                     LocalFilePicker provides files,
                     io.siggi.togethertunes.ui.admin.LocalZipPicker provides zips,
+                    io.siggi.togethertunes.ui.admin.LocalAdminFilePicker provides adminFiles,
                     io.siggi.togethertunes.ui.dnd.LocalSystemDragDrop provides drops,
                 ) {
                     AppRoot(model, remember { launcher }, video = { m -> PlayerVideo(players, m) },
