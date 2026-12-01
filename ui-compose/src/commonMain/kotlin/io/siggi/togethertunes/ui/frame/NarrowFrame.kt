@@ -154,7 +154,9 @@ fun Frame(
 ) {
     val currentVideo by rememberUpdatedState(video)
     val movableVideo = remember { movableContentOf { m: Modifier -> currentVideo(m) } }
-    BoxWithConstraints(modifier.fillMaxSize()) {
+    // The playback keys work wherever nothing inside used the key (Space in a field stays a space).
+    KeyboardRoot(actions::playbackKey, modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
         val narrow = isNarrow(maxWidth.value)
         val currentOnNarrow by rememberUpdatedState(onNarrow)
         LaunchedEffect(narrow) { currentOnNarrow(narrow) }
@@ -163,6 +165,7 @@ fun Frame(
         } else {
             WideFrame(state, progress, nav.route, actions, movableVideo, Modifier.fillMaxSize(), cover, lists, items, manage)
         }
+    }
     }
 }
 
@@ -263,9 +266,9 @@ private fun screenTitle(top: NavEntry, actions: FrameActions): String = when (to
 
 @Composable
 private fun TopBar(nav: NavState, title: String, titleShown: Boolean, searchBar: Boolean, actions: FrameActions, cover: CoverImage) {
-    val alpha by animateFloatAsState(if (titleShown) 1f else 0f)
+    val alpha by animateFloatAsState(if (titleShown) 1f else 0f, motion(androidx.compose.animation.core.spring()))
     Row(
-        Modifier.testTag("narrow.topbar").fillMaxWidth().height(56.dp).padding(horizontal = 4.dp),
+        Modifier.testTag("narrow.topbar").fillMaxWidth().textHeight(56.dp).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val back = nav.back

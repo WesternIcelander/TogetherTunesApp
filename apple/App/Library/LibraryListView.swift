@@ -258,7 +258,7 @@ private struct MoreMenu: View {
             SongMenuItems(row: row, actions: actions)
         } label: {
             TTIcon(.more, size: 18)
-                .frame(width: 28, height: 28)
+                .frame(minWidth: 28, minHeight: 28)
                 .contentShape(Rectangle())
         }
         #if os(macOS)

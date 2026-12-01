@@ -228,6 +228,9 @@ interface FrameActions {
 
     /** Administration (null: it shows only its title). */
     val admin: io.siggi.togethertunes.shared.viewmodel.AdminViewModel? get() = null
+
+    /** A playback key nobody inside used ([io.siggi.togethertunes.shared.viewmodel.PlaybackKeys]); true: it did something. */
+    fun playbackKey(key: io.siggi.togethertunes.shared.viewmodel.PlaybackKey): Boolean = false
 }
 
 /** [vm]'s actions. */
@@ -272,6 +275,7 @@ fun frameActions(vm: FrameViewModel): FrameActions = object : FrameActions {
     override val settings: io.siggi.togethertunes.shared.viewmodel.SettingsViewModel? get() = vm.settings
     override val encodes: io.siggi.togethertunes.shared.viewmodel.EncodesViewModel? get() = vm.encodes
     override val admin: io.siggi.togethertunes.shared.viewmodel.AdminViewModel? get() = vm.admin
+    override fun playbackKey(key: io.siggi.togethertunes.shared.viewmodel.PlaybackKey): Boolean = vm.playbackKey(key)
 }
 
 /**
@@ -394,7 +398,7 @@ private val PANEL_WIDTH = 320.dp
 @Composable
 private fun Header(state: FrameState, route: Route, actions: FrameActions, cover: CoverImage) {
     Row(
-        Modifier.testTag("frame.header").fillMaxWidth().height(64.dp).padding(horizontal = 16.dp),
+        Modifier.testTag("frame.header").fillMaxWidth().textHeight(64.dp).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -524,7 +528,7 @@ private fun SideLink(label: String, selected: Boolean, badge: String? = null, ta
         badge = badge?.let { b -> { Text(b, style = MaterialTheme.typography.labelSmall) } },
         // The open room: the accent at 30 % over the background (ui.md, Accent colour).
         colors = NavigationDrawerItemDefaults.colors(selectedContainerColor = LocalTTColours.current.sidebarMark),
-        modifier = modifier.height(40.dp).testTag(tag),
+        modifier = modifier.textHeight(40.dp).testTag(tag),
     )
 }
 

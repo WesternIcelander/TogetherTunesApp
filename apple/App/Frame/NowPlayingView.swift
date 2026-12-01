@@ -263,6 +263,9 @@ struct NowPlayerScreen: View {
                         } else {
                             CoverView(url: player.coverUrl, size: CGFloat(size.artwork), headers: model.imageHeaders, kind: player.coverKind)
                                 .accessibilityElement()
+                                // VoiceOver: the cover of what plays (the title and artist follow below it).
+                                .accessibilityLabel(player.title)
+                                .accessibilityAddTraits(.isImage)
                                 .accessibilityIdentifier("narrow.np.artwork")
                                 .overlay {
                                     if player.moveHere {
@@ -319,7 +322,7 @@ private struct NowControlsView: View {
                     .accessibilityIdentifier("narrow.np.heart")
                 }
                 Button { menuShown = true } label: {
-                    TTIcon(.more, size: 24).frame(width: 32, height: 32)
+                    TTIcon(.more, size: 24).frame(minWidth: 32, minHeight: 32)
                 }
                 .accessibilityLabel(FT.MORE)
                 .accessibilityIdentifier("narrow.np.more")
@@ -350,7 +353,7 @@ private struct NowControlsView: View {
             .foregroundColor(.secondary)
             HStack(spacing: 36) {
                 Button { vm.previous() } label: {
-                    TTIcon(.prev, size: npIcon).frame(width: 56, height: 56)
+                    TTIcon(.prev, size: npIcon).frame(minWidth: 56, minHeight: 56)
                 }
                 .disabled(!controls)
                 .accessibilityLabel(FT.PREVIOUS)
@@ -374,7 +377,7 @@ private struct NowControlsView: View {
                     .accessibilityIdentifier("narrow.np.mute")
                 }
                 Button { vm.next() } label: {
-                    TTIcon(.next, size: npIcon).frame(width: 56, height: 56)
+                    TTIcon(.next, size: npIcon).frame(minWidth: 56, minHeight: 56)
                 }
                 .disabled(!controls)
                 .accessibilityLabel(FT.NEXT)

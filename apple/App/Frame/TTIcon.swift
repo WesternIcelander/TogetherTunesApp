@@ -5,10 +5,13 @@ import Shared
 /// rendered as a template) in a `size` square. It is drawn in the foreground style around it (the text colour, a
 /// button's tint, `.foregroundColor`), never the SVG's black, so it follows light and dark mode at once. Play, pause
 /// and stop fill only about 100 of their 256 inside their circle; beside other icons they are drawn
-/// `TTIcon.playSize(neighbour)` large. The image is decorative: the button around it carries the label.
+/// `TTIcon.playSize(neighbour)` large. The image is decorative: the button around it carries the label. It grows with
+/// Dynamic Type (at most 1.5 times).
 struct TTIcon: View {
     let name: IconName
     var size: CGFloat = 20
+    /// Dynamic Type: the icons grow with the text, up to 1.5 times (the bars and rows around them keep their layout).
+    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
 
     init(_ name: IconName, size: CGFloat = 20) {
         self.name = name
@@ -21,7 +24,7 @@ struct TTIcon: View {
             .resizable()
             .interpolation(.high)
             .scaledToFit()
-            .frame(width: size, height: size)
+            .frame(width: size * min(scale, 1.5), height: size * min(scale, 1.5))
     }
 
     /// The play / pause / stop icon's size beside icons of `neighbour` size (2.56 times, as on the web).

@@ -257,7 +257,7 @@ struct EntryRowView: View {
                 Menu { menuItems } label: {
                     TTIcon(.more, size: 18)
                         .foregroundColor(.secondary)
-                        .frame(width: 28, height: 28)
+                        .frame(minWidth: 28, minHeight: 28)
                         .contentShape(Rectangle())
                 }
                 .menuStyle(.borderlessButton)
@@ -320,7 +320,7 @@ struct EntryRowView: View {
 
     private func iconButton(_ icon: IconName, _ label: String, id: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            TTIcon(icon, size: 16).foregroundColor(.secondary).frame(width: 24, height: 24).contentShape(Rectangle())
+            TTIcon(icon, size: 16).foregroundColor(.secondary).frame(minWidth: 24, minHeight: 24).contentShape(Rectangle())
         }
         .help(label)
         .accessibilityLabel(label)
@@ -404,7 +404,7 @@ struct PersonRowView: View {
             Spacer(minLength: 0)
             if p.moderate {
                 Button { model.run { _ in vm.openPersonMenu(key: p.key) } } label: {
-                    TTIcon(.more, size: 18).foregroundColor(.secondary).frame(width: 28, height: 28).contentShape(Rectangle())
+                    TTIcon(.more, size: 18).foregroundColor(.secondary).frame(minWidth: 28, minHeight: 28).contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
                 .help(p.moderateLabel)

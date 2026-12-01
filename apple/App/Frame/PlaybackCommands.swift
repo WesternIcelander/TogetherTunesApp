@@ -1,16 +1,18 @@
 #if os(macOS)
 import AppKit
+#endif
 import Shared
 import SwiftUI
 
-/// The menu bar's Controls menu (macOS), like the player bar and by the same rights: Play / Pause (Space), Next
-/// (⌘→), Previous (⌘←), Volume Up (⌘↑), Volume Down (⌘↓), Mute (⌥⌘↓), and the ⋯ menu's items. The room decides; the
-/// server enforces every rule.
+/// The Controls menu (the Mac's menu bar; on an iPad with a keyboard the menu shown by holding ⌘, and the menu bar of
+/// iPadOS 26), like the player bar and by the same rights: Play / Pause (Space), Next (⌘→), Previous (⌘←), Volume Up
+/// (⌘↑), Volume Down (⌘↓), Mute (⌥⌘↓) (the shared `PlaybackKeys`), and the ⋯ menu's items. The room decides; the server
+/// enforces every rule.
 struct PlaybackCommands: Commands {
     @ObservedObject var app: AppModel
 
     var body: some Commands {
-        CommandMenu(PlaybackKeys.MENU) {
+        CommandMenu(PlaybackKeys.shared.MENU) {
             if let frame = app.frame {
                 PlaybackMenuItems(model: frame)
             } else {
@@ -24,25 +26,23 @@ struct PlaybackCommands: Commands {
 private struct PlaybackMenuItems: View {
     @ObservedObject var model: FrameModel
 
+    /// One playback key's item: its label (Play or Pause, Mute or Unmute), shortcut, and whether it does anything now.
+    private func key(_ k: PlaybackKey, _ player: PlayerBarState, _ shortcut: KeyEquivalent, _ mods: EventModifiers) -> some View {
+        Button(PlaybackKeys.shared.label(key: k, player: player)) { _ = model.viewModel.playbackKey(key: k) }
+            .keyboardShortcut(shortcut, modifiers: mods)
+            .disabled(!PlaybackKeys.shared.enabled(key: k, player: player))
+            .accessibilityIdentifier("controls." + k.name)
+    }
+
     var body: some View {
         let player = model.state.player
-        let controls = player.controls == .controls && player.hasRoom
-        Button(player.playLabel) { model.viewModel.playPause() }
-            .keyboardShortcut(.space, modifiers: [])
-            .disabled(!controls)
-        Button(FT.NEXT) { model.viewModel.next() }
-            .keyboardShortcut(.rightArrow, modifiers: .command)
-            .disabled(!controls)
-        Button(FT.PREVIOUS) { model.viewModel.previous() }
-            .keyboardShortcut(.leftArrow, modifiers: .command)
-            .disabled(!controls)
+        key(.playPause, player, .space, [])
+        key(.next, player, .rightArrow, .command)
+        key(.previous, player, .leftArrow, .command)
         Divider()
-        Button(PlaybackKeys.VOLUME_UP) { model.viewModel.setVolume(slider: min(100, player.volume + PlaybackKeys.VOLUME_STEP)) }
-            .keyboardShortcut(.upArrow, modifiers: .command)
-        Button(PlaybackKeys.VOLUME_DOWN) { model.viewModel.setVolume(slider: max(0, player.volume - PlaybackKeys.VOLUME_STEP)) }
-            .keyboardShortcut(.downArrow, modifiers: .command)
-        Button(player.muteLabel) { model.viewModel.toggleMute() }
-            .keyboardShortcut(.downArrow, modifiers: [.command, .option])
+        key(.volumeUp, player, .upArrow, .command)
+        key(.volumeDown, player, .downArrow, .command)
+        key(.mute, player, .downArrow, [.command, .option])
         ForEach(player.muteMenu, id: \.self) { kind in
             Button(kind.label) { model.viewModel.muteMenu(kind: kind) }
         }
@@ -65,16 +65,12 @@ private struct PlaybackMenuItems: View {
     }
 }
 
-/// The Controls menu's own texts.
-enum PlaybackKeys {
-    static let MENU = "Controls"
-    static let VOLUME_UP = "Increase Volume"
-    static let VOLUME_DOWN = "Decrease Volume"
-    static let VOLUME_STEP: Int32 = 10
-
-    /// While a text field is being typed in, the menu's keys (Space, ⌘← / ⌘→, ⌘↑ / ⌘↓) belong to the field: they
-    /// go straight to it instead of to the menu (a space in the search field never pauses the room).
-    static func installTextFieldPassThrough() {
+#if os(macOS)
+/// While a text field is being typed in, the menu's keys (Space, ⌘← / ⌘→, ⌘↑ / ⌘↓) belong to the field: they go
+/// straight to it instead of to the menu (a space in the search field never pauses the room). (On an iPad the system
+/// gives text input the priority over a key command itself.)
+enum TextFieldKeys {
+    static func installPassThrough() {
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             guard let window = event.window, window.firstResponder is NSTextView, isMenuKey(event) else { return event }

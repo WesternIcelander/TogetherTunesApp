@@ -38,7 +38,7 @@ struct ItemPlayerView: View {
             HStack(spacing: 10) {
                 Button { page.tool { $0.playPause() } } label: {
                     TTIcon(TTIcon.play(player.playing), size: 32)
-                        .frame(width: 32, height: 32)
+                        .frame(minWidth: 32, minHeight: 32)
                         .contentShape(Rectangle())
                 }
                 .accessibilityLabel(player.playing ? TT.PAUSE : TT.PLAY)

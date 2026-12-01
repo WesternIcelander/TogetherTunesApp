@@ -183,7 +183,7 @@ internal fun NowPlayingView(
                 now.qr?.let { QrOverlay(it, Modifier.fillMaxSize().testTag("now.qr")) }
             }
         }
-        AnimatedVisibility(shown, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopEnd)) {
+        AnimatedVisibility(shown, enter = fadeIn(motion(androidx.compose.animation.core.spring())), exit = fadeOut(motion(androidx.compose.animation.core.spring())), modifier = Modifier.align(Alignment.TopEnd)) {
             ForcedDarkTheme {
                 Surface(color = Color.Black.copy(alpha = 0.6f), contentColor = Color.White, shape = CircleShape, modifier = Modifier.padding(16.dp)) {
                     IconButton(onClick = exit, modifier = Modifier.testTag("now.close")) {
@@ -192,7 +192,7 @@ internal fun NowPlayingView(
                 }
             }
         }
-        AnimatedVisibility(shown, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter)) {
+        AnimatedVisibility(shown, enter = fadeIn(motion(androidx.compose.animation.core.spring())), exit = fadeOut(motion(androidx.compose.animation.core.spring())), modifier = Modifier.align(Alignment.BottomCenter)) {
             ForcedDarkTheme {
                 Surface(
                     color = Color.Black.copy(alpha = 0.6f),

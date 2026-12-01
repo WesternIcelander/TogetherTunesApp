@@ -801,6 +801,20 @@ class FrameViewModel(
         redraw()
     }
 
+    /** A playback key ([PlaybackKeys]); false when it does nothing now (the key is then left to others). */
+    fun playbackKey(key: PlaybackKey): Boolean {
+        val player = mutableState.value.player
+        if (!PlaybackKeys.enabled(key, player)) return false
+        when (key) {
+            PlaybackKey.PLAY_PAUSE -> playPause()
+            PlaybackKey.NEXT -> next()
+            PlaybackKey.PREVIOUS -> previous()
+            PlaybackKey.VOLUME_UP, PlaybackKey.VOLUME_DOWN -> setVolume(PlaybackKeys.volumeAfter(key, player.volume))
+            PlaybackKey.MUTE -> toggleMute()
+        }
+        return true
+    }
+
     /** The mute button's context menu. */
     fun muteMenu(kind: MuteMenuKind) {
         when (kind) {

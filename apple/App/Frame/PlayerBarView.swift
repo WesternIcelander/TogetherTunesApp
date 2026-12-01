@@ -141,7 +141,7 @@ private struct VolumeView: View {
             Button { vm.toggleMute() } label: {
                 TTIcon(TTIcon.speaker(player.muted), size: pbIcon)
                     .foregroundColor(player.muted ? .accentColor : .primary)
-                    .frame(width: 22)
+                    .frame(minWidth: 22)
             }
             .buttonStyle(.borderless)
             .help(player.muteHint)

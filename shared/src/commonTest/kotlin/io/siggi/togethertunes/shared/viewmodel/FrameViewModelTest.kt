@@ -574,6 +574,36 @@ class FrameViewModelTest {
     }
 
     @Test
+    fun playbackKeysByRights() = runTest {
+        val env = Env(this)
+        env.prefs.set(FrameViewModel.VOLUME_KEY, "95")
+        val vm = env.vm(start = Route.Room("lounge"))
+        vm.start()
+        val room = env.opened[0]
+        room.state.value = state()
+        assertTrue(vm.playbackKey(PlaybackKey.PLAY_PAUSE))
+        assertTrue(vm.playbackKey(PlaybackKey.NEXT))
+        assertTrue(vm.playbackKey(PlaybackKey.PREVIOUS))
+        assertEquals(listOf("pause", "next", "previous"), room.types())
+        assertTrue(vm.playbackKey(PlaybackKey.VOLUME_UP))
+        assertEquals(100, vm.state.value.player.volume)
+        assertFalse(vm.playbackKey(PlaybackKey.VOLUME_UP), "already at the top")
+        assertTrue(vm.playbackKey(PlaybackKey.VOLUME_DOWN))
+        assertEquals(90, vm.state.value.player.volume)
+        assertTrue(vm.playbackKey(PlaybackKey.MUTE))
+        assertTrue(vm.state.value.player.muted)
+        assertTrue(vm.playbackKey(PlaybackKey.MUTE))
+        assertFalse(vm.state.value.player.muted)
+        // without the controls: the keys are left alone and nothing is sent
+        room.state.value = state(you = RoomStateYou(identified = true))
+        assertFalse(vm.playbackKey(PlaybackKey.PLAY_PAUSE))
+        assertFalse(vm.playbackKey(PlaybackKey.NEXT))
+        assertEquals(3, room.sent.size)
+        assertTrue(vm.playbackKey(PlaybackKey.VOLUME_DOWN), "the volume is the listener's own")
+        env.scope.cancel()
+    }
+
+    @Test
     fun volumeIsSquaredAndRememberedAndMuteUntilEndOfSongEnds() = runTest {
         val env = Env(this)
         env.prefs.set(FrameViewModel.VOLUME_KEY, "50")

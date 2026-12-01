@@ -129,10 +129,21 @@ private fun desktopApp(
         window.minimumSize = java.awt.Dimension(640, 480)
         // The Windows media controls belong to the window.
         LaunchedEffect(window) { mediaControls.attachWindow(window) }
+        // The OS's reduced motion: read at the start and whenever the window comes back (the settings may have changed).
+        val reduceMotion = androidx.compose.runtime.remember { kotlinx.coroutines.flow.MutableStateFlow(false) }
+        val motionScope = androidx.compose.runtime.rememberCoroutineScope()
+        val readMotion = {
+            motionScope.launch(kotlinx.coroutines.Dispatchers.IO) { reduceMotion.value = ReducedMotion.read() }
+            Unit
+        }
+        LaunchedEffect(Unit) { readMotion() }
         // Back in the window: the appearance may have changed elsewhere (the web, another device).
         androidx.compose.runtime.DisposableEffect(window) {
             val focus = object : java.awt.event.WindowAdapter() {
-                override fun windowGainedFocus(e: java.awt.event.WindowEvent?) = app.refreshAppearance()
+                override fun windowGainedFocus(e: java.awt.event.WindowEvent?) {
+                    app.refreshAppearance()
+                    readMotion()
+                }
             }
             window.addWindowFocusListener(focus)
             onDispose { window.removeWindowFocusListener(focus) }
@@ -154,6 +165,7 @@ private fun desktopApp(
                 io.siggi.togethertunes.ui.admin.LocalAdminFilePicker provides adminFiles,
                 io.siggi.togethertunes.ui.dnd.LocalSystemDragDrop provides drops,
                 LocalDiscordStatus provides discord,
+                io.siggi.togethertunes.ui.frame.LocalReduceMotion provides reduceMotion.collectAsState().value,
             ) {
                 AppRoot(app, LoopbackLoginLauncher(), video = { m -> PlayerVideo(players, m) }, itemTools = itemTools)
                 discord?.let { DiscordStatusPrompt(it) }

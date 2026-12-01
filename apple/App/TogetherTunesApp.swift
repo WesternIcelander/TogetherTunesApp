@@ -19,7 +19,7 @@ struct TogetherTunesApp: App {
         Task { @MainActor in AppearanceSwitch.startIfAsked() }
         #endif
         #if os(macOS)
-        PlaybackKeys.installTextFieldPassThrough()
+        TextFieldKeys.installPassThrough()
         #endif
     }
 
@@ -51,6 +51,7 @@ struct TogetherTunesApp: App {
         }
         .commands {
             SidebarToggleCommands(app: app)
+            PlaybackCommands(app: app)
         }
         #endif
     }
@@ -91,7 +92,7 @@ private struct SidebarToggleCommand: View {
 
     var body: some View {
         Button(model.sidebarHidden ? "Show Sidebar" : "Hide Sidebar") {
-            withAnimation { model.sidebarHidden.toggle() }
+            withMotion { model.sidebarHidden.toggle() }
         }
         .keyboardShortcut("s", modifiers: [.control, .command])
     }

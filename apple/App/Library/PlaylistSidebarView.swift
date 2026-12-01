@@ -126,7 +126,7 @@ struct PlaylistRowView: View {
             } label: {
                 TTIcon(.more, size: 18)
                     .foregroundColor(.secondary)
-                    .frame(width: 32, height: 32)
+                    .frame(minWidth: 32, minHeight: 32)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.borderless)

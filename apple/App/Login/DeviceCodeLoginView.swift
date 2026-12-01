@@ -83,13 +83,17 @@ struct DeviceCodeLoginView: View {
 
 private struct ShowingCodeView: View {
     let state: DeviceLoginState.ShowingCode
+    /// The code's size follows Dynamic Type.
+    @ScaledMetric(relativeTo: .largeTitle) private var codeSize: CGFloat = 48
 
     var body: some View {
         let vm = DeviceLoginViewModel.companion
         Text("\(vm.OPEN_LINK) \(state.linkText) \(vm.ENTER_CODE)")
             .multilineTextAlignment(.center)
         Text(state.userCode)
-            .font(.system(size: 48, weight: .bold, design: .monospaced))
+            .font(.system(size: codeSize, weight: .bold, design: .monospaced))
+            .minimumScaleFactor(0.5)
+            .lineLimit(1)
             .textSelection(.enabled)
             .accessibilityIdentifier("deviceLogin.userCode")
         Text(vm.HINT)

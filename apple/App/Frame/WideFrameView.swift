@@ -188,7 +188,7 @@ private struct SidebarButton: View {
     var body: some View {
         let label = model.sidebarHidden ? "Show Sidebar" : "Hide Sidebar"
         Button {
-            withAnimation { model.sidebarHidden.toggle() }
+            withMotion { model.sidebarHidden.toggle() }
         } label: {
             Label(label, systemImage: "sidebar.left")
         }
