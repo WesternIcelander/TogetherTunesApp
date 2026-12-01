@@ -695,6 +695,25 @@ Every step here ports a DOM-free web module (`../web/src/*.ts`) so the app behav
     - simulator builds and tests are unchanged (iOS unit tests, the macOS scheme);
     - a device build (`generic/platform=iOS`) signs with the team. If Xcode can't sign without a signed-in Apple account or a device, note that, and Siggi checks it when installing.
   - No secrets are committed. Signing for TestFlight and notarization stays in A11.
+- [ ] Android scrolling performance (Siggi, 2026-12-01: "Framerate is low when I scroll up/down on my Pixel", Pixel 7 Pro, a debug build from `installDebug`):
+  - **A release-like build to measure with:**
+    - a `profile` build type: `initWith(release)`, not debuggable, R8 minify and resource shrinking on with the keep rules the app needs, signed with the debug key (local use only; real signing stays in A11);
+    - `tools/install-device.sh android --profile` installs it.
+    - Debug builds of Compose are known to be much slower (debuggable ART, no R8), so measure only on this build.
+  - **Measure** without new dependencies:
+    - `adb shell dumpsys gfxinfo io.siggi.togethertunes framestats` (janky frames, 50th/90th/99th percentiles) while scripted flings run over the long lists on the emulator: the library songs list, a long playlist, the queue, the rooms list;
+    - with a song playing and without (the room's position updates);
+    - plus Compose UI tests with `composeTestRule.mainClock`, or recomposition counts (`Recomposer` / layout inspector counters) for the rows.
+    - Note the numbers before and after.
+  - **Fix what the measurement shows.** Likely causes to check first:
+    - the playback position (and other high-rate `StateFlow`s) read too high up, recomposing every row many times a second while playing: read it only in the player bar, the seek bar and the current row, with `derivedStateOf` or lambdas;
+    - `LazyColumn` items without stable `key`s and `contentType`;
+    - unstable row parameters (lists, view-model objects) preventing skipping, so use immutable/stable models;
+    - covers decoded at full size (Coil `size` set to the row's size);
+    - work in composition (formatting, sorting, filtering per frame) moved into the view model.
+  - **Baseline profile:** only if Siggi approves `androidx.profileinstaller`, and `androidx.benchmark` for generating it (not pre-approved; asked 2026-12-01). Without the approval, leave it out and note it.
+  - **The same check on the desktop app** (Compose Desktop, the same screens) for the recomposition causes, since they share `ui-compose`.
+  - **Manual:** Siggi checks the `profile` build on the Pixel. Mark that part `[?]` if it's the only thing left.
 - [ ] Siggi's icons and missing-cover pictures in every app (Siggi, 2026-11-30; server commit `6256d54`): the graphics in `../web/static/img/icons/*.svg` and `../web/static/img/cover/*.png` replace the system symbols and the placeholder covers the apps have used so far (CLAUDE.md, Look native).
   - **First, `tools/ios-uitests.sh`** (Siggi, 2026-11-30; CLAUDE.md, Commands), built from the fix step's runner scripts and used for this step's own UI test runs:
     - one `xcodebuild build-for-testing`, then `test-without-building` on the iPhone 17 and the iPad Pro 13-inch (M5) in parallel;
