@@ -700,6 +700,39 @@ Every step here ports a DOM-free web module (`../web/src/*.ts`) so the app behav
   - **Tests:** the mapping tests, Compose UI tests and XCUITests touched, and screenshots of the wide and narrow layouts in light and dark mode (in the notes as scratchpad paths).
   - Later steps (A7 onwards) use these icons as well.
 
+- [ ] Accent colour, heart colours and logo in every app (Siggi, 2026-11-30, relayed by the `TogetherTunes` session; server `911f953`; `../plan/docs/api.md#user-preference-colours`, `../plan/docs/apps.md`, `../plan/docs/ui.md` Preferences). Applying the preferences comes here, so A7 onwards is built with them; the settings controls come in A8.
+  - **The preferences:** `accent`, `heartLiked`, `heartUnliked` and `logo` in `GET /api/me/settings` (bearer).
+    - They're kept per account in the offline database, so the last values apply offline and at launch before the request returns.
+    - They're refreshed when the app comes to the foreground and after the user changes them (A8). A change applies at once, without a restart.
+  - **Shared `colour` module** (`shared/`, a port of `../web/src/colour.ts` with all of its `colour.test.mjs` cases, plus the examples in api.md, e.g. simple `h 60, s 100` → light `#7a7a00`, dark `#ffff00`; `h 0, s 0` → `#757575` / `#858585`):
+    - parsing (a value that isn't understood falls back to the default, as on the web);
+    - HSL / HSB / RGB conversions, WCAG contrast, and the simple-mode search from lightness 50 against the light `#ffffff` and dark `#1c1b22` backgrounds to 4.5:1;
+    - advanced mode used as given, `toAdvanced` / `toSimple`, and the swatches.
+    - The app computes **the same colours as the web** for both schemes.
+  - **Accent:**
+    - `"default"` keeps the platform's own tint: the system accent on Apple, the Material default on Android and desktop.
+    - A custom accent replaces it in the scheme being shown: SwiftUI `.tint` and `accentColor`, Compose `MaterialTheme.colorScheme.primary` and the colours derived from it, for light and dark.
+    - It colours what the web's accent colours: links, the selected tab and highlights, sliders (seek and volume), focus rings, drop lines, the trim handles, and the **play / pause button** (player bar, mini player, Now Playing).
+    - Colours with a fixed meaning (errors, warnings, the current-item highlight, letter avatars) don't follow it.
+  - **Hearts:** Siggi's `heart_full` / `heart_empty` icons (the icons step) drawn in `heartLiked` / `heartUnliked`:
+    - `"text"` is the scheme's text colour;
+    - `"pink"` is `#d81b60`;
+    - `"accent"` is the accent shown (the platform tint when `"default"`);
+    - or a colour, per scheme.
+    - Defaults: liked `pink`, unliked `text`.
+  - **Logo:** `tools/sync-graphics.sh` also brings `../web/static/img/logo128.png` and `logo-flat.svg`.
+    - `"default"` shows the colour logo, never tinted.
+    - `"flat"` shows the flat logo as a template in the accent colour.
+    - Shown where the apps show the logo: the wide header, the narrow top bar where it has one, and the sign-in screen.
+    - The app icon itself never changes.
+  - **Light / dark:** everything follows the scheme shown (system, or the Appearance setting) and switches with it at once, like the icons.
+  - **Tests:**
+    - the colour cases (`:shared:jvmTest`, `iosSimulatorArm64Test`);
+    - the preference parsing and the offline cache;
+    - Compose UI tests and XCUITests reading a custom accent's and a heart's drawn colour in light and dark;
+    - screenshots of the wide and narrow layouts with a custom accent and the flat logo, in both schemes (scratchpad paths in the notes).
+  - **Server:** test-server users get these preferences with `PATCH /api/me/settings`. Needs server `911f953` or later, which `tools/testserver.sh` builds from `../`.
+
 ## A7 — Search, online search and uploads
 
 - [ ] Compose search, with the shared search view models (`searchdrop.ts`, `ytsearch.ts`):
@@ -730,6 +763,15 @@ Every step here ports a DOM-free web module (`../web/src/*.ts`) so the app behav
 
 - [ ] Compose settings, with the shared settings view models (`account.ts`, `prefsclient.ts`, `accountdelete.ts`, `invites.ts`):
   - Preferences: the double-tap/double-click action, Appearance (Match System / Light / Dark, applied in the app), and debug mode with Send diagnostics.
+  - **Accent colour, heart colours and logo** (Siggi, 2026-11-30; `../plan/docs/ui.md` Preferences, `../web/src/colourpicker.ts`, applied by the step after Gate A6):
+    - **Accent:** Default or Custom.
+    - **Each heart:** Text colour, Pink, Match accent or Custom.
+    - **Logo:** Colour logo, or Flat logo in the accent colour.
+    - Each colour has a **Default** button and a preview on the light and the dark background side by side.
+    - **Custom** offers the preset swatches, **Simple** (hue and saturation; the app picks a readable brightness per scheme) and **Advanced** (HSB for light and for dark, used as given, with a warning below 4.5:1, never blocked). Simple → Advanced starts from the derived values.
+    - Sliders preview while dragging and save (`PATCH /api/me/settings`) when let go.
+    - The platform's own controls are used (SwiftUI `Slider`, `ColorPicker` is not used since the values are HSL/HSB with the contrast rule; Compose Material 3 sliders).
+    - The wording follows the web's labels.
   - Account: display name, the profile picture (upload a square crop, remove), change password, linked logins, delete account.
   - Sessions: the list (this device marked), Revoke, Log out everywhere else.
   - Invites: create (Valid for, note), the link shown once with Copy / Share, the list, Revoke.
@@ -1071,3 +1113,4 @@ Each step's notes go under the step (indented): `Commit abc1234.`, the tests run
 - 2026-11-29: **Discord status** (Siggi): desktop only (macOS, Windows, Linux), shown as media (Listening for songs and music videos, Watching for other videos), never as a game. It shows the title, the artist, a progress bar and the artwork (the public `cover.jpg` URL, only for public `https` servers), never the room's name. It asks once when Discord is first detected, and after that only the setting switches it. "Discord" is the one allowed service name, only in this feature's strings (`// ui-allow: Discord`). Mobile can't do it without Discord's SDK (not approved). Discord application ID `1576739349901606933`. Steps are in A9.
 - 2026-11-30: **Siggi's own icons and missing-cover pictures** (server `6256d54`) are used in every app instead of the system symbols (Siggi: "All of them everywhere"). System symbols are only for things without an icon of Siggi's. The step is right after Gate A6, so the screens built in A4–A6 are switched before A7.
 - 2026-11-30: **Play while downloading** (Siggi): players read through the app's own range cache, so a file is downloaded once. The order is the moov first, then the playback position, then the rest of the file in the background. Partial files are sparse with a block map. There's one adapter per player: AVPlayer's resource loader, an ExoPlayer `DataSource`, and mpv's stream callbacks. The steps are in A10.
+- 2026-12-01: **Accent colour, heart colours and logo** (Siggi, relayed by the `TogetherTunes` session, server `911f953`): applied in a step after the icons step (shared port of `colour.ts`, the same colours as the web; `"default"` accent keeps the platform tint). The settings controls are in A8.
