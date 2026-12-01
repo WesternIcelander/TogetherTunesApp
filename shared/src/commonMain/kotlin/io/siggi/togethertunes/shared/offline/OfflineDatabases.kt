@@ -40,15 +40,21 @@ class OfflineDatabases(private val dir: String, private val drivers: OfflineDriv
     companion object {
         private val SIDE_FILES = listOf("", "-journal", "-wal", "-shm")
 
-        /** `offline-<first 16 bytes of SHA-256(serverId \n userId) in hex>.db`: safe on every file system. */
-        fun fileName(serverId: String, userId: String): String {
+        /** `offline-<accountKey>.db`: safe on every file system. */
+        fun fileName(serverId: String, userId: String): String = "offline-" + accountKey(serverId, userId) + ".db"
+
+        /**
+         * The account's name in file names (its database, its media folders): the first 16 bytes of
+         * SHA-256(serverId \n userId) in hex.
+         */
+        fun accountKey(serverId: String, userId: String): String {
             val hash = platformSha256((serverId + "\n" + userId).encodeToByteArray())
             val hex = StringBuilder()
             for (i in 0 until 16) {
                 val b = hash[i].toInt() and 0xff
                 hex.append(HEX[b shr 4]).append(HEX[b and 0xf])
             }
-            return "offline-$hex.db"
+            return hex.toString()
         }
 
         private const val HEX = "0123456789abcdef"

@@ -99,6 +99,8 @@ class MainActivity : ComponentActivity() {
             signInChoices = profile.signInChoices,
             // The offline databases, one per server and account (PLAN.md A10), not backed up.
             offlineDatabases = OfflineDatabases(File(noBackupFilesDir, "offline").path, AndroidOfflineDriverFactory(this)), // not-ui
+            // Their media: pinned in noBackupFilesDir/media, cached in cacheDir/media (PLAN.md A10).
+            offlineMedia = io.siggi.togethertunes.shared.offline.MediaStores.forPlatform(io.siggi.togethertunes.shared.offline.MediaPlatform(this)),
         )
         app = model
         model.start()

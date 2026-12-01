@@ -68,7 +68,9 @@ final class AppModel: ObservableObject {
             offlineDatabases: OfflineDatabases(
                 dir: support.appendingPathComponent("Offline", isDirectory: true).path,
                 drivers: NativeOfflineDriverFactory()
-            )
+            ),
+            // Their media: pinned in Application Support/TogetherTunes/Media, cached in Caches/TogetherTunes/Media.
+            offlineMedia: MediaStores.companion.forPlatform(platform: MediaPlatform())
         )
         servers = ServersModel(viewModel: viewModel.servers)
         #if os(macOS)

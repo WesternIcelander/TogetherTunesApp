@@ -86,7 +86,11 @@ class AppViewModelTest {
         val dispatcher = Dispatchers.Default.limitedParallelism(1)
         val scope = CoroutineScope(SupervisorJob() + dispatcher)
 
-        fun app(sessions: SessionManager = this.sessions) = AppViewModel(
+        fun app(
+            sessions: SessionManager = this.sessions,
+            offline: io.siggi.togethertunes.shared.offline.OfflineDatabases? = null,
+            media: io.siggi.togethertunes.shared.offline.MediaStores? = null,
+        ) = AppViewModel(
             serverList = list,
             tokens = tokens,
             sessions = sessions,
@@ -100,6 +104,8 @@ class AppViewModelTest {
             checker = ServerChecker(engine),
             appLogin = { AppLogin(engine) },
             apiEngine = engine,
+            offlineDatabases = offline,
+            offlineMedia = media,
         )
 
         private fun MockRequestHandleScope.answer(request: HttpRequestData) = run {
@@ -209,6 +215,85 @@ class AppViewModelTest {
         f.onVm { frame.refreshLibrary() }
         val signIn = f.await<AppScreen.SignIn>(app)
         assertIs<AppScreen.SignIn>(signIn)
+        f.onVm { app.close() }
+        f.close()
+    }
+
+    /** The offline database and both media stores of [userId] on [serverId] exist (on the real file system). */
+    private class OfflineData(
+        val dbs: io.siggi.togethertunes.shared.offline.OfflineDatabases,
+        val stores: io.siggi.togethertunes.shared.offline.MediaStores,
+    ) {
+        private val files = stores.files
+
+        /** Puts a file in each of the account's stores. */
+        fun fill(serverId: String, userId: String) {
+            for (kind in io.siggi.togethertunes.shared.offline.MediaStoreKind.entries) {
+                // Another item in each store (the same file in both would be a duplicate, which the media check deletes).
+                val dir = stores.accountDir(kind, serverId, userId) + "/item-" + kind.wire + "/1"
+                files.createDirectories(dir)
+                // Not through a temporary file: the frame's media check (running now) deletes those as leftovers.
+                files.createSparse("$dir/audio.m4a", 3)
+            }
+        }
+
+        fun present(serverId: String, userId: String): List<Boolean> =
+            listOf(files.exists(dbs.path(serverId, userId))) +
+                io.siggi.togethertunes.shared.offline.MediaStoreKind.entries.map {
+                    files.exists(stores.accountDir(it, serverId, userId) + "/item-" + it.wire + "/1/audio.m4a")
+                }
+
+        suspend fun awaitGone(serverId: String, userId: String) = withContext(Dispatchers.Default) {
+            withTimeout(5_000) { while (present(serverId, userId).any { it }) kotlinx.coroutines.delay(10) }
+        }
+
+        companion object {
+            fun make(): OfflineData {
+                val dir = io.siggi.togethertunes.shared.servers.testTempDir() + "/app-offline-" + kotlin.random.Random.nextLong(Long.MAX_VALUE)
+                val files = io.siggi.togethertunes.shared.offline.platformMediaFileSystem()
+                return OfflineData(
+                    io.siggi.togethertunes.shared.offline.OfflineDatabases("$dir/db", io.siggi.togethertunes.shared.offline.testDriverFactory()),
+                    io.siggi.togethertunes.shared.offline.MediaStores(io.siggi.togethertunes.shared.offline.MediaRoots("$dir/pinned", "$dir/cache"), files),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun loggingOutDeletesTheAccountsOfflineDatabaseAndMedia() = runTest {
+        val f = Fixture()
+        val data = OfflineData.make()
+        val app = f.app(offline = data.dbs, media = data.stores)
+        f.onVm { app.start() }
+        val frame = f.signIn(app).frame
+        val s1 = f.list.state.value.servers.single().id
+        data.fill(s1, "u1")
+        assertEquals(listOf(true, true, true), data.present(s1, "u1"), "the database opened with the frame")
+        f.onVm { frame.account(AccountAction.LOG_OUT) }
+        f.await<AppScreen.SignIn>(app)
+        data.awaitGone(s1, "u1")
+        f.onVm { app.close() }
+        f.close()
+    }
+
+    @Test
+    fun a401KeepsTheOfflineDataAndRemovingTheServerDeletesIt() = runTest {
+        val f = Fixture()
+        val data = OfflineData.make()
+        val app = f.app(offline = data.dbs, media = data.stores)
+        f.onVm { app.start() }
+        val frame = f.signIn(app).frame
+        val s1 = f.list.state.value.servers.single().id
+        data.fill(s1, "u1")
+        f.meStatus = HttpStatusCode.Unauthorized
+        f.onVm { frame.refreshLibrary() }
+        val signIn = f.await<AppScreen.SignIn>(app)
+        // Signed out by the server: the account stays (to sign in again) and so do its data.
+        withContext(Dispatchers.Default) { kotlinx.coroutines.delay(100) }
+        assertEquals(listOf(true, true, true), data.present(s1, "u1"))
+        assertEquals("u1", f.list.state.value.servers.single().accounts.single().userId)
+        f.onVm { signIn.servers.removeServer(s1) }
+        data.awaitGone(s1, "u1")
         f.onVm { app.close() }
         f.close()
     }

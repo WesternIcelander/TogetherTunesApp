@@ -8,6 +8,8 @@ import io.siggi.togethertunes.shared.colour.SettingsSource
 import io.siggi.togethertunes.shared.alone.ApiPlaysSender
 import io.siggi.togethertunes.shared.alone.KeyValuePlayQueueStorage
 import io.siggi.togethertunes.shared.alone.PlayReporter
+import io.siggi.togethertunes.shared.offline.MediaStore
+import io.siggi.togethertunes.shared.offline.MediaStores
 import io.siggi.togethertunes.shared.offline.OfflineDatabases
 import io.siggi.togethertunes.shared.offline.OfflinePlayQueueStorage
 import io.siggi.togethertunes.shared.offline.OfflineStore
@@ -173,6 +175,11 @@ class AppViewModel(
     apiEngine: HttpClientEngine? = null,
     /** The offline databases, one per server and account (PLAN.md A10); null: none (the plays to report stay in the prefs). */
     private val offlineDatabases: OfflineDatabases? = null,
+    /**
+     * The accounts' media stores, pinned and cached (PLAN.md A10); null: none. Signing out or removing a server deletes
+     * the account's stores with its offline database.
+     */
+    private val offlineMedia: MediaStores? = null,
 ) {
     private var ownsScope = false
 
@@ -184,7 +191,8 @@ class AppViewModel(
      * [onFullscreen] is the player bar's Fullscreen (the window on macOS). [previews] makes the item page's own
      * player (the trim preview; apart from [players], so its picture is never the room's), used on the main
      * thread; null: no page player. [uploadTransport] sends the uploads' chunks (the background session on iOS).
-     * [offlineDatabases]: the accounts' offline databases (Application Support, `NativeOfflineDriverFactory`).
+     * [offlineDatabases]: the accounts' offline databases (Application Support, `NativeOfflineDriverFactory`);
+     * [offlineMedia]: their media stores (`MediaStores.forPlatform`).
      */
     constructor(
         serverListPath: String,
@@ -197,6 +205,7 @@ class AppViewModel(
         previews: (() -> PreviewPlayer)?,
         uploadTransport: UploadTransport?,
         offlineDatabases: OfflineDatabases?,
+        offlineMedia: MediaStores?,
     ) : this(
         ServerList(FileServerListStorage(serverListPath), tokens),
         tokens,
@@ -207,6 +216,7 @@ class AppViewModel(
         previews,
         uploadTransport,
         offlineDatabases,
+        offlineMedia,
     ) {
         ownsScope = true
     }
@@ -221,7 +231,8 @@ class AppViewModel(
         previews: (() -> PreviewPlayer)?,
         uploadTransport: UploadTransport?,
         offlineDatabases: OfflineDatabases?,
-    ) : this(serverList, tokens, SessionManager(serverList, tokens), playback, scope, deviceName, onFullscreen, previews, uploadTransport, offlineDatabases)
+        offlineMedia: MediaStores?,
+    ) : this(serverList, tokens, SessionManager(serverList, tokens), playback, scope, deviceName, onFullscreen, previews, uploadTransport, offlineDatabases, offlineMedia)
 
     private constructor(
         serverList: ServerList,
@@ -234,6 +245,7 @@ class AppViewModel(
         previews: (() -> PreviewPlayer)?,
         uploadTransport: UploadTransport?,
         offlineDatabases: OfflineDatabases?,
+        offlineMedia: MediaStores?,
     ) : this(
         serverList = serverList,
         tokens = tokens,
@@ -247,6 +259,7 @@ class AppViewModel(
         uploadTransport = uploadTransport,
         deviceName = deviceName,
         offlineDatabases = offlineDatabases,
+        offlineMedia = offlineMedia,
     )
 
     private val windowId: String = windowId ?: stableWindowId()
@@ -272,8 +285,18 @@ class AppViewModel(
 
     /** The offline databases opened (one per account, kept open while the app runs) and the sync of the account in use. */
     private val offlineStores = HashMap<AccountKey, OfflineStore>()
+
+    /** The accounts' media stores opened (on their offline databases). */
+    private val mediaStores = HashMap<AccountKey, MediaStore>()
+
+    /** The accounts in the server list, as last seen ([watchAccounts]): one gone has its offline data deleted. */
+    private var knownAccounts: Set<AccountKey>? = null
+    private var accountsJob: Job? = null
     private var offlineSync: OfflineSync? = null
     private var offlineSyncJob: Job? = null
+
+    /** Whose database [offlineSync] keeps. */
+    private var offlineSyncAccount: AccountKey? = null
 
     /** Each account's place in the app (the frame's history), kept while switching between accounts. */
     private val navigators = HashMap<AccountKey, Navigator>()
@@ -440,6 +463,7 @@ class AppViewModel(
             } catch (_: Exception) {
                 // The sign-in screen shows the list's problem.
             }
+            watchAccounts()
             switching = false
             pendingLink?.let { link ->
                 pendingLink = null
@@ -537,6 +561,73 @@ class AppViewModel(
         return opened
     }
 
+    /** [session]'s media store on its offline database [offline], opened on first use; null without either. */
+    private fun mediaStore(session: AccountSession, offline: OfflineStore?): MediaStore? {
+        val stores = offlineMedia ?: return null
+        if (offline == null) return null
+        val key = AccountKey(session.serverId, session.userId)
+        return mediaStores.getOrPut(key) { stores.open(session.serverId, session.userId, offline) }
+    }
+
+    /**
+     * The media store's index and folders brought together (files the OS deleted behind the app's back, leftovers of
+     * a crash) and the cache kept under its limit, in the background when the account's frame opens.
+     */
+    private fun checkMedia(media: MediaStore) {
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    media.check()
+                    media.evict()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Checked again next time.
+            }
+        }
+    }
+
+    /**
+     * Follows the server list once it is read: an account that leaves it (signed out, its server removed) has its
+     * offline database and both media stores deleted. A `401` keeps the account in the list (signed out, to sign in
+     * again), so its data stay for it; another account has its own and starts empty.
+     */
+    private fun watchAccounts() {
+        if (offlineDatabases == null && offlineMedia == null) return
+        accountsJob?.cancel()
+        accountsJob = scope.launch {
+            serverList.state.collect { st ->
+                val now = st.servers.flatMap { s -> s.accounts.map { AccountKey(s.id, it.userId) } }.toSet()
+                val before = knownAccounts
+                knownAccounts = now
+                if (before != null) for (gone in before - now) deleteOfflineData(gone)
+            }
+        }
+    }
+
+    /** Deletes [key]'s offline database and media (its store closed first). */
+    private suspend fun deleteOfflineData(key: AccountKey) {
+        mediaStores.remove(key)
+        val store = offlineStores.remove(key)
+        if (offlineSyncAccount == key) {
+            offlineSyncJob?.cancel()
+            offlineSync = null
+            offlineSyncAccount = null
+        }
+        try {
+            withContext(Dispatchers.IO) {
+                store?.let { runCatching { it.close() } }
+                offlineDatabases?.delete(key.serverId, key.userId)
+                offlineMedia?.delete(key.serverId, key.userId)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // What couldn't be deleted now stays; nothing opens it for another account.
+        }
+    }
+
     /** Asks the server for the appearance again (the desktop window got the focus; [onForeground] does it too). */
     fun refreshAppearance() {
         val store = appearanceStore ?: return
@@ -558,6 +649,8 @@ class AppViewModel(
         watchJob?.cancel()
         offlineSyncJob?.cancel()
         offlineSync = null
+        accountsJob?.cancel()
+        mediaStores.clear()
         offlineStores.values.forEach { runCatching { it.close() } }
         offlineStores.clear()
         appearanceJob?.cancel()
@@ -584,6 +677,8 @@ class AppViewModel(
         val offline = offlineStore(session)
         offlineSyncJob?.cancel()
         offlineSync = offline?.let { OfflineSync(session.api, it) }
+        offlineSyncAccount = AccountKey(session.serverId, session.userId).takeIf { offline != null }
+        mediaStore(session, offline)?.let { media -> checkMedia(media) }
         val shown = AccountKey(session.serverId, session.userId)
         val nav = navigators.getOrPut(shown) { Navigator() }
         // A link's screen (openLink): the frame starts there, so a room's link joins that room.

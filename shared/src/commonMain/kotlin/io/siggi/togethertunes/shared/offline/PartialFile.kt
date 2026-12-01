@@ -1,0 +1,165 @@
+package io.siggi.togethertunes.shared.offline
+
+import io.siggi.togethertunes.shared.time.monotonicNanos
+
+/**
+ * A file being fetched (PLAN.md A10 "Partial files are sparse range files"): written at its real offsets into a
+ * sparse file of its full length ([dataPath]), with the [BlockMap] of the blocks present next to it ([mapPath]).
+ *
+ * A block counts as present once every byte of it was written (in any order, in any number of writes); only then is
+ * its bit set. The map is saved at most once every [saveIntervalMs] while writing, and on [flush] / [close], so after a
+ * crash at most about that much is fetched again. [onSaved] hears the bytes present after each save (the media index's
+ * size).
+ *
+ * Not thread-safe: one writer (the download of this file) at a time.
+ */
+class PartialFile private constructor(
+    private val files: MediaFileSystem,
+    val dataPath: String,
+    val mapPath: String,
+    val map: BlockMap,
+    private val saveIntervalMs: Long,
+    private val nowMs: () -> Long,
+) : AutoCloseable {
+    private var handle: MediaFileHandle? = null
+
+    /** Written ranges of blocks not yet complete (block → sorted, merged `[start, end)` within the file). */
+    private val partial = HashMap<Int, MutableList<LongArray>>()
+    private var dirty = false
+    private var lastSave = nowMs()
+
+    /** Hears the bytes present after each save of the map. */
+    var onSaved: ((presentBytes: Long) -> Unit)? = null
+
+    val key: String get() = map.key
+    val length: Long get() = map.totalLength
+    val isComplete: Boolean get() = map.isComplete
+    val presentBytes: Long get() = map.presentBytes
+
+    /** Every byte from [offset] for [length] bytes is present. */
+    fun hasRange(offset: Long, length: Long): Boolean = map.hasRange(offset, length)
+
+    /** The missing ranges between [from] and [to], as runs of whole blocks ([BlockMap.missingRanges]). */
+    fun missingRanges(from: Long = 0, to: Long = length): List<LongRange> = map.missingRanges(from, to)
+
+    /** Writes [count] bytes of [data] from [offset] at [position], marking the blocks it completes. */
+    fun write(position: Long, data: ByteArray, offset: Int = 0, count: Int = data.size) {
+        require(position >= 0 && position + count <= length) { "write past the file's end" }
+        if (count == 0) return
+        handle().write(position, data, offset, count)
+        val end = position + count
+        var block = (position / map.blockSize).toInt()
+        val last = ((end - 1) / map.blockSize).toInt()
+        while (block <= last) {
+            if (!map[block]) {
+                val bStart = map.blockStart(block)
+                val bEnd = bStart + map.blockLength(block)
+                val s = maxOf(position, bStart)
+                val e = minOf(end, bEnd)
+                if (s == bStart && e == bEnd) {
+                    partial.remove(block)
+                    map.set(block)
+                    dirty = true
+                } else if (cover(block, s, e, bStart, bEnd)) {
+                    map.set(block)
+                    dirty = true
+                }
+            }
+            block++
+        }
+        if (dirty && nowMs() - lastSave >= saveIntervalMs) save()
+    }
+
+    /** Reads up to [count] bytes at [position] (whether they are present is the map's to say). */
+    fun read(position: Long, buffer: ByteArray, offset: Int = 0, count: Int = buffer.size): Int {
+        if (position >= length) return 0
+        return handle().read(position, buffer, offset, minOf(count.toLong(), length - position).toInt())
+    }
+
+    /** Saves the map when something changed since the last save. */
+    fun flush() {
+        if (dirty) save()
+    }
+
+    /** Saves the map and closes the file. */
+    override fun close() {
+        try {
+            flush()
+        } finally {
+            handle?.close()
+            handle = null
+        }
+    }
+
+    /** Closes the file without saving the map (it is about to be deleted or renamed). */
+    internal fun closeQuietly() {
+        try {
+            handle?.close()
+        } catch (_: Exception) {
+            // Gone anyway.
+        }
+        handle = null
+    }
+
+    private fun save() {
+        files.writeBytesAtomically(mapPath, map.encode())
+        dirty = false
+        lastSave = nowMs()
+        onSaved?.invoke(map.presentBytes)
+    }
+
+    private fun handle(): MediaFileHandle = handle ?: files.open(dataPath).also { handle = it }
+
+    /** Adds `[s, e)` to [block]'s written ranges; true when they now cover the whole block (`[bStart, bEnd)`). */
+    private fun cover(block: Int, s: Long, e: Long, bStart: Long, bEnd: Long): Boolean {
+        val ranges = partial.getOrPut(block) { ArrayList() }
+        ranges += longArrayOf(s, e)
+        ranges.sortBy { it[0] }
+        val merged = ArrayList<LongArray>()
+        for (r in ranges) {
+            val prev = merged.lastOrNull()
+            if (prev != null && r[0] <= prev[1]) prev[1] = maxOf(prev[1], r[1]) else merged += longArrayOf(r[0], r[1])
+        }
+        ranges.clear()
+        ranges.addAll(merged)
+        if (merged.size == 1 && merged[0][0] <= bStart && merged[0][1] >= bEnd) {
+            partial.remove(block)
+            return true
+        }
+        return false
+    }
+
+    companion object {
+        /** How often the map is saved at most while writing. */
+        const val SAVE_INTERVAL_MS: Long = 1000
+
+        /**
+         * Opens the partial file at [dataPath] with its map at [mapPath] for the file [key] of [length] bytes: resumes
+         * from the saved map when it matches (read with its own block size), else starts over with an empty file and
+         * a map of [blockSize] (a missing, unreadable or mismatched map means "nothing present").
+         */
+        fun open(
+            files: MediaFileSystem,
+            dataPath: String,
+            mapPath: String,
+            key: String,
+            length: Long,
+            blockSize: Int = BlockMap.DEFAULT_BLOCK_SIZE,
+            saveIntervalMs: Long = SAVE_INTERVAL_MS,
+            nowMs: () -> Long = { monotonicNanos() / 1_000_000 },
+        ): PartialFile {
+            val saved = if (files.size(dataPath) == length) BlockMap.decode(files.readBytes(mapPath), key, length) else null
+            if (saved != null) return PartialFile(files, dataPath, mapPath, saved, saveIntervalMs, nowMs)
+            files.delete(dataPath)
+            files.delete(mapPath)
+            files.createSparse(dataPath, length)
+            val map = BlockMap.empty(key, length, blockSize)
+            files.writeBytesAtomically(mapPath, map.encode())
+            return PartialFile(files, dataPath, mapPath, map, saveIntervalMs, nowMs)
+        }
+
+        /** The saved map of the partial file at [dataPath] / [mapPath] for [key] and [length], null when there is none that matches. */
+        fun savedMap(files: MediaFileSystem, dataPath: String, mapPath: String, key: String, length: Long): BlockMap? =
+            if (files.size(dataPath) == length) BlockMap.decode(files.readBytes(mapPath), key, length) else null
+    }
+}

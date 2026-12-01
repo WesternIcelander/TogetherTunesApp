@@ -81,6 +81,8 @@ fun main(args: Array<String>) {
         deviceName = deviceName(),
         // The offline databases, one per server and account (PLAN.md A10).
         offlineDatabases = OfflineDatabases(File(dataDir, "offline").path, JdbcOfflineDriverFactory()), // not-ui
+        // Their media: pinned in the data folder, cached in the OS cache folder (PLAN.md A10).
+        offlineMedia = io.siggi.togethertunes.shared.offline.MediaStores.forPlatform(mediaPlatform(dataDir)),
     )
     app.start()
     // A `togethertunes://` link the app was started with (the scheme is registered by the installers, A11): opened once
@@ -192,6 +194,16 @@ internal fun dataDir(): File {
         os.startsWith("windows") -> File(System.getenv("APPDATA") ?: home, "TogetherTunes") // not-ui
         else -> File(System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotEmpty() } ?: "$home/.local/share", "togethertunes") // not-ui
     }
+}
+
+/**
+ * Where the media stores go: the cache in the OS cache folder, or next to the data when the data folder was given
+ * (`togethertunes.dataDir`, tests), so a throwaway data folder keeps its cache with it.
+ */
+private fun mediaPlatform(dataDir: File): io.siggi.togethertunes.shared.offline.MediaPlatform {
+    val explicit = System.getProperty("togethertunes.dataDir") ?: System.getenv("TOGETHERTUNES_APP_DATA") // not-ui
+    val cache = if (explicit.isNullOrEmpty()) null else File(dataDir, "cache").path // not-ui
+    return io.siggi.togethertunes.shared.offline.MediaPlatform(dataDir.path, cache)
 }
 
 /** The name the server lists the sign-in under (Settings → Sessions): the computer's name. */
