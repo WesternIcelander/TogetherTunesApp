@@ -237,10 +237,16 @@ class AppViewModelTest {
             }
         }
 
+        /**
+         * The database and each item's file. The pinned store's item may have been moved to the cache by then
+         * (nothing pins it, so "Available offline" puts it where it belongs), so both stores count for it.
+         */
         fun present(serverId: String, userId: String): List<Boolean> =
             listOf(files.exists(dbs.path(serverId, userId))) +
-                io.siggi.togethertunes.shared.offline.MediaStoreKind.entries.map {
-                    files.exists(stores.accountDir(it, serverId, userId) + "/item-" + it.wire + "/1/audio.m4a")
+                io.siggi.togethertunes.shared.offline.MediaStoreKind.entries.map { item ->
+                    io.siggi.togethertunes.shared.offline.MediaStoreKind.entries.any {
+                        files.exists(stores.accountDir(it, serverId, userId) + "/item-" + item.wire + "/1/audio.m4a")
+                    }
                 }
 
         suspend fun awaitGone(serverId: String, userId: String) = withContext(Dispatchers.Default) {

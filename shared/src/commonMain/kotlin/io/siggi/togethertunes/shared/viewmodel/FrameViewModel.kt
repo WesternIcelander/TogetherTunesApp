@@ -352,11 +352,13 @@ class FrameViewModel(
     serverAdminApi: io.siggi.togethertunes.shared.admin.ServerAdminApi? = null,
     /** Administration's Jobs. */
     adminJobsApi: io.siggi.togethertunes.shared.jobs.AdminJobsApi? = null,
+    /** The account's "Available offline" (PLAN.md A10; null until its downloads start, or without offline storage). */
+    offlinePlaylists: StateFlow<io.siggi.togethertunes.shared.offline.OfflinePlaylists?>? = null,
 ) {
     private val libraryApi: LibraryApi? = libraryApi
 
     /** The library lists in the middle ([LibraryLists.list] for a list route, the search results too), or null without [libraryApi]. */
-    val library: LibraryLists? = libraryApi?.let { LibraryLists(it, scope, prefs, titleOf = ::title, host = songHost(), search = searchApi) }
+    val library: LibraryLists? = libraryApi?.let { LibraryLists(it, scope, prefs, titleOf = ::title, host = songHost(), search = searchApi, offline = offlinePlaylists) }
 
     /** The search field's dropdown (the wide header, the narrow Search tab's bar), or null without [searchApi]. */
     val searchDrop: SearchDropViewModel? = if (libraryApi != null && searchApi != null) {

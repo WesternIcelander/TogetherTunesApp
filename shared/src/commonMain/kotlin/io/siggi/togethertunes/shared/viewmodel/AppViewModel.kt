@@ -17,6 +17,7 @@ import io.siggi.togethertunes.shared.offline.ServerMediaDownloadSource
 import io.siggi.togethertunes.shared.offline.MediaStores
 import io.siggi.togethertunes.shared.offline.OfflineDatabases
 import io.siggi.togethertunes.shared.offline.OfflinePlayQueueStorage
+import io.siggi.togethertunes.shared.offline.OfflinePlaylists
 import io.siggi.togethertunes.shared.offline.OfflineStore
 import io.siggi.togethertunes.shared.offline.OfflineSync
 import io.siggi.togethertunes.shared.alone.UuidV7Generator
@@ -333,6 +334,14 @@ class AppViewModel(
     /** Whose downloads [downloads] are. */
     private var downloadsAccount: AccountKey? = null
 
+    private val mutableOfflinePlaylists = MutableStateFlow<OfflinePlaylists?>(null)
+
+    /**
+     * "Available offline" of the account in use (PLAN.md A10): its offline playlists pinned and downloaded, started
+     * with [downloads] and following each offline sync; null before, signed out, or without offline storage.
+     */
+    val offlinePlaylists: StateFlow<OfflinePlaylists?> = mutableOfflinePlaylists.asStateFlow()
+
     /** Each account's place in the app (the frame's history), kept while switching between accounts. */
     private val navigators = HashMap<AccountKey, Navigator>()
 
@@ -571,6 +580,8 @@ class AppViewModel(
         offlineSyncJob = scope.launch {
             try {
                 sync.sync()
+                // New or removed entries, new media versions: the offline playlists follow.
+                mutableOfflinePlaylists.value?.reconcile()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -643,10 +654,15 @@ class AppViewModel(
         )
         mutableDownloads.value = manager
         manager.start()
+        val playlists = OfflinePlaylists(media, offline, manager, network, scope)
+        mutableOfflinePlaylists.value = playlists
+        playlists.start()
     }
 
     /** Stops the download manager of the account that was in use (its queue stays for next time). */
     private fun stopDownloads() {
+        mutableOfflinePlaylists.value?.close()
+        mutableOfflinePlaylists.value = null
         mutableDownloads.value?.close()
         mutableDownloads.value = null
         downloadsAccount = null
@@ -801,6 +817,7 @@ class AppViewModel(
             adminJobsApi = adminJobsApi?.invoke(session),
             onServers = { if ((mutableScreen.value as? AppScreen.Frame)?.frame === frame) openServers() },
             onOpenLink = { link -> openLink(link) },
+            offlinePlaylists = offlinePlaylists,
         )
         mutableInUse.value = shown
         mutableScreen.value = AppScreen.Frame(frame, server?.name.orEmpty())

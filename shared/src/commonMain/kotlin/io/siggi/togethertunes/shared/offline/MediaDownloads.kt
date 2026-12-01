@@ -155,6 +155,10 @@ class MediaDownloads(
     }
 
     private val scope = CoroutineScope(parentScope.coroutineContext + SupervisorJob(parentScope.coroutineContext[CoroutineJob]) + control)
+
+    /** Where the media store's blocking calls run (one at a time): others using the same store ([OfflinePlaylists]) run theirs here too. */
+    val storeDispatcher: CoroutineDispatcher get() = io
+
     private val jobs = LinkedHashMap<MediaRef, Job>()
     private var seq = 0L
     private var started = false

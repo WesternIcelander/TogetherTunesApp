@@ -18,6 +18,10 @@ import io.siggi.togethertunes.shared.library.LibraryApi
 import io.siggi.togethertunes.shared.library.PlaylistEdits
 import io.siggi.togethertunes.shared.library.SearchApi
 import io.siggi.togethertunes.shared.nav.Route
+import io.siggi.togethertunes.shared.offline.OfflineItemStatus
+import io.siggi.togethertunes.shared.offline.OfflinePlaylistStatus
+import io.siggi.togethertunes.shared.offline.OfflinePlaylists
+import io.siggi.togethertunes.shared.offline.OfflineState
 import io.siggi.togethertunes.shared.prefs.KeyValueStore
 import io.siggi.togethertunes.shared.prefs.getOrNull
 import io.siggi.togethertunes.shared.prefs.setQuietly
@@ -28,6 +32,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -100,6 +105,27 @@ data class LibrarySection(val heading: String?, val rows: List<LibraryRow>)
 
 /** A show of the Shows overview: its name, "2 seasons · 14 episodes", and its screen. */
 data class ShowLink(val name: String, val detail: String, val route: Route.Show)
+
+/**
+ * A list's "Available offline" switch ([LibraryListViewModel.availableOffline]): [playlistId] (Liked Songs' too), [on],
+ * the [video] option, and [status] (progress; null while off).
+ */
+data class OfflineToggle(val playlistId: String, val on: Boolean, val video: Boolean, val status: OfflinePlaylistStatus?)
+
+/**
+ * The "Available offline" switch of [route] in [state]: an own playlist (one the offline database keeps) or Liked
+ * Songs; null elsewhere (another person's playlist, the library views) or before the first pass.
+ */
+fun offlineToggleOf(route: Route, state: OfflineState): OfflineToggle? {
+    if (!state.loaded) return null
+    val id = when (route) {
+        is Route.Liked -> state.likedSongsId
+        is Route.Playlist -> route.id.takeIf { it in state.storedPlaylists }
+        else -> null
+    } ?: return null
+    val status = state.playlists[id]
+    return OfflineToggle(id, status != null, status?.video ?: false, status)
+}
 
 /** Whether the list is loading, shown, or couldn't be loaded. */
 enum class ListLoad { LOADING, READY, FAILED }
@@ -215,6 +241,8 @@ class LibraryListViewModel(
     private val search: SearchApi? = null,
     /** The wall clock (epoch ms): "Date added" of a row added here until the server's list shows. */
     private val wallNowMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    /** The account's "Available offline" (null until its downloads start, or without offline storage). */
+    private val offline: StateFlow<OfflinePlaylists?>? = null,
 ) {
     private val list: String = listName(route)
     private val columns: List<SortColumn> = if (route is Route.Shows || route is Route.Show) emptyList() else sortableColumns(list)
@@ -242,6 +270,21 @@ class LibraryListViewModel(
     private var onlineStarted = false
 
     private var job: Job? = null
+
+    private val mutableAvailableOffline = MutableStateFlow<OfflineToggle?>(null)
+
+    /**
+     * The "Available offline" switch of this list (an own playlist or Liked Songs, PLAN.md A10): on or off, the video
+     * option and the progress; null: no switch here (another person's playlist, the library views, no offline storage).
+     */
+    val availableOffline: StateFlow<OfflineToggle?> = mutableAvailableOffline.asStateFlow()
+
+    private val mutableOfflineItems = MutableStateFlow<Map<String, OfflineItemStatus>>(emptyMap())
+
+    /** The items of the account's offline playlists by item id (for the rows' offline badges and progress). */
+    val offlineItems: StateFlow<Map<String, OfflineItemStatus>> = mutableOfflineItems.asStateFlow()
+
+    private var offlineJob: Job? = null
 
     /** Where "+ Add from link" adds on this list once loaded, before the account's rights are applied. */
     private var addLinkTarget: AddLinkOptions? = null
@@ -276,6 +319,41 @@ class LibraryListViewModel(
         started = true
         load()
         startOnline()
+        startOffline()
+    }
+
+    /** Follows the account's offline playlists (they may start after the list). */
+    private fun startOffline() {
+        val source = offline ?: return
+        offlineJob = scope.launch {
+            source.collectLatest { o ->
+                if (o == null) {
+                    mutableAvailableOffline.value = null
+                    mutableOfflineItems.value = emptyMap()
+                } else {
+                    o.state.collect { st ->
+                        mutableAvailableOffline.value = offlineToggleOf(route, st)
+                        mutableOfflineItems.value = st.items
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * The "Available offline" switch: [on] makes the playlist available offline (pinned and downloaded), off unpins
+     * it (its files go back to the cache unless another offline playlist holds them). [video]: the video option
+     * (kept as it is when not given).
+     */
+    fun setAvailableOffline(on: Boolean, video: Boolean = availableOffline.value?.video ?: false) {
+        val toggle = availableOffline.value ?: return
+        offline?.value?.setAvailableOffline(toggle.playlistId, on, video)
+    }
+
+    /** The video option of a playlist available offline (its video items' video files kept too). */
+    fun setOfflineVideo(video: Boolean) {
+        val toggle = availableOffline.value ?: return
+        if (toggle.on) setAvailableOffline(true, video)
     }
 
     /** Try again after the list couldn't be loaded. */
@@ -617,6 +695,8 @@ class LibraryListViewModel(
         closed = true
         job?.cancel()
         job = null
+        offlineJob?.cancel()
+        offlineJob = null
         songs.close()
         online?.close()
     }
@@ -906,6 +986,8 @@ class LibraryLists(
     private val host: SongHost? = null,
     /** The search's server calls (null: no search screen). */
     private val search: SearchApi? = null,
+    /** The account's "Available offline" (null until its downloads start, or without offline storage). */
+    private val offline: StateFlow<OfflinePlaylists?>? = null,
 ) {
     private val chosen = mutableMapOf<String, SortState>()
     private var current: LibraryListViewModel? = null
@@ -915,7 +997,7 @@ class LibraryLists(
         if (!isLibraryList(route) || (route is Route.Search && search == null)) return null
         current?.let { if (it.route == route) return it }
         current?.close()
-        val vm = LibraryListViewModel(route, api, scope, prefs, chosen, dateText, titleOf(route), host, search = search)
+        val vm = LibraryListViewModel(route, api, scope, prefs, chosen, dateText, titleOf(route), host, search = search, offline = offline)
         current = vm
         vm.start()
         return vm
