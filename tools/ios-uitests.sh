@@ -53,6 +53,7 @@ if [ "${1:-}" = "--run-device" ]; then
   TEST_RUNNER_TT_UITEST_SONG2="$(item audioNoCover)"; export TEST_RUNNER_TT_UITEST_SONG2
   TEST_RUNNER_TT_UITEST_MV="$(item mvLandscape)"; export TEST_RUNNER_TT_UITEST_MV
   TEST_RUNNER_TT_UITEST_MOVIE="$(item movie)"; export TEST_RUNNER_TT_UITEST_MOVIE
+  TEST_RUNNER_TT_UITEST_CLIP="$(item uncategorized)"; export TEST_RUNNER_TT_UITEST_CLIP
   # Files for UploadsUITests to "pick" (the system's document picker can't be driven): a short song, a short video
   # and a 24 MB video (three 8 MiB chunks; uploaded with the app in the background). Made with ffmpeg; without it
   # those tests skip.

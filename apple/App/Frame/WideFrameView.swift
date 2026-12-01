@@ -354,6 +354,8 @@ private struct MiddleView: View {
                 .id(route.path)
         } else if let settings = model.settings, route is Route.Account {
             SettingsScreen(frame: model, settings: settings, wide: true)
+        } else if let encodes = model.encodes, route is Route.Encodes {
+            EncodesScreen(frame: model, encodes: encodes, wide: true)
         } else if route is Route.Rooms {
             RoomsScreen(model: model)
         } else if model.roomViewShown(route), let rv = model.state.roomView, let panel = model.state.panel {

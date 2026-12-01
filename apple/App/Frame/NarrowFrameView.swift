@@ -177,6 +177,11 @@ private struct NarrowScreenView: View {
                 SettingsScreen(frame: model, settings: settings, wide: false)
                     .navigationTitle(model.title(s.route))
                     .navigationBarTitleDisplayMode(.large)
+            } else if let encodes = model.encodes, s.route is Route.Encodes {
+                // Encodes (from the Account tab).
+                EncodesScreen(frame: model, encodes: encodes, wide: false)
+                    .navigationTitle(model.title(s.route))
+                    .navigationBarTitleDisplayMode(.large)
             } else if let search = s.route as? Route.Search {
                 list { errorRow }
                     .navigationTitle(model.title(s.route))
