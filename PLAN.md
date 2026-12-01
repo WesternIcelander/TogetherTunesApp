@@ -712,8 +712,14 @@ Every step here ports a DOM-free web module (`../web/src/*.ts`) so the app behav
   - **Accent:**
     - `"default"` keeps the platform's own tint: the system accent on Apple, the Material default on Android and desktop.
     - A custom accent replaces it in the scheme being shown: SwiftUI `.tint` and `accentColor`, Compose `MaterialTheme.colorScheme.primary` and the colours derived from it, for light and dark.
-    - It colours what the web's accent colours: links, the selected tab and highlights, sliders (seek and volume), focus rings, drop lines, the trim handles, and the **play / pause button** (player bar, mini player, Now Playing).
-    - Colours with a fixed meaning (errors, warnings, the current-item highlight, letter avatars) don't follow it.
+    - It colours what the web's accent colours (as of server `23721ff`, 2026-12-01): links, the selected tab and highlights, sliders (seek and volume), focus rings, drop lines, the trim handles, and **the song playing for the user**:
+      - its title in lists (queue, playlists, Recents, library, search);
+      - in the queue, only the current entry's row;
+      - elsewhere, every row of that item.
+      - Other song titles, and the player bar's title, stay the text colour.
+    - The **play / pause button** (player bar, mini player, Now Playing) does **not** take the accent; it's always the text colour.
+    - Coming on the web: the sidebar's highlight for the open playlist or room becomes an accent tint instead of yellow. Follow `../plan/docs/ui.md` as it stands when this step runs.
+    - Colours with a fixed meaning (errors, warnings, letter avatars) don't follow it.
   - **Hearts:** Siggi's `heart_full` / `heart_empty` icons (the icons step) drawn in `heartLiked` / `heartUnliked`:
     - `"text"` is the scheme's text colour;
     - `"pink"` is `#d81b60`;
@@ -1114,3 +1120,4 @@ Each step's notes go under the step (indented): `Commit abc1234.`, the tests run
 - 2026-11-30: **Siggi's own icons and missing-cover pictures** (server `6256d54`) are used in every app instead of the system symbols (Siggi: "All of them everywhere"). System symbols are only for things without an icon of Siggi's. The step is right after Gate A6, so the screens built in A4–A6 are switched before A7.
 - 2026-11-30: **Play while downloading** (Siggi): players read through the app's own range cache, so a file is downloaded once. The order is the moov first, then the playback position, then the rest of the file in the background. Partial files are sparse with a block map. There's one adapter per player: AVPlayer's resource loader, an ExoPlayer `DataSource`, and mpv's stream callbacks. The steps are in A10.
 - 2026-12-01: **Accent colour, heart colours and logo** (Siggi, relayed by the `TogetherTunes` session, server `911f953`): applied in a step after the icons step (shared port of `colour.ts`, the same colours as the web; `"default"` accent keeps the platform tint). The settings controls are in A8.
+- 2026-12-01: **Accent use follows the web's update** (server `23721ff`, relayed by the `TogetherTunes` session): play/pause stays the text colour; only the song playing for the user is accent-coloured in lists; the sidebar's open-item highlight is becoming an accent tint.
