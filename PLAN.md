@@ -725,6 +725,9 @@ Every step here ports a DOM-free web module (`../web/src/*.ts`) so the app behav
   - **The same check on the desktop app** (Compose Desktop, the same screens) for the recomposition causes, since they share `ui-compose`.
   - **Manual:** Siggi checks the `profile` build on the Pixel. Mark that part `[?]` if it's the only thing left.
 - [ ] Fix: the iPad's sidebar can't be brought back once hidden (Siggi, 2026-12-01, on the iPad Pro with iPadOS 26.1, a device build). In the wide layout (`apple/App/Frame/WideFrameView.swift`, `NavigationSplitView` on iOS 16+), hiding the left sidebar (Library | Rooms) leaves no visible way to show it again.
+  - **Siggi's workaround:** resize the window to iPhone width (the narrow layout), tap Library, then widen it again; the sidebar is back.
+    - So rebuilding the wide frame resets the split view's own column state, which confirms the state lives only inside `NavigationSplitView`, with no reachable control for it.
+    - With the frame's own `columnVisibility`, decide what a wide → narrow → wide switch should do: keep what the user chose, since it's no longer lost by accident.
   - **Find out why** on the iPad simulator (iPadOS 26 and an older runtime if installed), landscape and portrait: is the system's sidebar toggle missing from the detail column's toolbar (for example hidden by the `.inspector` right panel, the `.searchable` toolbar field, or the custom toolbar items), or present but off screen?
   - **The fix:**
     - The split view's `columnVisibility` is a state the frame owns.
