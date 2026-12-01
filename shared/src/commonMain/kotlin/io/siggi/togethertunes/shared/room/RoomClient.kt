@@ -1,5 +1,6 @@
 package io.siggi.togethertunes.shared.room
 
+import io.siggi.togethertunes.shared.api.appHttpClient
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.websocket.WebSockets
@@ -76,7 +77,7 @@ class RoomClient(
     private val dispatcher = Dispatchers.Default.limitedParallelism(1)
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
 
-    private val http: HttpClient = (if (engine != null) HttpClient(engine) else HttpClient()).config {
+    private val http: HttpClient = appHttpClient(engine) {
         install(WebSockets) {
             // Finds a dead connection (a phone that changed networks) within a minute or so.
             pingIntervalMillis = 20_000

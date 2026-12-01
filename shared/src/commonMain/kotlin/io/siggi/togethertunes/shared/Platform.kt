@@ -9,5 +9,5 @@ interface Platform {
 
 expect fun getPlatform(): Platform
 
-/** An [HttpClient] with the platform's engine (OkHttp on Android and desktop, Darwin on Apple). */
+/** An [HttpClient] with the platform's engine (OkHttp on Android and desktop, Darwin on Apple); used through `api.appHttpClient`. */
 internal expect fun createHttpClient(): HttpClient

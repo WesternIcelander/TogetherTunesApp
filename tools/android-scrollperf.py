@@ -350,12 +350,9 @@ def sign_in(screen, server, device_base):
 
 
 def loaded(screen):
-    """A list that couldn't load (e.g. a stale keep-alive connection's 408): Try again."""
-    for _ in range(3):
-        if screen.find(tag="list.retry", timeout=2) is None:
-            return
-        screen.tap(tag="list.retry")
-        time.sleep(1.5)
+    """The list loaded: no "Couldn't load this list" (a stale keep-alive connection's 408 was one, fixed in shared/)."""
+    if screen.find(tag="list.retry", timeout=2) is not None:
+        die("a list couldn't load (list.retry is shown)")
 
 
 def open_library(screen):

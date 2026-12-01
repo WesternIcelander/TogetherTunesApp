@@ -1,5 +1,6 @@
 package io.siggi.togethertunes.shared.servers
 
+import io.siggi.togethertunes.shared.api.appHttpClient
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.HttpTimeout
@@ -43,7 +44,7 @@ data class CheckedServer(
  * [engine]: tests pass Ktor's `MockEngine`; without one the platform's engine is used.
  */
 class ServerChecker(engine: HttpClientEngine? = null) : AutoCloseable {
-    private val http: HttpClient = (if (engine != null) HttpClient(engine) else HttpClient()).config {
+    private val http: HttpClient = appHttpClient(engine) {
         expectSuccess = false
         followRedirects = false
         install(HttpTimeout) {

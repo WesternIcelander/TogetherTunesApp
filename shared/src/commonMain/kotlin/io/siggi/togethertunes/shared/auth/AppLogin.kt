@@ -1,5 +1,6 @@
 package io.siggi.togethertunes.shared.auth
 
+import io.siggi.togethertunes.shared.api.appHttpClient
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.HttpTimeout
@@ -190,7 +191,7 @@ class AppLogin(engine: HttpClientEngine? = null) : AutoCloseable {
 
 /** An HTTP client for the OAuth endpoints: no redirects (codes go only to the server's own endpoint), short timeouts. */
 internal fun oauthHttpClient(engine: HttpClientEngine?): HttpClient =
-    (if (engine != null) HttpClient(engine) else HttpClient()).config {
+    appHttpClient(engine) {
         expectSuccess = false
         followRedirects = false
         install(HttpTimeout) {

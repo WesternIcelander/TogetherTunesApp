@@ -83,7 +83,7 @@ class ApiClient(
 ) : AutoCloseable {
     val baseUrl: String = baseUrl.trimEnd('/')
 
-    private val http: HttpClient = (if (engine != null) HttpClient(engine) else HttpClient()).config {
+    private val http: HttpClient = appHttpClient(engine) {
         expectSuccess = false
         // Never follow redirects: the token would go along to wherever it points. The base URL is the
         // server's own publicBaseUrl, so a redirect is an error (`http_3xx`).
