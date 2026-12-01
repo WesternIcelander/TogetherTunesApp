@@ -695,7 +695,7 @@ Every step here ports a DOM-free web module (`../web/src/*.ts`) so the app behav
     - simulator builds and tests are unchanged (iOS unit tests, the macOS scheme);
     - a device build (`generic/platform=iOS`) signs with the team. If Xcode can't sign without a signed-in Apple account or a device, note that, and Siggi checks it when installing.
   - No secrets are committed. Signing for TestFlight and notarization stays in A11.
-- [ ] Android scrolling performance (Siggi, 2026-12-01: "Framerate is low when I scroll up/down on my Pixel", Pixel 7 Pro, a debug build from `installDebug`):
+- [ ] Android scrolling performance (Siggi, 2026-12-01: "Framerate is low when I scroll up/down on my Pixel", Pixel 7 Pro, a debug build from `installDebug`). Siggi: it happens on **every scrollable screen**, **with and without something playing**. So look first for causes common to all lists (the build type, the shared row and list components in `ui-compose`, the frame around them, images), and only then at playback-driven recomposition.
   - **A release-like build to measure with:**
     - a `profile` build type: `initWith(release)`, not debuggable, R8 minify and resource shrinking on with the keep rules the app needs, signed with the debug key (local use only; real signing stays in A11);
     - `tools/install-device.sh android --profile` installs it.
