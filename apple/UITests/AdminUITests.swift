@@ -68,28 +68,37 @@ final class AdminUITests: XCTestCase {
         return condition()
     }
 
-    /// Scrolls `within` (the app by default) up until `id` is on screen (forms draw their rows lazily).
+    /// Scrolls `within` (the app by default) in small drags until `id` is on screen clear of the bars (forms draw
+    /// their rows lazily; a row under the mini player or the tab bar is "hittable" but a tap there lands on the bar),
+    /// down the page unless the row is above the screen.
     @discardableResult
-    private func scrollTo(_ id: String, within: XCUIElement? = nil) -> XCUIElement {
+    private func scrollTo(_ id: String, within: XCUIElement? = nil, up: Bool = false) -> XCUIElement {
         let e = element(id)
         var tries = 0
-        while !(e.exists && e.isHittable) && tries < 12 {
-            (within ?? app).swipeUp()
+        while !clear(e) && tries < 30 {
+            let area = within ?? app.windows.firstMatch
+            let goUp = e.exists ? e.frame.midY < area.frame.midY : up
+            let from = area.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: goUp ? 0.35 : 0.6))
+            let to = area.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: goUp ? 0.6 : 0.35))
+            from.press(forDuration: 0.05, thenDragTo: to)
             tries += 1
         }
         return e
     }
 
-    /// Scrolls back to the top until `id` is on screen.
+    /// Scrolls back to the top until `id` is on screen clear of the bars.
     @discardableResult
-    private func scrollBackTo(_ id: String) -> XCUIElement {
-        let e = element(id)
-        var tries = 0
-        while !(e.exists && e.isHittable) && tries < 12 {
-            app.swipeDown()
-            tries += 1
-        }
-        return e
+    private func scrollBackTo(_ id: String) -> XCUIElement { scrollTo(id, up: true) }
+
+    /// Whether `e` is on screen between the navigation bar and the mini player / tab bar.
+    private func clear(_ e: XCUIElement) -> Bool {
+        guard e.exists, e.isHittable else { return false }
+        let mini = element("mini.player")
+        let window = app.windows.firstMatch.frame
+        let bottom = mini.exists ? mini.frame.minY : window.maxY - (phone ? 150 : 90)
+        let bar = app.navigationBars.firstMatch
+        let top = bar.exists ? bar.frame.maxY : window.minY
+        return e.frame.minY >= top && e.frame.maxY <= bottom
     }
 
     /// Opens a section: the menu at the form's top (narrow) or the list beside it (wide).
