@@ -11,6 +11,9 @@ struct RootView: View {
         content
             .ttAppearance()
             .environment(\.ttAppearance, app.appearance)
+            // The Appearance preference (Match System / Light / Dark) for the whole app, at once.
+            .onAppear { applyTheme(app.appearance.theme) }
+            .onChange(of: app.appearance.theme) { applyTheme($0) }
             .onChange(of: scenePhase) { phase in
                 if phase == .active { app.onForeground() }
             }

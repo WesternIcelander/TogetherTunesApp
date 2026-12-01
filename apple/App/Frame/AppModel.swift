@@ -115,6 +115,8 @@ final class FrameModel: ObservableObject {
     let searchDrop: SearchDropModel?
     /// The uploads: their box and questions (nil when the frame has none).
     let uploads: UploadsModel?
+    /// The user settings (nil when the frame has none).
+    let settings: SettingsModel?
     /// The document picker shows while set ("+ Upload files", the room view's Upload files).
     @Published var filePick: FilePick?
     /// Whether the wide layout's sidebar (Library | Rooms) is hidden: the frame's own state rather than the split
@@ -130,6 +132,7 @@ final class FrameModel: ObservableObject {
         addLink = viewModel.addLink.map { AddLinkModel(vm: $0) }
         searchDrop = viewModel.searchDrop.map { SearchDropModel(vm: $0) }
         uploads = viewModel.uploads.map { UploadsModel(vm: $0) }
+        settings = viewModel.settings.map { SettingsModel(vm: $0) }
         state = viewModel.state.value
         progress = viewModel.progress.value
         nav = viewModel.nav.state.value

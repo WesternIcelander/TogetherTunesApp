@@ -35,6 +35,10 @@ struct TogetherTunesApp: App {
             SidebarCommands()
             PlaybackCommands(app: app)
         }
+        // The Settings window (TogetherTunes > Settings…, ⌘,): the signed-in account's settings.
+        Settings {
+            SettingsWindowView(app: app)
+        }
         #else
         WindowGroup {
             root

@@ -198,22 +198,59 @@ private struct SidebarButton: View {
     }
 }
 
-/// The account button with its menu (Settings, Rooms, Encodes, Invites, Administration, Debug, Log out).
+/// The account button with its menu (Settings, Rooms, Encodes, Invites, Administration, Debug, Log out): the user's
+/// profile picture or letter avatar and name. The toolbar's menus take only an image, so the avatar is drawn into one.
 private struct AccountMenuView: View {
     @ObservedObject var model: FrameModel
+    @Environment(\.colorScheme) private var scheme
+    @State private var picture: PlatformImage?
 
     var body: some View {
+        let user = model.state.user
         Menu {
             ForEach(model.state.accountMenu, id: \.self) { action in
                 Button(action.label) { model.viewModel.account(action: action) }
                     .accessibilityIdentifier("account." + action.name)
             }
         } label: {
-            Label(model.state.user?.name ?? FT.ACCOUNT, systemImage: "person.crop.circle")
+            if let user {
+                Label {
+                    Text(user.name)
+                } icon: {
+                    avatar(user)
+                }
                 .labelStyle(.titleAndIcon)
+            } else {
+                Label(FT.ACCOUNT, systemImage: "person.crop.circle")
+                    .labelStyle(.titleAndIcon)
+            }
         }
-        .help(model.state.user?.name ?? FT.ACCOUNT)
+        .help(user?.name ?? FT.ACCOUNT)
         .accessibilityIdentifier("frame.account")
+        .task(id: AccountPictureKey(url: user?.pictureUrl, ready: model.imageHeaders != nil)) {
+            picture = await loadAvatar(user?.pictureUrl, headers: model.imageHeaders)
+        }
+    }
+
+    private func avatar(_ user: FrameUser) -> Image {
+        let dark = scheme == .dark
+        let image = avatarImage(
+            picture: user.pictureUrl == nil ? nil : picture,
+            letter: user.letter,
+            fill: avatarFill(url: user.pictureUrl, colour: Int(user.colour), deleted: false, dark: dark),
+            letterColour: avatarLetterColour(dark: dark),
+            size: 24
+        )
+        #if os(iOS)
+        return Image(uiImage: image).renderingMode(.original)
+        #else
+        return Image(nsImage: image).renderingMode(.original)
+        #endif
+    }
+
+    private struct AccountPictureKey: Equatable {
+        let url: String?
+        let ready: Bool
     }
 }
 
@@ -315,6 +352,8 @@ private struct MiddleView: View {
         } else if let manage = model.viewModel.manage, route is Route.RoomManage {
             ManageRoomScreen(frame: model, rooms: manage, route: route, wide: true)
                 .id(route.path)
+        } else if let settings = model.settings, route is Route.Account {
+            SettingsScreen(frame: model, settings: settings, wide: true)
         } else if route is Route.Rooms {
             RoomsScreen(model: model)
         } else if model.roomViewShown(route), let rv = model.state.roomView, let panel = model.state.panel {

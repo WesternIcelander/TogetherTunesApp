@@ -739,7 +739,7 @@ private struct ShareButton: View {
 
 #if os(iOS)
 /// iOS 15's share sheet: the activity view over the frontmost view controller.
-private func presentShareSheet(_ text: String) {
+func presentShareSheet(_ text: String) {
     let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         .first(where: { $0.activationState == .foregroundActive })
     guard var top = scene?.windows.first(where: { $0.isKeyWindow })?.rootViewController else { return }

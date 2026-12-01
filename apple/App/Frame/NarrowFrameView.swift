@@ -172,6 +172,11 @@ private struct NarrowScreenView: View {
                     }
                 }
                 .id(s.route.path)
+            } else if let settings = model.settings, s.route is Route.Account {
+                // The settings (Settings and Invites from the Account tab).
+                SettingsScreen(frame: model, settings: settings, wide: false)
+                    .navigationTitle(model.title(s.route))
+                    .navigationBarTitleDisplayMode(.large)
             } else if let search = s.route as? Route.Search {
                 list { errorRow }
                     .navigationTitle(model.title(s.route))
@@ -238,7 +243,14 @@ private struct NarrowScreenView: View {
                     }
                 }
             } header: {
-                if let user = model.state.user { Text(user.name) }
+                if let user = model.state.user {
+                    HStack(spacing: 12) {
+                        UserAvatarView(url: user.pictureUrl, letter: user.letter, colour: user.colour, size: 40, headers: model.imageHeaders, id: "narrow.account.avatar")
+                        Text(user.name)
+                    }
+                    .textCase(nil)
+                    .padding(.bottom, 4)
+                }
             }
         case .now:
             EmptyView()

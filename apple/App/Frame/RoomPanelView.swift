@@ -443,51 +443,12 @@ struct PersonAvatarView: View {
     let person: PanelPerson
     let size: CGFloat
     let headers: [String: String]?
-    @Environment(\.colorScheme) private var scheme
-    @State private var image: PlatformImage?
 
     var body: some View {
-        let dark = scheme == .dark
-        ZStack {
-            if let image {
-                #if os(iOS)
-                Image(uiImage: image).resizable().scaledToFill()
-                #else
-                Image(nsImage: image).resizable().scaledToFill()
-                #endif
-            } else {
-                Circle().fill(Color(hex: circle(dark)))
-                if !person.deleted && person.avatarUrl == nil {
-                    Text(person.letter)
-                        .font(.system(size: size * 0.45, weight: .semibold))
-                        .foregroundColor(Color(hex: dark ? AvatarPalette.shared.LETTER_DARK : AvatarPalette.shared.LETTER_LIGHT))
-                }
-            }
-        }
-        .frame(width: size, height: size)
-        .clipShape(Circle())
-        .accessibilityHidden(true)
-        .accessibilityIdentifier((person.avatarUrl != nil ? "person.avatar." : "person.letter.") + person.key)
-        .task(id: Key(url: person.avatarUrl, ready: headers != nil)) {
-            guard let url = person.avatarUrl, let headers else {
-                image = nil
-                return
-            }
-            image = CoverLoader.shared.cached(url)
-            if image == nil { image = await CoverLoader.shared.load(url, headers: headers) }
-        }
-    }
-
-    private func circle(_ dark: Bool) -> String {
-        let palette = AvatarPalette.shared
-        if person.deleted || person.avatarUrl != nil { return dark ? palette.DELETED_DARK : palette.DELETED_LIGHT }
-        let colours = dark ? palette.dark : palette.light
-        return colours[Int(person.colour) % colours.count]
-    }
-
-    private struct Key: Equatable {
-        let url: String?
-        let ready: Bool
+        AvatarCircleView(
+            url: person.avatarUrl, letter: person.letter, colour: Int(person.colour), deleted: person.deleted, size: size,
+            headers: headers, id: (person.avatarUrl != nil ? "person.avatar." : "person.letter.") + person.key
+        )
     }
 }
 

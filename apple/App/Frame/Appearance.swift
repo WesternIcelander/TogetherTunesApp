@@ -130,3 +130,30 @@ struct TTHeart: View {
         TTIcon(TTIcon.heart(liked), size: size).foregroundColor(colours.heart(liked))
     }
 }
+
+/// The Appearance preference applied to the app's windows (iOS: every window's interface style, which reaches sheets
+/// and menus too; macOS: the app's appearance, which reaches every window and the Settings window). Match System
+/// lets the system's setting through again.
+@MainActor
+func applyTheme(_ theme: ThemePref) {
+    #if os(iOS)
+    let style: UIUserInterfaceStyle
+    switch theme {
+    case .light: style = .light
+    case .dark: style = .dark
+    default: style = .unspecified
+    }
+    for scene in UIApplication.shared.connectedScenes {
+        guard let windows = (scene as? UIWindowScene)?.windows else { continue }
+        for w in windows where w.overrideUserInterfaceStyle != style { w.overrideUserInterfaceStyle = style }
+    }
+    #else
+    let appearance: NSAppearance?
+    switch theme {
+    case .light: appearance = NSAppearance(named: .aqua)
+    case .dark: appearance = NSAppearance(named: .darkAqua)
+    default: appearance = nil
+    }
+    if NSApp.appearance?.name != appearance?.name { NSApp.appearance = appearance }
+    #endif
+}

@@ -661,7 +661,7 @@ func imageTypeOf(_ data: Data) -> String? {
 #if os(iOS)
 /// iOS 15's photo picker (`PhotosPicker` needs iOS 16): `UIImagePickerController` on the photo library, images only,
 /// exported as JPEG where the photo is in a format the server doesn't take.
-private struct LegacyPhotoPicker: UIViewControllerRepresentable {
+struct LegacyPhotoPicker: UIViewControllerRepresentable {
     let onPicked: (Data?, String) -> Void
     let onCancel: () -> Void
 
