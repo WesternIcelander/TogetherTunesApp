@@ -88,12 +88,13 @@ final class ItemPageUITests: XCTestCase {
         XCTAssertTrue(remove.exists)
         XCTAssertEqual(remove.label, "Remove from my library")
         XCTAssertTrue(element("item.action.COPY_LINK").exists)
-        XCTAssertTrue(element("item.action.PURGE").exists)
-        XCTAssertTrue(element("item.addToPlaylist").exists)
+        // (Further down the lazily made form since Share… came in: scrolled to.)
+        XCTAssertTrue(scrollTo("item.action.PURGE").exists)
+        XCTAssertTrue(scrollTo("item.addToPlaylist").exists)
         XCTAssertFalse(element("item.openInBrowser").exists, "an upload has no source page")
 
         // Copy link says so.
-        element("item.action.COPY_LINK").tap()
+        scrollTo("item.action.COPY_LINK", up: true).tap()
         let notice = scrollTo("item.notice")
         if !notice.waitForExistence(timeout: 5) { dump("copy") }
         XCTAssertTrue(notice.exists)
