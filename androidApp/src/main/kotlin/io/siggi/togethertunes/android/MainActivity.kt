@@ -111,7 +111,9 @@ class MainActivity : ComponentActivity() {
                 AskForNotifications(screen)
                 // The test tags as resource ids, so UiAutomator (the baseline profile generator, the scroll
                 // benchmark, tools/android-scrollperf.py) finds the screens' parts by their tags.
-                CompositionLocalProvider(LocalFilePicker provides files) {
+                // Drag and drop with other apps (split screen, free-form windows): files and links in, songs out as links.
+                val drops = remember { io.siggi.togethertunes.android.dnd.AndroidSystemDragDrop(this@MainActivity) }
+                CompositionLocalProvider(LocalFilePicker provides files, io.siggi.togethertunes.ui.dnd.LocalSystemDragDrop provides drops) {
                     AppRoot(model, remember { launcher }, video = { m -> PlayerVideo(players, m) },
                         modifier = Modifier.semantics { testTagsAsResourceId = true }, itemTools = itemTools)
                 }

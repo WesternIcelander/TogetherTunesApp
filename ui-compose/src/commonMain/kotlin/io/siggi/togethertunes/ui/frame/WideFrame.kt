@@ -78,6 +78,9 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isMetaPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -109,6 +112,15 @@ import io.siggi.togethertunes.ui.library.UploadDialogs
 import io.siggi.togethertunes.ui.library.UploadsBox
 import io.siggi.togethertunes.ui.library.PlaylistDialogs
 import io.siggi.togethertunes.ui.library.ReorderState
+import io.siggi.togethertunes.ui.dnd.AppDragLabel
+import io.siggi.togethertunes.shared.viewmodel.DropTarget
+import io.siggi.togethertunes.shared.viewmodel.LibraryTarget
+import io.siggi.togethertunes.shared.viewmodel.libraryTargetOf
+import io.siggi.togethertunes.ui.dnd.LocalAppDrag
+import io.siggi.togethertunes.ui.dnd.appDragRoot
+import io.siggi.togethertunes.ui.dnd.rememberAppDrag
+import io.siggi.togethertunes.ui.dnd.rememberDropZone
+import io.siggi.togethertunes.ui.dnd.dropPart
 import io.siggi.togethertunes.ui.library.playlistItems
 import io.siggi.togethertunes.ui.library.rememberPlaylistReorder
 import io.siggi.togethertunes.ui.library.reorderContainer
@@ -204,6 +216,9 @@ interface FrameActions {
 
     /** The uploads' box and questions (null: none). */
     val uploads: io.siggi.togethertunes.shared.viewmodel.UploadsViewModel? get() = null
+
+    /** The drop targets and what a drop does (null: no drag and drop across the frame). */
+    val dragDrop: io.siggi.togethertunes.shared.viewmodel.DragDrop? get() = null
 }
 
 /** [vm]'s actions. */
@@ -244,6 +259,7 @@ fun frameActions(vm: FrameViewModel): FrameActions = object : FrameActions {
     override fun moveSoundHere() = vm.moveSoundHere()
     override val searchDrop: SearchDropViewModel? get() = vm.searchDrop
     override val uploads: io.siggi.togethertunes.shared.viewmodel.UploadsViewModel? get() = vm.uploads
+    override val dragDrop: io.siggi.togethertunes.shared.viewmodel.DragDrop get() = vm.dragDrop
 }
 
 /**
@@ -306,11 +322,14 @@ private fun WideFrameBody(
     manage: ManageRooms? = null,
 ) {
     val now = state.nowView
+    // Drag and drop across the frame (rows to playlists, the queue and other apps; files and links from outside).
+    val drag = rememberAppDrag(actions.dragDrop)
     if (now != null) {
         // The Now Playing View fills the window (no header, sidebars or panel); the picture moves into it.
         NowPlayingView(state, now, progress, actions, video, cover, modifier.fillMaxSize())
     } else Surface(modifier.fillMaxSize()) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
+        CompositionLocalProvider(LocalAppDrag provides drag) {
+        BoxWithConstraints(Modifier.fillMaxSize().appDragRoot(drag).panelSelectionClears(actions.panel)) {
             val wide = maxWidth >= NARROW_MAX_WIDTH.dp
             val windowHeight = maxHeight
             // The room view of the room open here hides the right panel; its video moves into the view.
@@ -340,6 +359,8 @@ private fun WideFrameBody(
             }
             // The uploads' box, at the bottom right above the player bar.
             UploadsBox(actions.uploads, Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 136.dp))
+            AppDragLabel(drag)
+        }
         }
     }
     PlaylistDialogs(state.sidebar.playlistDialog, actions.playlists)
@@ -427,8 +448,11 @@ private fun Sidebar(sidebar: SidebarState, actions: FrameActions, modifier: Modi
         val list = rememberLazyListState()
         val reorder = rememberPlaylistReorder(sidebar, actions.playlists, list)
         val roomsState = actions.rooms?.state?.collectAsState()?.value
+        // The user's playlists drag up and down among themselves (the whole list is where they land).
+        val playlistsZone = rememberDropZone(LocalAppDrag.current.takeIf { sidebar.tab == SidebarTab.LIBRARY }, DropTarget.SidebarPlaylists, reorder)
         LazyColumn(
-            Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp).let { m -> reorder?.let { m.reorderContainer(it) } ?: m },
+            Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp).let { m -> reorder?.let { m.reorderContainer(it) } ?: m }
+                .dropPart(playlistsZone),
             state = list,
         ) {
             when (sidebar.tab) {
@@ -454,7 +478,12 @@ private fun LazyListScope.libraryItems(sidebar: SidebarState, actions: FrameActi
         if (p != null && actions.playlists != null) {
             LibraryPlaylistRow(p, sidebar, actions.playlists, narrow = false, navigate = actions::navigate)
         } else {
-            SideLink(e.label, e.selected, badge = e.count?.toString(), tag = "sidebar." + e.route.path) { actions.navigate(e.route) }
+            // All My Songs, Movies, Shows, Videos and Uncategorized Items take files and links from outside.
+            val target = libraryTargetOf(e.route)
+            val zone = rememberDropZone(LocalAppDrag.current.takeIf { target != null }, DropTarget.SidebarLibrary(target ?: LibraryTarget.SONGS))
+            SideLink(e.label, e.selected, badge = e.count?.toString(), tag = "sidebar." + e.route.path, modifier = Modifier.dropPart(zone)) {
+                actions.navigate(e.route)
+            }
         }
     }
     playlistItems(sidebar, actions.playlists, reorder, narrow = false, navigate = actions::navigate)
@@ -470,7 +499,7 @@ private fun LazyListScope.roomItems(sidebar: SidebarState, actions: FrameActions
 }
 
 @Composable
-private fun SideLink(label: String, selected: Boolean, badge: String? = null, tag: String, onClick: () -> Unit) {
+private fun SideLink(label: String, selected: Boolean, badge: String? = null, tag: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     NavigationDrawerItem(
         label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         selected = selected,
@@ -478,7 +507,7 @@ private fun SideLink(label: String, selected: Boolean, badge: String? = null, ta
         badge = badge?.let { b -> { Text(b, style = MaterialTheme.typography.labelSmall) } },
         // The open room: the accent at 30 % over the background (ui.md, Accent colour).
         colors = NavigationDrawerItemDefaults.colors(selectedContainerColor = LocalTTColours.current.sidebarMark),
-        modifier = Modifier.height(40.dp).testTag(tag),
+        modifier = modifier.height(40.dp).testTag(tag),
     )
 }
 
@@ -590,13 +619,13 @@ private fun RightPanel(
 }
 
 @Composable
-internal fun SectionTitle(text: String) {
-    Text(text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 8.dp, top = 12.dp, bottom = 4.dp))
+internal fun SectionTitle(text: String, modifier: Modifier = Modifier) {
+    Text(text, style = MaterialTheme.typography.titleSmall, modifier = modifier.fillMaxWidth().padding(start = 8.dp, top = 12.dp, bottom = 4.dp))
 }
 
 @Composable
-internal fun Muted(text: String) {
-    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
+internal fun Muted(text: String, modifier: Modifier = Modifier) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier.padding(8.dp))
 }
 
 // ---- Player bar ----
@@ -768,4 +797,38 @@ internal fun Modifier.onSecondaryClick(action: () -> Unit): Modifier = pointerIn
             action()
         }
     }
+}
+
+/**
+ * A plain click (or tap) anywhere ends the panel's multi-select, as Escape does (the web's document listeners); a
+ * click with Shift, Ctrl or Cmd, and a drag, leave it.
+ */
+internal fun Modifier.panelSelectionClears(panel: io.siggi.togethertunes.shared.viewmodel.RoomPanel?): Modifier {
+    if (panel == null) return this
+    return this
+        .onPreviewKeyEvent { e ->
+            if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && e.key == androidx.compose.ui.input.key.Key.Escape && panel.hasSelection) {
+                panel.clearSelection()
+                true
+            } else {
+                false
+            }
+        }
+        .pointerInput(panel) {
+            awaitEachGesture {
+                val down = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                if (down.type != androidx.compose.ui.input.pointer.PointerEventType.Press) return@awaitEachGesture
+                val k = down.keyboardModifiers
+                if (k.isShiftPressed || k.isCtrlPressed || k.isMetaPressed) return@awaitEachGesture
+                val start = down.changes.firstOrNull() ?: return@awaitEachGesture
+                var moved = false
+                while (true) {
+                    val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                    val c = e.changes.firstOrNull { it.id == start.id } ?: return@awaitEachGesture
+                    if ((c.position - start.position).getDistance() > viewConfiguration.touchSlop) moved = true
+                    if (!c.pressed) break
+                }
+                if (!moved && panel.hasSelection) panel.clearSelection()
+            }
+        }
 }

@@ -56,6 +56,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.math.max
@@ -371,6 +372,13 @@ class FrameViewModel(
     val panel: RoomPanel = RoomPanel(panelApi, scope, panelHost())
     /** The room view's video area, Request Link and quick output buttons, and their actions. */
     val roomView: RoomViewModel = RoomViewModel(outputsApi, scope, roomViewHost(), nowMs, if (tickMs > 0) RoomViewModel.LOOKUP_TICK_MS else 0L)
+
+    /** Where adds by drag and drop go (`POST …/entries` with a position); null without [UploadsApi]: the item page's call (at the end). */
+    private val dropAddApi: UploadsApi? = uploadsApi
+    private val dropItemApi: ItemApi? = itemApi
+
+    /** The drop targets of the frame and what a drop on them does (drag and drop). */
+    val dragDrop: DragDrop = DragDrop(dragDropHost(), scope)
     private var autoplayJob: Job? = null
     private var watchJob: Job? = null
 
@@ -875,6 +883,66 @@ class FrameViewModel(
             val st = r.state.value ?: return
             if (st.room.alone) return
             uploads?.upload(UploadTarget.Room(st.room.id.ifEmpty { r.ref }), files) { msg -> r.request(msg) }
+        }
+    }
+
+    /** The drops' view of the frame. */
+    private fun dragDropHost(): DragDropHost = object : DragDropHost {
+        override val roomState: RoomState? get() = room?.state?.value
+        override val canUpload: Boolean get() = canUploadFiles()
+        override val canImportLinks: Boolean get() = addLink != null && me?.permissions?.contains(IMPORT_LINKS_PERMISSION) == true
+
+        override fun list(route: Route): LibraryListViewModel? = library?.shown(route)
+
+        override fun upload(target: UploadTarget, files: List<UploadSource>) {
+            if (canUploadFiles()) this@FrameViewModel.upload(target, files) else files.forEach { it.close() }
+        }
+
+        override fun uploadRequests(files: List<UploadSource>) {
+            val r = this@FrameViewModel.room
+            val st = r?.state?.value
+            val u = uploads
+            if (r == null || st == null || st.room.alone || u == null) {
+                files.forEach { it.close() }
+                return
+            }
+            u.upload(UploadTarget.Room(st.room.id.ifEmpty { r.ref }), files) { msg -> r.request(msg) }
+        }
+
+        override fun addFromLink(options: AddLinkOptions) {
+            addLink?.open(options)
+        }
+
+        override fun movePlaylist(id: String, before: String?) = playlistManager.move(id, before)
+
+        override fun moveQueue(entryIds: List<String>, before: String?, section: String) = panel.moveQueue(entryIds, before, section)
+
+        override suspend fun request(msg: JsonObject): JsonObject = (room ?: throw IllegalStateException(ERROR)).request(msg)
+
+        override suspend fun addToPlaylist(playlistId: String, itemId: String, beforeEntryId: String?, choice: MediaTypeChoice?) {
+            val a = dropAddApi
+            if (a != null) {
+                a.addToPlaylist(playlistId, itemId, beforeEntryId, choice)
+            } else {
+                (dropItemApi ?: throw IllegalStateException(ERROR)).addToPlaylist(playlistId, itemId, choice?.mediaType, choice?.show)
+            }
+        }
+
+        override suspend fun askClassify(title: String?, suggested: io.siggi.togethertunes.shared.api.model.ClassificationSuggestion?): MediaTypeChoice? =
+            uploads?.askClassify(title.orEmpty(), suggested)
+
+        override fun playlistChanged(id: String) {
+            library?.playlistChanged(id)
+            refreshLibrary()
+        }
+
+        override fun report(text: String, error: Boolean) {
+            library?.uploadReport(text, error)
+        }
+
+        override fun showError(text: String?) {
+            error = text
+            redraw()
         }
     }
 

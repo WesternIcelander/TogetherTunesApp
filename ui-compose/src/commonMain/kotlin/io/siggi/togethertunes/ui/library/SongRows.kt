@@ -1,5 +1,6 @@
 package io.siggi.togethertunes.ui.library
 
+import io.siggi.togethertunes.ui.dnd.LocalAppDrag
 import io.siggi.togethertunes.ui.icons.TTIcon
 import io.siggi.togethertunes.shared.viewmodel.IconName
 import androidx.compose.foundation.background
@@ -119,6 +120,9 @@ internal fun SongRowBox(
     val currentReorder by rememberUpdatedState(reorder)
     val currentDragKeys by rememberUpdatedState(dragKeys)
     val pin = rememberDragPin()
+    // The frame's drag (wide): rows drag across the frame (to playlists, the queue, other apps).
+    val app = LocalAppDrag.current
+    val currentApp by rememberUpdatedState(app)
     val gestures = Modifier
         .onPlaced { places.row = it }
         .let { m -> reorder?.let { m.reorderRow(it, row.key) } ?: m }
@@ -145,19 +149,27 @@ internal fun SongRowBox(
                 val k = event.keyboardModifiers
                 val mods = Mods(shift = k.isShiftPressed, ctrl = k.isCtrlPressed, meta = k.isMetaPressed)
                 val onTitle = places.onTitle(down.position)
-                fun drag(): Boolean {
-                    val r = currentReorder ?: return false
-                    r.start(currentDragKeys(currentRow.key))
-                    return true
+                fun canDrag(): Boolean = currentReorder != null || (currentApp != null && currentActions.dragPayload(currentRow.key) != null)
+                /** Starts the drag: the frame's (carrying the songs), else the list's own reorder. */
+                fun drag(): DragSink? {
+                    val key = currentRow.key
+                    val a = currentApp
+                    val payload = a?.let { currentActions.dragPayload(key) }
+                    if (a != null && payload != null) {
+                        a.begin(payload, currentActions.dragLinks(key), currentActions.dragTitles(key), currentReorder, currentDragKeys(key))
+                        return a
+                    }
+                    val r = currentReorder ?: return null
+                    r.start(currentDragKeys(key))
+                    return r
                 }
                 if (down.type == PointerType.Mouse) {
-                    val r = currentReorder
-                    when (val end = awaitUpOrDrag(down.id, down.position, size, canDrag = r != null)) {
+                    when (val end = awaitUpOrDrag(down.id, down.position, size, canDrag = canDrag())) {
                         is PressEnd.Up -> if (end.inside) {
                             end.change.consume()
                             songs.click(currentRow, mods, onTitle, wide, currentActions::navigate)
                         }
-                        is PressEnd.Dragged -> if (r != null && drag()) followDrag(down.id, { places.row }, r, end.change, pin)
+                        is PressEnd.Dragged -> drag()?.let { followDrag(down.id, { places.row }, it, end.change, pin) }
                         PressEnd.Cancelled -> Unit
                     }
                     return@awaitEachGesture
@@ -171,11 +183,11 @@ internal fun SongRowBox(
                     null
                 }
                 if (long) {
-                    val r = currentReorder
-                    if (r != null) {
+                    val draggable = canDrag()
+                    if (draggable) {
                         val end = awaitUpOrDrag(down.id, down.position, size, canDrag = true)
                         if (end is PressEnd.Dragged) {
-                            if (drag()) followDrag(down.id, { places.row }, r, end.change, pin)
+                            drag()?.let { followDrag(down.id, { places.row }, it, end.change, pin) }
                             return@awaitEachGesture
                         }
                         if (end is PressEnd.Up) end.change.consume()
@@ -183,7 +195,7 @@ internal fun SongRowBox(
                     }
                     menuHere(Offset(minOf(down.position.x, width.toFloat()), down.position.y))
                     songs.longPress(currentRow)
-                    if (r == null) waitForUpOrCancellation()?.consume()
+                    if (!draggable) waitForUpOrCancellation()?.consume()
                     return@awaitEachGesture
                 }
                 if (up == null) return@awaitEachGesture

@@ -1,5 +1,9 @@
 package io.siggi.togethertunes.ui.library
 
+import io.siggi.togethertunes.shared.viewmodel.DropTarget
+import io.siggi.togethertunes.ui.dnd.LocalAppDrag
+import io.siggi.togethertunes.ui.dnd.dropPart
+import io.siggi.togethertunes.ui.dnd.rememberDropZone
 import io.siggi.togethertunes.ui.songTitleColor
 import io.siggi.togethertunes.shared.viewmodel.CoverKind
 import androidx.compose.foundation.clickable
@@ -74,6 +78,15 @@ interface LibraryListActions {
     /** The rows a drag starting on [key] carries. */
     fun dragKeys(key: String): List<String> = listOf(key)
 
+    /** What a drag starting on the row [key] carries across the frame (null: it doesn't drag out). */
+    fun dragPayload(key: String): io.siggi.togethertunes.shared.viewmodel.DragPayload.Items? = null
+
+    /** The links a drag starting on [key] carries to other apps. */
+    fun dragLinks(key: String): List<String> = emptyList()
+
+    /** The titles of what a drag starting on [key] carries. */
+    fun dragTitles(key: String): List<String> = emptyList()
+
     /** "+ Add from link". */
     fun addFromLink() = Unit
 
@@ -90,6 +103,9 @@ fun libraryListActions(vm: LibraryListViewModel, navigate: (Route) -> Unit): Lib
     override val songs: SongInteractions get() = vm.songs
     override fun moveEntries(keys: List<String>, before: String?) = vm.moveEntries(keys, before)
     override fun dragKeys(key: String): List<String> = vm.dragKeys(key)
+    override fun dragPayload(key: String) = vm.dragPayload(key)
+    override fun dragLinks(key: String): List<String> = vm.dragLinks(key)
+    override fun dragTitles(key: String): List<String> = vm.dragTitles(key)
     override fun addFromLink() = vm.addFromLink()
     override fun uploadFiles(files: List<io.siggi.togethertunes.shared.upload.UploadSource>) = vm.uploadFiles(files)
 }
@@ -122,9 +138,11 @@ fun LibraryListScreen(vm: LibraryListViewModel, navigate: (Route) -> Unit, cover
     val actions = remember(vm, navigate) { libraryListActions(vm, navigate) }
     val list = rememberLazyListState()
     val reorder = rememberEntryReorder(state, songState, actions, list)
+    // An own playlist takes songs, files and links at a position; a library view files and links (the shared rules).
+    val zone = rememberDropZone(LocalAppDrag.current, DropTarget.List(state.route), reorder)
     Column(modifier.fillMaxSize().testTag("list.screen")) {
         LazyColumn(
-            Modifier.weight(1f).fillMaxWidth().let { m -> reorder?.let { m.reorderContainer(it) } ?: m },
+            Modifier.weight(1f).fillMaxWidth().let { m -> reorder?.let { m.reorderContainer(it) } ?: m }.dropPart(zone),
             state = list,
             contentPadding = PaddingValues(24.dp),
         ) {

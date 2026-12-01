@@ -1,5 +1,10 @@
 package io.siggi.togethertunes.ui.library
 
+import io.siggi.togethertunes.shared.viewmodel.DragPayload
+import io.siggi.togethertunes.shared.viewmodel.DropTarget
+import io.siggi.togethertunes.ui.dnd.LocalAppDrag
+import io.siggi.togethertunes.ui.dnd.dropPart
+import io.siggi.togethertunes.ui.dnd.rememberDropZone
 import io.siggi.togethertunes.ui.LocalTTColours
 import io.siggi.togethertunes.ui.icons.TTIcon
 import io.siggi.togethertunes.shared.viewmodel.IconName
@@ -204,9 +209,20 @@ private fun PlaylistRow(
     val current by rememberUpdatedState(p)
     val currentReorder by rememberUpdatedState(reorder)
     val pin = rememberDragPin()
+    // The frame's drag (wide): the row drags across the frame and takes songs, files and links.
+    val app = LocalAppDrag.current
+    val currentApp by rememberUpdatedState(app)
+    val zone = rememberDropZone(app, DropTarget.SidebarPlaylist(p.id, p.name))
+    /** Where a drag of this row reports: the frame's drag (it carries the playlist), else the list's own. */
+    fun sink(r: ReorderState): DragSink {
+        val a = currentApp ?: return r.also { it.start(listOf(current.id)) }
+        a.begin(DragPayload.Playlist(current.id), emptyList(), listOf(current.name), origin = r, keys = listOf(current.id))
+        return a
+    }
     val gestures = Modifier
         .onPlaced { coords = it }
         .let { m -> reorder?.let { m.reorderRow(it, p.id) } ?: m }
+        .dropPart(zone)
         .pointerInput(manager) {
             awaitEachGesture {
                 var event: PointerEvent
@@ -235,8 +251,7 @@ private fun PlaylistRow(
                             manager.click(current.id, mods)
                         }
                         is PressEnd.Dragged -> if (r != null) {
-                            r.start(listOf(current.id))
-                            followDrag(down.id, { coords }, r, end.change, pin)
+                            followDrag(down.id, { coords }, sink(r), end.change, pin)
                         }
                         PressEnd.Cancelled -> Unit
                     }
@@ -259,8 +274,7 @@ private fun PlaylistRow(
                 if (r != null) {
                     when (val end = awaitUpOrDrag(down.id, down.position, size, canDrag = true)) {
                         is PressEnd.Dragged -> {
-                            r.start(listOf(current.id))
-                            followDrag(down.id, { coords }, r, end.change, pin)
+                            followDrag(down.id, { coords }, sink(r), end.change, pin)
                             return@awaitEachGesture
                         }
                         is PressEnd.Up -> end.change.consume()

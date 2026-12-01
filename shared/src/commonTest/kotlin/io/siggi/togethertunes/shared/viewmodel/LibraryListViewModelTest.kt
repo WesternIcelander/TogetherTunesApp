@@ -258,6 +258,48 @@ class LibraryListViewModelTest {
     }
 
     @Test
+    fun rowsDragTheirSongsAndTheSelectionAndTheListsAreDropTargets() {
+        api.playlist = PlaylistWithEntries("p1", "Road trip", entries = listOf(
+            PlaylistEntry("e1", item("i1", "One"), 10),
+            PlaylistEntry("e2", item("i2", "Two"), 20),
+            PlaylistEntry("e3", item("i3", "Three"), 30),
+        ))
+        val own = vm(Route.Playlist("p1"))
+        assertEquals(DragPayload.Items(DragSource.PLAYLIST, listOf("i2"), "p1", listOf("e2")), own.dragPayload("e2"))
+        assertEquals(listOf("https://tunes.example/items/i2"), own.dragLinks("e2"))
+        assertEquals(listOf("Two"), own.dragTitles("e2"))
+        // a drag from a selected row carries every selected row, in list order
+        own.songs.setSelected(setOf("e3", "e1"))
+        assertEquals(DragPayload.Items(DragSource.PLAYLIST, listOf("i1", "i3"), "p1", listOf("e1", "e3")), own.dragPayload("e3"))
+        assertEquals(DragPayload.Items(DragSource.PLAYLIST, listOf("i2"), "p1", listOf("e2")), own.dragPayload("e2"))
+        assertEquals(ListDropTarget.Playlist("p1", "Road trip", ordered = true), own.dropTarget())
+        assertEquals(listOf("e1", "e2", "e3"), own.entryOrder())
+        own.sortBy(SortColumn.TITLE)
+        assertEquals(ListDropTarget.Playlist("p1", "Road trip", ordered = false), own.dropTarget(), "sorted: no position")
+        // the narrow Select mode doesn't drag
+        own.songs.setSelecting(true)
+        assertNull(own.dragPayload("e1"))
+
+        api.likes = PlaylistWithEntries("likes", "Liked Songs", builtin = "likes", entries = listOf(PlaylistEntry("l1", item("i5", "Five"), 1)))
+        val liked = vm(Route.Liked)
+        assertEquals(DragPayload.Items(DragSource.LIKED, listOf("i5"), "likes", listOf("l1")), liked.dragPayload("l1"))
+        assertEquals(ListDropTarget.Playlist("likes", "Liked Songs", ordered = true), liked.dropTarget())
+        // someone else's playlist: songs drag out without entry ids, and it takes no drops
+        api.autoplay = AutoplayPlaylist(Actor("user", "u2", "Bob"), PlaylistWithEntries("p9", "Bob's mix",
+            entries = listOf(PlaylistEntry("b1", item("i7", "Seven"), 1))))
+        val others = vm(Route.Playlist("p9", room = "lounge"))
+        assertEquals(DragPayload.Items(DragSource.OTHERS_PLAYLIST, listOf("i7")), others.dragPayload(others.state.value.rows[0].key))
+        assertNull(others.dropTarget())
+
+        api.pages = mapOf("" to CursorPage(listOf(LibraryEntry(item("i1", "One"), 1))))
+        val songs = vm(Route.Songs)
+        assertEquals(DragPayload.Items(DragSource.LIBRARY, listOf("i1")), songs.dragPayload("1"))
+        assertEquals(ListDropTarget.Library(LibraryTarget.SONGS), songs.dropTarget())
+        assertEquals(ListDropTarget.Library(LibraryTarget.MOVIES), vm(Route.Movies).dropTarget())
+        assertEquals(ListDropTarget.Library(LibraryTarget.SHOWS, "Lost"), vm(Route.Show("Lost")).dropTarget())
+    }
+
+    @Test
     fun likedSongsAndAnotherPersonsAutoplayPlaylist() {
         val liked = vm(Route.Liked).state.value
         assertEquals("likes", api.calls.last())

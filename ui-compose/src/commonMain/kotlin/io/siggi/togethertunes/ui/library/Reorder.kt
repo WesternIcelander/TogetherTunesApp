@@ -11,6 +11,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
@@ -37,12 +40,24 @@ import io.siggi.togethertunes.shared.viewmodel.dropBefore
 /** Where a dragged row would land: before the row [before], or at the end (null). */
 data class DropLine(val before: String?)
 
+/** Where a drag that follows the pointer reports to (a list's own [ReorderState], or the frame's drag). */
+interface DragSink {
+    /** The pointer is at [root] (the window's coordinates); false: the drag went on elsewhere (stop following it). */
+    fun moveTo(root: Offset): Boolean
+
+    /** Let go. */
+    fun drop()
+
+    /** The pointer went away. */
+    fun cancel()
+}
+
 /**
  * The drag of one reorderable list. [keys] are the rows that take part, in their order (set while composing);
  * [onDrop] gets the rows dragged and where they land. [list] scrolls near its edges while a row is dragged.
  */
 @Stable
-class ReorderState(private val list: LazyListState?) {
+class ReorderState(private val list: LazyListState?) : DragSink {
     /** The rows being dragged, or null. */
     var dragging: List<String>? by mutableStateOf(null)
         private set
@@ -56,7 +71,12 @@ class ReorderState(private val list: LazyListState?) {
 
     internal val rows = HashMap<String, LayoutCoordinates>()
     internal var container: LayoutCoordinates? = null
-    private var lastY = Float.NaN
+    /** Where the pointer is (the window's y), as state: the scrolling near the edges waits for it to get there. */
+    private var lastY by mutableFloatStateOf(Float.NaN)
+
+    /** A drag from elsewhere (the frame's) is over the list: [line] shows where it lands. */
+    var hovering: Boolean by mutableStateOf(false)
+        private set
 
     /** Starts dragging [moved] (from the row under the pointer). */
     fun start(moved: List<String>) {
@@ -72,8 +92,30 @@ class ReorderState(private val list: LazyListState?) {
         line = DropLine(landing(rootY))
     }
 
+    override fun moveTo(root: Offset): Boolean {
+        moveTo(root.y)
+        return true
+    }
+
+    /** A drag of the frame's is over the list at [rootY]: the line shows where it would land. */
+    fun hover(rootY: Float) {
+        lastY = rootY
+        hovering = true
+        line = DropLine(landing(rootY))
+    }
+
+    /** The frame's drag left the list (or ended). */
+    fun clearHover() {
+        if (!hovering) return
+        hovering = false
+        if (dragging == null) line = null
+    }
+
+    /** Where a drop at [rootY] lands now (before a row, null: the end). */
+    fun landingAt(rootY: Float): String? = landing(rootY)
+
     /** Let go: [onDrop] with where it lands (nothing when it was never over the list). */
-    fun drop() {
+    override fun drop() {
         val moved = dragging
         val l = line
         dragging = null
@@ -81,9 +123,16 @@ class ReorderState(private val list: LazyListState?) {
         if (moved != null && l != null) onDrop(moved, l.before)
     }
 
-    fun cancel() {
+    override fun cancel() {
         dragging = null
+        hovering = false
         line = null
+    }
+
+    /** The frame's drag that started on this list ended: the rows aren't faded any more. */
+    fun endOrigin() {
+        dragging = null
+        if (!hovering) line = null
     }
 
     /** The row [rootY] is over (by the rows shown): before it, or before the next one on its lower half. */
@@ -98,11 +147,20 @@ class ReorderState(private val list: LazyListState?) {
         }
     }
 
+    /** The pointer is near the list's top or bottom edge (where dragging scrolls it). */
+    internal fun nearEdge(): Boolean {
+        if (list == null || lastY.isNaN()) return false
+        val c = container?.takeIf { it.isAttached } ?: return false
+        val b = c.boundsInRoot()
+        val edge = minOf(48f, b.height / 4)
+        return lastY < b.top + edge || lastY > b.bottom - edge
+    }
+
     /** One step of scrolling near the list's edges while dragging; true while it scrolls. */
     internal suspend fun autoScroll(): Boolean {
         val l = list ?: return false
         val c = container?.takeIf { it.isAttached } ?: return false
-        if (dragging == null || lastY.isNaN()) return false
+        if ((dragging == null && !hovering) || lastY.isNaN()) return false
         val b = c.boundsInRoot()
         val edge = minOf(48f, b.height / 4)
         val delta = when {
@@ -112,7 +170,7 @@ class ReorderState(private val list: LazyListState?) {
         }
         if (delta == 0f) return false
         val moved = l.scrollBy(delta)
-        moveTo(lastY)
+        if (hovering) line = DropLine(landing(lastY)) else moveTo(lastY)
         return moved != 0f
     }
 }
@@ -121,9 +179,11 @@ class ReorderState(private val list: LazyListState?) {
 @Composable
 fun rememberReorderState(list: LazyListState?): ReorderState {
     val state = remember(list) { ReorderState(list) }
-    val dragging = state.dragging != null
+    val dragging = state.dragging != null || state.hovering
     LaunchedEffect(state, dragging) {
         while (dragging) {
+            // Frames only while the pointer is near an edge (no frames at all otherwise, so the window can idle).
+            snapshotFlow { state.nearEdge() }.first { it }
             withFrameNanos { }
             state.autoScroll()
         }
@@ -191,19 +251,23 @@ internal suspend fun AwaitPointerEventScope.awaitUpOrDrag(id: PointerId, start: 
 internal suspend fun AwaitPointerEventScope.followDrag(
     id: PointerId,
     row: () -> LayoutCoordinates?,
-    state: ReorderState,
+    state: DragSink,
     first: PointerInputChange,
     pin: DragPin,
 ) {
-    fun place(c: PointerInputChange) {
-        val r = row()?.takeIf { it.isAttached } ?: return
-        state.moveTo(r.localToRoot(c.position).y)
+    /** False: the drag went on elsewhere (handed over to the system's). */
+    fun place(c: PointerInputChange): Boolean {
+        val r = row()?.takeIf { it.isAttached } ?: return true
+        return state.moveTo(r.localToRoot(c.position))
     }
     // The row stays composed while it is dragged, also when the list scrolls it out of sight.
     pin.pin()
     var done = false
     try {
-        place(first)
+        if (!place(first)) {
+            done = true
+            return
+        }
         while (true) {
             val event = awaitPointerEvent()
             val c = event.changes.firstOrNull { it.id == id } ?: break
@@ -213,7 +277,10 @@ internal suspend fun AwaitPointerEventScope.followDrag(
                 state.drop()
                 break
             }
-            place(c)
+            if (!place(c)) {
+                done = true
+                break
+            }
         }
     } finally {
         pin.release()

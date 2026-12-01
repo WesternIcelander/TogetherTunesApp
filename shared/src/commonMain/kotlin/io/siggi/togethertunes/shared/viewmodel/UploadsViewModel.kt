@@ -484,12 +484,23 @@ class UploadsViewModel(
 
     // ---- The questions ----
 
-    private fun askType(b: Batch, question: String, types: List<String>, fields: ClassifyFields, submit: String): CompletableDeferred<TypeAnswer> {
+    /**
+     * The server's classify question for an item added by a drop (`withClassification`: an uncategorized video going
+     * into a playlist): asked in the same Media type dialog, after any question already shown. The type chosen ("Leave
+     * uncategorized" too), or null for Cancel (the item isn't added).
+     */
+    suspend fun askClassify(title: String, suggested: io.siggi.togethertunes.shared.api.model.ClassificationSuggestion?): MediaTypeChoice? {
+        if (closed) return null
+        val a = askType(null, classifyQuestion(title), CLASSIFY_TYPES, classifyDefaults(suggested), AddFromLinkViewModel.ADD_TO_LIBRARY).await()
+        return (a as? TypeAnswer.Chosen)?.choice
+    }
+
+    private fun askType(b: Batch?, question: String, types: List<String>, fields: ClassifyFields, submit: String): CompletableDeferred<TypeAnswer> {
         val d = CompletableDeferred<TypeAnswer>()
         questions.addLast(
             Question.Type(
                 b,
-                UploadTypeQuestion(b.id, question, types.map { MediaTypeOption(it, mediaTypeLabel(it)) }, fields, allowLeave = true, submitLabel = submit),
+                UploadTypeQuestion(b?.id ?: 0L, question, types.map { MediaTypeOption(it, mediaTypeLabel(it)) }, fields, allowLeave = true, submitLabel = submit),
                 d,
             ),
         )
@@ -520,7 +531,7 @@ class UploadsViewModel(
 
     /** A cancelled batch's open questions go (answered as cancelled). */
     private fun dropQuestionsOf(b: Batch) {
-        val mine = questions.filter { it.batch === b }
+        val mine = questions.filter { it.batch != null && it.batch === b }
         if (mine.isEmpty()) return
         questions.removeAll(mine.toSet())
         for (q in mine) q.cancel()
@@ -576,11 +587,11 @@ class UploadsViewModel(
         data class Chosen(val choice: MediaTypeChoice) : TypeAnswer()
     }
 
-    private sealed class Question(val batch: Batch) {
+    private sealed class Question(val batch: Batch?) {
         /** Answers it as cancelled. */
         abstract fun cancel()
 
-        class Type(batch: Batch, var state: UploadTypeQuestion, val deferred: CompletableDeferred<TypeAnswer>) : Question(batch) {
+        class Type(batch: Batch?, var state: UploadTypeQuestion, val deferred: CompletableDeferred<TypeAnswer>) : Question(batch) {
             override fun cancel() {
                 deferred.complete(TypeAnswer.Cancelled)
             }

@@ -312,6 +312,57 @@ class RoomPanelTest {
     }
 
     @Test
+    fun theQueueAndRecentsMultiSelectAndWhatTheirRowsDrag() = runTest {
+        val env = Env(this)
+        val vm = env.vm()
+        val s = state(
+            queue = listOf(
+                WaitingEntry("e1", item = item("i2")),
+                WaitingEntry("e2", item = item("i3")),
+                WaitingEntry("a1", item = item("i4"), section = "autoplay"),
+            ),
+            suggestions = listOf(WaitingEntry("s1", item = item("i6"))),
+            history = listOf(RoomHistoryEntry("h1", "played", item("i7")), RoomHistoryEntry("h2", "played", item("i8"))),
+        )
+        open(env, vm, s)
+        val panel = vm.panel
+        // a plain click isn't a selection (the row opens as before)
+        assertFalse(panel.click("q:e1", Mods.NONE))
+        // Ctrl / Cmd toggles, Shift selects the range, across Requests and From Playlist
+        assertTrue(panel.click("q:e1", Mods(ctrl = true)))
+        assertTrue(panel.click("q:a1", Mods(shift = true)))
+        var p = assertNotNull(vm.state.value.panel)
+        assertEquals(listOf(true, true), p.requests.map { it.selected })
+        assertTrue(p.fromPlaylist.single().selected)
+        assertTrue(panel.hasSelection)
+        // a drag from a selected row carries the selection with the queue entry ids; from another row just that row
+        assertEquals(DragPayload.Items(DragSource.QUEUE, listOf("i2", "i3", "i4"), entryIds = listOf("e1", "e2", "a1")), panel.dragPayload("q:e2"))
+        assertEquals(listOf("https://tunes.example/items/i2", "https://tunes.example/items/i3", "https://tunes.example/items/i4"), panel.dragLinks("q:e2"))
+        assertEquals(listOf("Song i2", "Song i3", "Song i4"), panel.dragTitles("q:a1"))
+        // Now Playing and suggestions drag their song only, without an entry id (they only drag out)
+        assertEquals(DragPayload.Items(DragSource.QUEUE, listOf("i1")), panel.dragPayload("now:c1"))
+        assertEquals(DragPayload.Items(DragSource.QUEUE, listOf("i6")), panel.dragPayload("s:s1"))
+        assertFalse(panel.click("s:s1", Mods(ctrl = true)), "suggestions aren't selectable")
+        // a selection in Recents starts over there
+        assertTrue(panel.click("h:h2", Mods(meta = true)))
+        p = assertNotNull(vm.state.value.panel)
+        assertTrue(p.requests.none { it.selected })
+        assertEquals(listOf(false, true), p.earlier.map { it.selected })
+        assertEquals(DragPayload.Items(DragSource.RECENTS, listOf("i8")), panel.dragPayload("h:h2"))
+        assertTrue(panel.click("h:h1", Mods(shift = true)))
+        assertEquals(DragPayload.Items(DragSource.RECENTS, listOf("i7", "i8")), panel.dragPayload("h:h1"))
+        // a plain click or Escape ends it; rows that went drop out
+        panel.clearSelection()
+        assertTrue(assertNotNull(vm.state.value.panel).earlier.none { it.selected })
+        assertFalse(panel.hasSelection)
+        panel.click("q:e2", Mods(ctrl = true))
+        env.opened.last().state.value = s.copy(queue = s.queue.filter { it.entryId != "e2" })
+        assertFalse(panel.hasSelection)
+        vm.close()
+        env.scope.cancel()
+    }
+
+    @Test
     fun editorsGetSuggestionsAboveNextEpisodeAndResumeAutoplay() = runTest {
         val env = Env(this)
         val vm = env.vm()

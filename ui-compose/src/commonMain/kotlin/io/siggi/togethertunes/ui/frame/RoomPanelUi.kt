@@ -1,5 +1,16 @@
 package io.siggi.togethertunes.ui.frame
 
+import io.siggi.togethertunes.shared.viewmodel.DropTarget
+import io.siggi.togethertunes.shared.viewmodel.Mods
+import io.siggi.togethertunes.ui.dnd.DropZone
+import io.siggi.togethertunes.ui.dnd.LocalAppDrag
+import io.siggi.togethertunes.ui.dnd.dropPart
+import io.siggi.togethertunes.ui.dnd.rememberDropZone
+import io.siggi.togethertunes.ui.library.DragSink
+import androidx.compose.foundation.background
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isMetaPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
 import io.siggi.togethertunes.ui.songTitleColor
 import io.siggi.togethertunes.ui.LocalTTColours
 import io.siggi.togethertunes.ui.icons.TTIcon
@@ -94,23 +105,37 @@ import kotlinx.coroutines.withTimeout
 // screens. Rows drag to other places in their queue section where the control mode allows. Everything shown and
 // every rule is the shared RoomPanel's.
 
-/** The queue's two reorderable sections while the queue may be moved here. */
+/**
+ * The queue's two sections as places to drag to: their rows' order (where a move lands, while the queue may be moved
+ * here) and, on the wide layout, the frame's drop targets (queue entries move, songs are requested, links and files
+ * from outside are requested by the request rules).
+ */
 @Stable
-class PanelDrag(val requests: ReorderState, val fromPlaylist: ReorderState) {
+class PanelDrag(
+    val requests: ReorderState,
+    val fromPlaylist: ReorderState,
+    val requestsZone: DropZone? = null,
+    val fromPlaylistZone: DropZone? = null,
+) {
     fun of(section: String?): ReorderState = if (section == QueueSection.AUTOPLAY) fromPlaylist else requests
 }
 
-/** The [PanelDrag] of [panel]'s queue in [list]: null while the queue can't be moved (by the control mode). */
+/** The [PanelDrag] of [panel]'s queue in [list] (null without a panel). */
 @Composable
 fun rememberPanelDrag(panel: PanelState?, vm: RoomPanel?, list: LazyListState?): PanelDrag? {
     val requests = rememberReorderState(list)
     val fromPlaylist = rememberReorderState(list)
-    if (panel == null || vm == null || !panel.canMoveQueue) return null
+    val app = LocalAppDrag.current.takeIf { panel != null && vm != null }
+    val movable = panel?.canMoveQueue == true
+    val requestsZone = rememberDropZone(app, DropTarget.Queue(QueueSection.MANUAL), requests.takeIf { movable })
+    val fromPlaylistZone = rememberDropZone(app, DropTarget.Queue(QueueSection.AUTOPLAY), fromPlaylist.takeIf { movable })
+    if (panel == null || vm == null) return null
+    if (!movable && app == null) return null
     requests.keys = panel.requests.mapNotNull { it.entryId }
     requests.onDrop = { moved, before -> vm.moveQueue(moved, before, QueueSection.MANUAL) }
     fromPlaylist.keys = panel.fromPlaylist.mapNotNull { it.entryId }
     fromPlaylist.onDrop = { moved, before -> vm.moveQueue(moved, before, QueueSection.AUTOPLAY) }
-    return remember(requests, fromPlaylist) { PanelDrag(requests, fromPlaylist) }
+    return remember(requests, fromPlaylist, requestsZone, fromPlaylistZone) { PanelDrag(requests, fromPlaylist, requestsZone, fromPlaylistZone) }
 }
 
 /** The list that holds a [PanelDrag]'s rows (where dragging near its edges scrolls). */
@@ -156,18 +181,20 @@ fun LazyListScope.panelItems(
 private fun LazyListScope.queueItems(panel: PanelState, cover: CoverImage, actions: FrameActions, drag: PanelDrag?, prefix: String, nowButtons: Boolean) {
     if (panel.suggestionsPlace == SuggestionsPlace.ABOVE) suggestionItems(panel, cover, actions, prefix)
     nowPlayingItems(panel, cover, actions, prefix, buttons = true, voteSkip = nowButtons)
-    item(key = prefix + "h:req") { SectionTitle(T.REQUESTS) }
+    val req = drag?.requestsZone
+    val auto = drag?.fromPlaylistZone
+    item(key = prefix + "h:req") { SectionTitle(T.REQUESTS, Modifier.dropPart(req, "h")) }
     if (panel.requests.isEmpty()) {
-        item(key = prefix + "req.empty") { Muted(RoomPanel.NO_REQUESTS) }
+        item(key = prefix + "req.empty") { Muted(RoomPanel.NO_REQUESTS, Modifier.fillMaxWidth().dropPart(req, "empty")) }
     } else {
-        items(panel.requests, key = { prefix + it.key }) { EntryRow(it, cover, actions, drag?.requests) }
+        items(panel.requests, key = { prefix + it.key }) { EntryRow(it, cover, actions, drag?.requests, req) }
     }
-    item(key = prefix + "h:auto") { SectionTitle(T.FROM_PLAYLIST) }
-    panel.autoplayStopped?.let { text -> item(key = prefix + "autoplayStopped") { AutoplayStoppedRow(panel, text, actions) } }
+    item(key = prefix + "h:auto") { SectionTitle(T.FROM_PLAYLIST, Modifier.dropPart(auto, "h")) }
+    panel.autoplayStopped?.let { text -> item(key = prefix + "autoplayStopped") { AutoplayStoppedRow(panel, text, actions, Modifier.dropPart(auto, "stopped")) } }
     if (panel.fromPlaylist.isEmpty()) {
-        item(key = prefix + "auto.empty") { Muted(RoomPanel.NOTHING_FROM_PLAYLISTS) }
+        item(key = prefix + "auto.empty") { Muted(RoomPanel.NOTHING_FROM_PLAYLISTS, Modifier.fillMaxWidth().dropPart(auto, "empty")) }
     } else {
-        items(panel.fromPlaylist, key = { prefix + it.key }) { EntryRow(it, cover, actions, drag?.fromPlaylist) }
+        items(panel.fromPlaylist, key = { prefix + it.key }) { EntryRow(it, cover, actions, drag?.fromPlaylist, auto) }
     }
     if (panel.suggestionsPlace == SuggestionsPlace.BELOW) suggestionItems(panel, cover, actions, prefix)
 }
@@ -219,8 +246,8 @@ internal fun NowButtons(panel: PanelState, actions: FrameActions, modifier: Modi
 
 /** "Autoplay stopped…" in From Playlist, with Resume autoplay where the user may. */
 @Composable
-private fun AutoplayStoppedRow(panel: PanelState, text: String, actions: FrameActions) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun AutoplayStoppedRow(panel: PanelState, text: String, actions: FrameActions, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("$text.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f).testTag("panel.autoplayStopped"))
         if (panel.resumeAutoplay) {
@@ -254,13 +281,15 @@ internal fun QueueColumn(panel: PanelState, cover: CoverImage, actions: FrameAct
         SectionTitle(T.NOW_PLAYING)
         val now = panel.nowPlaying
         if (now == null) Muted(RoomPanel.NOTHING_IS_PLAYING) else EntryRow(now, cover, actions)
-        SectionTitle(T.REQUESTS)
-        if (panel.requests.isEmpty()) Muted(RoomPanel.NO_REQUESTS)
-        for (r in panel.requests) androidx.compose.runtime.key(r.key) { EntryRow(r, cover, actions, drag?.requests) }
-        SectionTitle(T.FROM_PLAYLIST)
-        panel.autoplayStopped?.let { AutoplayStoppedRow(panel, it, actions) }
-        if (panel.fromPlaylist.isEmpty()) Muted(RoomPanel.NOTHING_FROM_PLAYLISTS)
-        for (r in panel.fromPlaylist) androidx.compose.runtime.key(r.key) { EntryRow(r, cover, actions, drag?.fromPlaylist) }
+        val req = drag?.requestsZone
+        val auto = drag?.fromPlaylistZone
+        SectionTitle(T.REQUESTS, Modifier.dropPart(req, "h"))
+        if (panel.requests.isEmpty()) Muted(RoomPanel.NO_REQUESTS, Modifier.fillMaxWidth().dropPart(req, "empty"))
+        for (r in panel.requests) androidx.compose.runtime.key(r.key) { EntryRow(r, cover, actions, drag?.requests, req) }
+        SectionTitle(T.FROM_PLAYLIST, Modifier.dropPart(auto, "h"))
+        panel.autoplayStopped?.let { AutoplayStoppedRow(panel, it, actions, Modifier.dropPart(auto, "stopped")) }
+        if (panel.fromPlaylist.isEmpty()) Muted(RoomPanel.NOTHING_FROM_PLAYLISTS, Modifier.fillMaxWidth().dropPart(auto, "empty"))
+        for (r in panel.fromPlaylist) androidx.compose.runtime.key(r.key) { EntryRow(r, cover, actions, drag?.fromPlaylist, auto) }
         if (panel.suggestionsPlace == SuggestionsPlace.BELOW) SuggestionsColumn(panel, cover, actions)
     }
 }
@@ -318,17 +347,39 @@ private fun LazyListScope.peopleItems(panel: PanelState, cover: CoverImage, acti
  * Reject); ⋯, a right-click or a long press opens its menu. With [reorder] it drags within its queue section.
  */
 @Composable
-internal fun EntryRow(row: PanelRow, cover: CoverImage, actions: FrameActions, reorder: ReorderState? = null) {
+internal fun EntryRow(row: PanelRow, cover: CoverImage, actions: FrameActions, reorder: ReorderState? = null, zone: DropZone? = null) {
     var menu by remember { mutableStateOf(false) }
     var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val current by rememberUpdatedState(row)
     val r = reorder?.takeIf { row.movable && row.entryId != null }
     val currentReorder by rememberUpdatedState(r)
     val pin = rememberDragPin()
+    // The frame's drag (wide): every row drags its song out (to playlists, other apps; with the multi-select's rows),
+    // and queue rows move within the queue where the rights allow.
+    val app = LocalAppDrag.current
+    val currentApp by rememberUpdatedState(app)
+    val currentActions by rememberUpdatedState(actions)
     val open = { actions.navigate(Route.Item(current.itemId)) }
+    fun canDrag(): Boolean = currentReorder != null || (currentApp != null && currentActions.panel?.dragPayload(current.key) != null)
+    /** Starts the drag: the frame's (carrying the songs), else the section's own reorder. */
+    fun drag(): DragSink? {
+        val a = currentApp
+        val vm = currentActions.panel
+        val payload = if (a != null && vm != null) vm.dragPayload(current.key) else null
+        if (a != null && vm != null && payload != null) {
+            a.begin(payload, vm.dragLinks(current.key), vm.dragTitles(current.key), currentReorder, payload.entryIds.orEmpty())
+            return a
+        }
+        val d = currentReorder ?: return null
+        d.start(listOf(current.entryId!!))
+        return d
+    }
+    val selectedColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
     val gestures = Modifier
         .onPlaced { coords = it }
         .let { m -> r?.let { m.reorderRow(it, row.entryId!!) } ?: m }
+        .dropPart(zone, row.key)
+        .let { m -> if (row.selected) m.background(selectedColor) else m }
         .pointerInput(row.key) {
             awaitEachGesture {
                 var event: PointerEvent
@@ -342,17 +393,16 @@ internal fun EntryRow(row: PanelRow, cover: CoverImage, actions: FrameActions, r
                     waitForUpOrCancellation()?.consume()
                     return@awaitEachGesture
                 }
-                val d = currentReorder
                 if (down.type == PointerType.Mouse) {
-                    when (val end = awaitUpOrDrag(down.id, down.position, size, canDrag = d != null)) {
+                    val k = event.keyboardModifiers
+                    val mods = Mods(shift = k.isShiftPressed, ctrl = k.isCtrlPressed, meta = k.isMetaPressed)
+                    when (val end = awaitUpOrDrag(down.id, down.position, size, canDrag = canDrag())) {
                         is PressEnd.Up -> if (end.inside) {
                             end.change.consume()
-                            open()
+                            // Shift / Ctrl / Cmd-click selects (the queue's or Recents' rows); a plain click opens.
+                            if (currentApp == null || currentActions.panel?.click(current.key, mods) != true) open()
                         }
-                        is PressEnd.Dragged -> if (d != null) {
-                            d.start(listOf(current.entryId!!))
-                            followDrag(down.id, { coords }, d, end.change, pin)
-                        }
+                        is PressEnd.Dragged -> drag()?.let { followDrag(down.id, { coords }, it, end.change, pin) }
                         PressEnd.Cancelled -> Unit
                     }
                     return@awaitEachGesture
@@ -371,11 +421,10 @@ internal fun EntryRow(row: PanelRow, cover: CoverImage, actions: FrameActions, r
                     open()
                     return@awaitEachGesture
                 }
-                if (d != null) {
+                if (canDrag()) {
                     when (val end = awaitUpOrDrag(down.id, down.position, size, canDrag = true)) {
                         is PressEnd.Dragged -> {
-                            d.start(listOf(current.entryId!!))
-                            followDrag(down.id, { coords }, d, end.change, pin)
+                            drag()?.let { followDrag(down.id, { coords }, it, end.change, pin) }
                             return@awaitEachGesture
                         }
                         is PressEnd.Up -> end.change.consume()

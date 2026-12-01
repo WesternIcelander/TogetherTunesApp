@@ -74,6 +74,15 @@ data class LibraryRow(
     val subtitle: String = listOfNotNull(artist.takeIf { it.isNotEmpty() }, status).joinToString(" · ")
 }
 
+/** What a library list is as a drop target ([LibraryListViewModel.dropTarget]). */
+sealed class ListDropTarget {
+    /** An own playlist (or Liked Songs): songs move or are added at a position, files and links go into it. */
+    data class Playlist(val id: String, val name: String, val ordered: Boolean) : ListDropTarget()
+
+    /** A library view: files and links go in with its type, without a position. */
+    data class Library(val target: LibraryTarget, val showName: String? = null) : ListDropTarget()
+}
+
 /** Rows under an optional heading (a show's season). */
 data class LibrarySection(val heading: String?, val rows: List<LibraryRow>)
 
@@ -355,6 +364,62 @@ class LibraryListViewModel(
         val selected = songs.state.value.selected
         return draggedKeys({ it in selected }, mutableState.value.rows.map { it.key }, key)
     }
+
+    // ---- Drag and drop (`libview.ts` `rowDrag` / `rowDragLinks`, `playlistDropZone`, `libraryDropZone`) ----
+
+    /** The rows a drag starting on [key] carries, in list order. */
+    private fun dragRows(key: String): List<LibraryRow> {
+        val byKey = mutableState.value.rows.associateBy { it.key }
+        return dragKeys(key).mapNotNull { byKey[it] }
+    }
+
+    /**
+     * What a drag starting on the row [key] carries (null: no drag, in the narrow Select mode): its song, or every
+     * selected row's when it is one of them; an own playlist's rows (and Liked Songs') with their entry ids, so they move
+     * within it.
+     */
+    fun dragPayload(key: String): DragPayload.Items? {
+        if (closed || songs.state.value.selecting) return null
+        val rows = dragRows(key)
+        if (rows.isEmpty()) return null
+        val p = playlist
+        val own = p != null && mutableState.value.ownPlaylist && rows.all { it.entryId != null }
+        val source = when {
+            route is Route.Search -> DragSource.SEARCH
+            route is Route.Liked -> DragSource.LIKED
+            route is Route.Playlist -> if (mutableState.value.ownPlaylist) DragSource.PLAYLIST else DragSource.OTHERS_PLAYLIST
+            else -> DragSource.LIBRARY
+        }
+        return DragPayload.Items(
+            source,
+            rows.map { it.itemId },
+            playlistId = if (own) p!!.id else null,
+            entryIds = if (own) rows.map { it.entryId!! } else null,
+        )
+    }
+
+    /** The links a drag starting on [key] carries to other apps (each song's page). */
+    fun dragLinks(key: String): List<String> = dragRows(key).map { api.absoluteUrl(it.route.path) }
+
+    /** The titles of what a drag starting on [key] carries. */
+    fun dragTitles(key: String): List<String> = dragRows(key).map { it.title }
+
+    /**
+     * What this list is as a drop target once loaded: an own playlist (Liked Songs too) takes songs, files and links
+     * at a position (ordered: shown in its own order, # ascending); a library view takes files and links without a
+     * position (Shows: the show open here prefills the episodes); null for the others.
+     */
+    fun dropTarget(): ListDropTarget? {
+        val s = mutableState.value
+        if (closed || s.load != ListLoad.READY) return null
+        val p = playlist
+        if (s.ownPlaylist && p != null) return ListDropTarget.Playlist(p.id, p.name, s.sort.canReorder)
+        val t = libraryTargetOf(route) ?: return null
+        return ListDropTarget.Library(t, (route as? Route.Show)?.name)
+    }
+
+    /** The open playlist's entry ids in its own order (a move that changes nothing isn't sent). */
+    fun entryOrder(): List<String> = playlist?.entries?.map { it.id }.orEmpty()
 
     /** Stops the list's requests. */
     fun close() {
@@ -656,6 +721,15 @@ class LibraryLists(
     /** Loads the list shown again (after a change elsewhere). */
     fun reload() {
         current?.reload()
+    }
+
+    /** The list shown when it is [route]'s (no new list is made). */
+    fun shown(route: Route): LibraryListViewModel? = current?.takeIf { it.route == route }
+
+    /** Songs went into the playlist [id] (a drop): the list shown loads again when it is that playlist. */
+    fun playlistChanged(id: String) {
+        val vm = current ?: return
+        if ((vm.dropTarget() as? ListDropTarget.Playlist)?.id == id) vm.reload()
     }
 
     /** The account's rights loaded: the list shown updates what depends on them ("+ Add from link"). */

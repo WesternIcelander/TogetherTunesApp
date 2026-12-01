@@ -90,6 +90,8 @@ data class PanelRow(
     val placeRoute: Route? = null,
     /** It drags to another place in its queue section ([PanelState.canMoveQueue]). */
     val movable: Boolean = false,
+    /** Selected in the panel's multi-select (Shift / Ctrl / Cmd-click within the queue or within Recents). */
+    val selected: Boolean = false,
 ) {
     /** × 's label: Withdraw on a suggestion (no section), else Remove. */
     val removeLabel: String get() = if (section == null) RoomPanel.WITHDRAW else RoomPanel.REMOVE
@@ -250,6 +252,15 @@ class RoomPanel(
     private var personDialog: PersonDialog? = null
     private var menuJob: Job? = null
 
+    /** The multi-select of the queue's rows or of Recents' rows (one list at a time), and its anchor. */
+    private val selection = RowSelection()
+    private var anchor: String? = null
+
+    /** The last built rows, for selecting and dragging: the queue's and Recents' keys in order, and every row by key. */
+    private var queueKeys: List<String> = emptyList()
+    private var earlierKeys: List<String> = emptyList()
+    private var rowsByKey: Map<String, PanelRow> = emptyMap()
+
     /** Another room is open here (or none): Recents alone loads again, menus and questions close. */
     fun roomChanged() {
         historyJob?.cancel()
@@ -260,6 +271,8 @@ class RoomPanel(
         menuJob?.cancel()
         personMenu = null
         personDialog = null
+        selection.clear()
+        anchor = null
     }
 
     /** The panel of [r] (state [st], null until it arrives), with the [video] pane shown or not. */
@@ -289,7 +302,7 @@ class RoomPanel(
         val (earlier, earlierStatus) = if (alone) aloneEarlier(r, st) else st.history.map { h ->
             row("h:" + h.entryId, h.item, skipped = h.state == "skipped", heart = true)
         } to null
-        return PanelState(
+        return selected(PanelState(
             title = title,
             roomRoute = roomRoute,
             canLeave = !alone,
@@ -315,8 +328,85 @@ class RoomPanel(
             earlierStatus = earlierStatus,
             personMenu = personMenu,
             personDialog = personDialog,
-        )
+        ))
     }
+
+    /** Remembers [p]'s rows for selecting and dragging, drops selected rows that went, and marks the selected ones. */
+    private fun selected(p: PanelState): PanelState {
+        queueKeys = (p.requests + p.fromPlaylist).map { it.key }
+        earlierKeys = p.earlier.map { it.key }
+        rowsByKey = (listOfNotNull(p.nowPlaying) + p.requests + p.fromPlaylist + p.earlier + p.suggestions).associateBy { it.key }
+        for (k in selection.toSet()) if (k !in queueKeys && k !in earlierKeys) selection.toggle(k)
+        if (selection.size == 0) return p
+        fun mark(rows: List<PanelRow>) = rows.map { if (selection.has(it.key)) it.copy(selected = true) else it }
+        return p.copy(requests = mark(p.requests), fromPlaylist = mark(p.fromPlaylist), earlier = mark(p.earlier))
+    }
+
+    // ---- Multi-select and dragging (the web's panel selection and `draggableItem`) ----
+
+    /** The rows of the list [key] is in (the queue's, or Recents'), or null when it doesn't take part in the multi-select. */
+    private fun selectableRows(key: String): List<String>? = when (key) {
+        in queueKeys -> queueKeys
+        in earlierKeys -> earlierKeys
+        else -> null
+    }
+
+    /**
+     * A click with [mods] on the row [key]: Shift-click selects the range from the anchor, Ctrl / Cmd-click toggles the
+     * row (within the queue, or within Recents: a click in the other list starts over). Returns false for a plain
+     * click (the row opens as before; the selection is cleared) and for rows outside the multi-select.
+     */
+    fun click(key: String, mods: Mods): Boolean {
+        if (!mods.shift && !mods.toggle) {
+            clearSelection()
+            return false
+        }
+        val rows = selectableRows(key) ?: return false
+        if (selection.toSet().any { it !in rows }) {
+            selection.clear()
+            anchor = null
+        }
+        anchor = clickSelect(selection, rows, key, mods, anchor)
+        host.changed()
+        return true
+    }
+
+    /** A plain click elsewhere, or Escape: the multi-select ends. */
+    fun clearSelection() {
+        if (selection.size == 0 && anchor == null) return
+        selection.clear()
+        anchor = null
+        host.changed()
+    }
+
+    /** Whether rows are selected (Escape clears them). */
+    val hasSelection: Boolean get() = selection.size > 0
+
+    /** The rows a drag starting on [key] carries: the selected rows of its list (in order) when it is one of them. */
+    private fun dragRows(key: String): List<PanelRow> {
+        val rows = selectableRows(key) ?: return listOfNotNull(rowsByKey[key])
+        return draggedKeys({ selection.has(it) }, rows, key).mapNotNull { rowsByKey[it] }
+    }
+
+    /**
+     * What a drag starting on [key] carries: its song (with the selected rows of its list), with the queue entry ids
+     * for queue rows (Requests and From Playlist; dropping them on the queue moves them where the rights allow, and
+     * dragging out never needs them). Now Playing and suggestions drag their song only; Recents its songs.
+     */
+    fun dragPayload(key: String): DragPayload.Items? {
+        val rows = dragRows(key)
+        if (rows.isEmpty()) return null
+        val queue = key.startsWith("q:") || key.startsWith("now:") || key.startsWith("s:")
+        val source = if (queue) DragSource.QUEUE else DragSource.RECENTS
+        val entryIds = if (key.startsWith("q:") && rows.all { it.key.startsWith("q:") && it.entryId != null }) rows.map { it.entryId!! } else null
+        return DragPayload.Items(source, rows.map { it.itemId }, entryIds = entryIds)
+    }
+
+    /** The links a drag starting on [key] carries to other apps (each song's page). */
+    fun dragLinks(key: String): List<String> = dragRows(key).map { host.absoluteUrl(Route.Item(it.itemId).path) }
+
+    /** The titles of what a drag starting on [key] carries (the label beside the pointer, the classify question). */
+    fun dragTitles(key: String): List<String> = dragRows(key).map { it.title }
 
     // ---- Actions ----
 

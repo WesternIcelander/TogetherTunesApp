@@ -114,7 +114,14 @@ private fun desktopApp(
                 ItemToolsEnv(previewVideo = { m -> PlayerVideo(previews, m) }, imagePicker = DesktopImagePicker())
             }
             val files = remember { DesktopFilePicker() }
-            androidx.compose.runtime.CompositionLocalProvider(io.siggi.togethertunes.ui.library.LocalFilePicker provides files) {
+            // Drag and drop with other apps: files and links dropped in, songs dragged out as links.
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            val currentDensity = androidx.compose.runtime.rememberUpdatedState(density.density)
+            val drops = remember { io.siggi.togethertunes.ui.dnd.DesktopSystemDragDrop { currentDensity.value } }
+            androidx.compose.runtime.CompositionLocalProvider(
+                io.siggi.togethertunes.ui.library.LocalFilePicker provides files,
+                io.siggi.togethertunes.ui.dnd.LocalSystemDragDrop provides drops,
+            ) {
                 AppRoot(app, LoopbackLoginLauncher(), video = { m -> PlayerVideo(players, m) }, itemTools = itemTools)
             }
         }
