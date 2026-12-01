@@ -94,6 +94,10 @@ final class FrameModel: ObservableObject {
     @Published private(set) var imageHeaders: [String: String]?
     /// The Add from link dialog (nil when the frame has none).
     let addLink: AddLinkModel?
+    /// Whether the wide layout's sidebar (Library | Rooms) is hidden: the frame's own state rather than the split
+    /// view's, so the sidebar button, ⌃⌘S and the Mac's View menu share it, and a wide → narrow → wide switch keeps
+    /// what the user chose.
+    @Published var sidebarHidden = false
     private var tasks: [Task<Void, Never>] = []
 
     init(viewModel: FrameViewModel, players: AVPlatformPlayerFactory, previews: AVPreviewPlayers) {

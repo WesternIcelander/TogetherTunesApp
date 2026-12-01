@@ -45,11 +45,13 @@ struct WideFrameView: View {
     @ViewBuilder
     private var split: some View {
         if #available(iOS 16, macOS 13, *) {
-            NavigationSplitView {
+            NavigationSplitView(columnVisibility: sidebarVisibility) {
                 sidebar
                     .navigationSplitViewColumnWidth(min: 200, ideal: sidebarWidth, max: 340)
+                    .modifier(SidebarToggleModifier(model: model, column: .sidebar))
             } detail: {
                 detail
+                    .modifier(SidebarToggleModifier(model: model, column: .detail))
             }
         } else {
             NavigationView {
@@ -58,6 +60,19 @@ struct WideFrameView: View {
             }
             .navigationViewStyle(.columns)
         }
+    }
+
+    /// The split view's columns from the frame's `sidebarHidden` (the user's choice; the system's own toggle and
+    /// gestures write it back).
+    @available(iOS 16, macOS 13, *)
+    private var sidebarVisibility: Binding<NavigationSplitViewVisibility> {
+        Binding(
+            get: { model.sidebarHidden ? .detailOnly : .all },
+            set: { v in
+                let hidden = v == .detailOnly
+                if model.sidebarHidden != hidden { model.sidebarHidden = hidden }
+            }
+        )
     }
 
     private var sidebar: some View {
@@ -113,6 +128,58 @@ struct WideFrameView: View {
 }
 
 // ---- Toolbar ----
+
+/// The sidebar button (iPad, iOS 17+): the system's sidebar toggle wasn't always reachable once the sidebar was
+/// hidden (Siggi, iPadOS 26.1), so the frame shows its own in place of it: at the sidebar's top trailing edge while
+/// the sidebar shows, at the middle's top leading edge while it's hidden. iOS 16 keeps the system's toggle. ⌃⌘S is
+/// the scene's `SidebarToggleCommands` (iPad). The Mac keeps the system's toolbar button and View > Show Sidebar
+/// (`SidebarCommands`), which write the same state through the split view's binding. iOS 15's `NavigationView`
+/// keeps its own button.
+@available(iOS 16, macOS 13, *)
+private struct SidebarToggleModifier: ViewModifier {
+    enum Column { case sidebar, detail }
+
+    @ObservedObject var model: FrameModel
+    let column: Column
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        if #available(iOS 17, *) {
+            content
+                .toolbar(removing: .sidebarToggle)
+                .toolbar {
+                    if (column == .sidebar) != model.sidebarHidden {
+                        ToolbarItem(placement: column == .sidebar ? .topBarTrailing : .topBarLeading) {
+                            SidebarButton(model: model)
+                        }
+                    }
+                }
+        } else {
+            // iOS 16: the system's toggle.
+            content
+        }
+        #else
+        content
+        #endif
+    }
+}
+
+/// The toolbar button that shows or hides the wide layout's sidebar ("Show Sidebar" / "Hide Sidebar").
+private struct SidebarButton: View {
+    @ObservedObject var model: FrameModel
+
+    var body: some View {
+        let label = model.sidebarHidden ? "Show Sidebar" : "Hide Sidebar"
+        Button {
+            withAnimation { model.sidebarHidden.toggle() }
+        } label: {
+            Label(label, systemImage: "sidebar.left")
+        }
+        .help(label)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier("frame.sidebarToggle")
+    }
+}
 
 /// The account button with its menu (Settings, Rooms, Encodes, Invites, Administration, Debug, Log out).
 private struct AccountMenuView: View {

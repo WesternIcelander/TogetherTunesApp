@@ -34,6 +34,9 @@ struct TogetherTunesApp: App {
         WindowGroup {
             root
         }
+        .commands {
+            SidebarToggleCommands(app: app)
+        }
         #endif
     }
 
@@ -51,3 +54,31 @@ struct TogetherTunesApp: App {
         #endif
     }
 }
+
+#if os(iOS)
+/// ⌃⌘S (Toggle Sidebar) on an iPad with a keyboard, in the iPad's menu as Show Sidebar / Hide Sidebar: the wide
+/// layout's sidebar (`FrameModel.sidebarHidden`). A scene command, so it doesn't depend on which column shows the
+/// sidebar button. (The Mac uses the system's `SidebarCommands`.)
+struct SidebarToggleCommands: Commands {
+    @ObservedObject var app: AppModel
+
+    var body: some Commands {
+        CommandGroup(replacing: .sidebar) {
+            if let frame = app.frame {
+                SidebarToggleCommand(model: frame)
+            }
+        }
+    }
+}
+
+private struct SidebarToggleCommand: View {
+    @ObservedObject var model: FrameModel
+
+    var body: some View {
+        Button(model.sidebarHidden ? "Show Sidebar" : "Hide Sidebar") {
+            withAnimation { model.sidebarHidden.toggle() }
+        }
+        .keyboardShortcut("s", modifiers: [.control, .command])
+    }
+}
+#endif
