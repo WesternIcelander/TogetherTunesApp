@@ -134,6 +134,8 @@ final class FrameModel: ObservableObject {
     let settings: SettingsModel?
     /// The Encodes screen (nil when the frame has none).
     let encodes: EncodesModel?
+    /// Administration (nil when the frame has none).
+    let admin: AdminModel?
     /// The document picker shows while set ("+ Upload files", the room view's Upload files).
     @Published var filePick: FilePick?
     /// Whether the wide layout's sidebar (Library | Rooms) is hidden: the frame's own state rather than the split
@@ -151,6 +153,7 @@ final class FrameModel: ObservableObject {
         uploads = viewModel.uploads.map { UploadsModel(vm: $0) }
         settings = viewModel.settings.map { SettingsModel(vm: $0) }
         encodes = viewModel.encodes.map { EncodesModel(vm: $0) }
+        admin = viewModel.admin.map { AdminModel(vm: $0) }
         state = viewModel.state.value
         progress = viewModel.progress.value
         nav = viewModel.nav.state.value

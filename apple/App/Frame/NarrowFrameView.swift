@@ -182,6 +182,11 @@ private struct NarrowScreenView: View {
                 EncodesScreen(frame: model, encodes: encodes, wide: false)
                     .navigationTitle(model.title(s.route))
                     .navigationBarTitleDisplayMode(.large)
+            } else if let admin = model.admin, s.route is Route.Admin {
+                // Administration (from the Account tab).
+                AdminScreen(frame: model, admin: admin, wide: false)
+                    .navigationTitle(model.title(s.route))
+                    .navigationBarTitleDisplayMode(.large)
             } else if let search = s.route as? Route.Search {
                 list { errorRow }
                     .navigationTitle(model.title(s.route))

@@ -34,10 +34,13 @@ final class EncodesModel: ObservableObject {
 }
 
 /// The Encodes screen in the middle (wide) or as an Account tab screen (narrow).
-struct EncodesScreen: View {
+struct EncodesScreen<Header: View>: View {
     @ObservedObject var frame: FrameModel
     @ObservedObject var encodes: EncodesModel
     let wide: Bool
+    /// Administration's Jobs: inside Administration (its own title and identifier), `header` above the lists.
+    var embedded = false
+    @ViewBuilder var header: () -> Header
     @Environment(\.scenePhase) private var scenePhase
     /// Whether this screen is on screen (a narrow screen pushed above it hides it but keeps it alive).
     @State private var visible = false
@@ -47,8 +50,9 @@ struct EncodesScreen: View {
     var body: some View {
         let s = encodes.state
         Form {
+            header()
             #if os(macOS)
-            if wide {
+            if wide && !embedded {
                 Text(frame.title(frame.route))
                     .font(.largeTitle.weight(.bold))
                     .accessibilityIdentifier("middle.title")
@@ -101,9 +105,20 @@ struct EncodesScreen: View {
             }
         }
         .encodesFormStyle()
-        .frame(maxWidth: wide ? 1000 : .infinity)
+        .frame(maxWidth: wide && !embedded ? 1000 : .infinity)
         .frame(maxWidth: .infinity)
-        .accessibilityIdentifier(wide ? "frame.middle" : "encodes")
+        .accessibilityIdentifier(embedded ? "admin.jobs" : wide ? "frame.middle" : "encodes")
+        .background(
+            Color.clear.alert(s.cancelQuestion?.text ?? "", isPresented: Binding(
+                get: { encodes.state.cancelQuestion != nil },
+                set: { up in if !up && encodes.state.cancelQuestion != nil { encodes.run { $0.answerCancel(ok: false) } } }
+            )) {
+                Button(s.cancelQuestion?.okLabel ?? SAR.CANCEL_JOB_OK, role: .destructive) { encodes.run { $0.answerCancel(ok: true) } }
+                    .accessibilityIdentifier("encodes.cancel.ok")
+                Button(s.cancelQuestion?.cancelLabel ?? SAR.KEEP_IT, role: .cancel) { encodes.run { $0.answerCancel(ok: false) } }
+                    .accessibilityIdentifier("encodes.cancel.keep")
+            }
+        )
         .onAppear {
             visible = true
             updatePolling()
@@ -121,6 +136,12 @@ struct EncodesScreen: View {
         guard want != polling else { return }
         polling = want
         if want { encodes.vm.show() } else { encodes.vm.hide() }
+    }
+}
+
+extension EncodesScreen where Header == EmptyView {
+    init(frame: FrameModel, encodes: EncodesModel, wide: Bool) {
+        self.init(frame: frame, encodes: encodes, wide: wide, header: { EmptyView() })
     }
 }
 
@@ -173,7 +194,7 @@ private struct JobLine: View {
     private var tag: String { "encodes.job." + row.id }
 
     var body: some View {
-        Group {
+        VStack(alignment: .leading, spacing: 8) {
             if wide {
                 HStack(alignment: .top, spacing: 16) {
                     VStack(alignment: .leading, spacing: 2) { item }
@@ -186,6 +207,7 @@ private struct JobLine: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     retry
                 }
+                log
             } else {
                 VStack(alignment: .leading, spacing: 4) {
                     VStack(alignment: .leading, spacing: 2) { item }
@@ -193,6 +215,7 @@ private struct JobLine: View {
                     stateCell
                     times
                     retry
+                    log
                 }
             }
         }
@@ -244,12 +267,53 @@ private struct JobLine: View {
 
     @ViewBuilder
     private var retry: some View {
-        if row.canRetry {
-            Button(JR.RETRY) { encodes.run { $0.retry(jobId: row.id) } }
-                .buttonStyle(.borderless)
-                .disabled(row.retrying)
-                .accessibilityIdentifier(tag + ".retry")
+        if row.canRetry || row.canCancel || row.hasLog {
+            HStack(spacing: 12) {
+                if row.canRetry {
+                    Button(JR.RETRY) { encodes.run { $0.retry(jobId: row.id) } }
+                        .buttonStyle(.borderless)
+                        .disabled(row.retrying)
+                        .accessibilityIdentifier(tag + ".retry")
+                }
+                if row.canCancel {
+                    // Administration: a queued job (asked first).
+                    Button(SAR.CANCEL_JOB, role: .destructive) { encodes.run { $0.askCancel(jobId: row.id) } }
+                        .buttonStyle(.borderless)
+                        .accessibilityIdentifier(tag + ".cancel")
+                }
+                if row.hasLog {
+                    Button(row.log != nil ? SAR.HIDE_LOG : SAR.LOG) { encodes.run { $0.toggleLog(jobId: row.id) } }
+                        .buttonStyle(.borderless)
+                        .accessibilityIdentifier(tag + ".log")
+                }
+            }
         }
+    }
+
+    /// Administration: the job's log while it is open.
+    @ViewBuilder
+    private var log: some View {
+        if let text = row.log {
+            LogTextView(text: text, id: tag + ".logText")
+        }
+    }
+}
+
+/// A log in a monospaced box that scrolls sideways (Administration's job logs and the service's update log).
+struct LogTextView: View {
+    let text: String
+    let id: String
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            Text(text)
+                .font(.system(.caption, design: .monospaced))
+                .textSelection(.enabled)
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(8)
+                .accessibilityIdentifier(id)
+        }
+        .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.12)))
     }
 }
 
