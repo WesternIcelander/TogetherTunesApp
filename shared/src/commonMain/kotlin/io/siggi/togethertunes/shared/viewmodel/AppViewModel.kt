@@ -260,10 +260,15 @@ class AppViewModel(
     /** The screen a link leads to on an account being switched to ([openLink]); its frame opens there. */
     private val pendingRoutes = HashMap<AccountKey, Route>()
 
-    /** The server list was read ([start]): links can be resolved. */
-    private var listLoaded = false
+    /**
+     * The start ([start]) has shown its first screen: links open at once from then on. Until then a link waits, also
+     * after the server list was read: opened while the start still looks up the account (the Keychain), it would make a
+     * frame that the start's own frame replaces right after (Gate A9: an item link that started the app showed its
+     * route, but the page stayed on its first frame's closed view model, "Loading…").
+     */
+    private var startDone = false
 
-    /** A link the system handed over before the server list was read; opened once it is. */
+    /** A link the system handed over before the start showed its first screen; opened then. */
     private var pendingLink: String? = null
 
     private val mutableLinkMessage = MutableStateFlow<String?>(null)
@@ -323,7 +328,7 @@ class AppViewModel(
         mutableServersOpen.value = false
         val key = AccountKey(serverId, userId)
         if (mutableInUse.value == key && mutableScreen.value is AppScreen.Frame) return
-        scope.launch {
+        switchJob = scope.launch {
             try {
                 serverList.setActiveServer(serverId)
                 serverList.setActiveAccount(serverId, userId)
@@ -336,13 +341,16 @@ class AppViewModel(
         }
     }
 
+    /** The last [switchTo]'s work (the start waits for a link's switch before it counts as done). */
+    private var switchJob: Job? = null
+
     /**
      * A link the system handed over (a `togethertunes://` link opened in another app, the desktop app started with
      * one): opened as [openLink], also when it comes before the server list was read (it waits for it); a problem
      * shows in [linkMessage].
      */
     fun openExternalLink(link: String) {
-        if (!listLoaded) {
+        if (!startDone) {
             pendingLink = link
             return
         }
@@ -411,15 +419,19 @@ class AppViewModel(
             } catch (_: Exception) {
                 // The sign-in screen shows the list's problem.
             }
-            listLoaded = true
+            switching = false
             pendingLink?.let { link ->
                 pendingLink = null
-                switching = false
                 openLink(link)?.let { mutableLinkMessage.value = it }
-                // A link to an account: that switch shows its frame.
-                if (switching) return@launch
             }
-            showActive()
+            // A link to an account: that switch shows its frame (waited for, so a later link opens in it).
+            if (switching) switchJob?.join() else showActive()
+            startDone = true
+            // A link handed over while the start looked up the account: in the frame it showed.
+            pendingLink?.let { link ->
+                pendingLink = null
+                openLink(link)?.let { mutableLinkMessage.value = it }
+            }
         }
     }
 

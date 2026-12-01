@@ -53,6 +53,9 @@ struct RootView: View {
         case .frame:
             if let frame = app.frame {
                 FrameView(model: frame)
+                    // A new frame is a new view tree: the pages' state objects (an item page's, Manage Room's) belong
+                    // to the frame they were made on, and would stay on its closed view models (Gate A9: "Loading…").
+                    .id(ObjectIdentifier(frame))
                     // Servers and accounts from the account menu; the room plays on until another account is chosen.
                     .sheet(isPresented: Binding(get: { app.serversOpen }, set: { if !$0 { app.closeServers() } })) {
                         ServersScreen(model: app.servers, onClose: { app.closeServers() })

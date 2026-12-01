@@ -58,6 +58,19 @@ final class AdminUITests: XCTestCase {
         add(a)
     }
 
+    /// Types `text` into `field` once it has the keyboard focus: a tap right after the previous field's typing may
+    /// not move the focus yet (the iPad once failed with "Neither element nor any descendant has keyboard focus"), so
+    /// it waits for the focus and taps again if it didn't come.
+    private func type(_ text: String, into field: XCUIElement) {
+        let focused = { (field.value(forKey: "hasKeyboardFocus") as? Bool) == true }
+        for _ in 0..<3 where !focused() {
+            field.tap()
+            if waitFor(3, focused) { break }
+        }
+        XCTAssertTrue(focused(), "the field has the keyboard focus")
+        field.typeText(text)
+    }
+
     /// Polls `condition` for up to `timeout` seconds.
     private func waitFor(_ timeout: TimeInterval = 15, _ condition: () -> Bool) -> Bool {
         let end = Date().addingTimeInterval(timeout)
@@ -162,11 +175,9 @@ final class AdminUITests: XCTestCase {
         // Create a user: their panel opens.
         let name = "uiadm" + String(Int(Date().timeIntervalSince1970) % 100000)
         let username = scrollTo("admin.users.create.username", within: usersArea)
-        username.tap()
-        username.typeText(name)
+        type(name, into: username)
         let password = scrollTo("admin.users.create.password", within: usersArea)
-        password.tap()
-        password.typeText("correct horse battery")
+        type("correct horse battery", into: password)
         scrollTo("admin.users.create.go", within: usersArea).tap()
         let title = element("admin.user.panel.title")
         XCTAssertTrue(title.waitForExistence(timeout: 15), "the new user's panel")

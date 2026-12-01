@@ -22,12 +22,17 @@ import io.siggi.togethertunes.shared.servers.ServerList
 import io.siggi.togethertunes.shared.servers.ServerListTest
 import io.siggi.togethertunes.shared.session.SessionManager
 import io.siggi.togethertunes.shared.time.VirtualClock
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import io.siggi.togethertunes.shared.auth.TokenStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
+import io.siggi.togethertunes.shared.nav.Route
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -81,7 +86,7 @@ class AppViewModelTest {
         val dispatcher = Dispatchers.Default.limitedParallelism(1)
         val scope = CoroutineScope(SupervisorJob() + dispatcher)
 
-        fun app() = AppViewModel(
+        fun app(sessions: SessionManager = this.sessions) = AppViewModel(
             serverList = list,
             tokens = tokens,
             sessions = sessions,
@@ -371,6 +376,53 @@ class AppViewModelTest {
         assertEquals(io.siggi.togethertunes.shared.nav.Route.Item("i3"), opened.frame.nav.state.value.route)
         assertEquals(null, cold.linkMessage.value)
         f.onVm { cold.close() }
+        f.close()
+    }
+
+    @Test
+    fun aLinkDuringTheStartOpensInTheOneFrameTheStartShows() = runTest {
+        // A cold start by a link (Gate A9): the system hands the link over after the server list was read, while the
+        // start still reads the account's token (the Keychain). The start shows one frame, on the link's screen; never
+        // a frame that is replaced right after (the iOS item page stayed on the first frame's closed page, Loading…).
+        val f = Fixture()
+        val first = f.app()
+        f.onVm { first.start() }
+        f.signIn(first)
+        f.onVm { first.close() }
+        for (late in listOf(false, true)) {
+            val entered = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val gated = object : TokenStore by f.tokens {
+                override suspend fun get(serverId: String, userId: String): String? {
+                    entered.complete(Unit)
+                    release.await()
+                    return f.tokens.get(serverId, userId)
+                }
+            }
+            val app = f.app(SessionManager(f.list, gated, engine = f.engine))
+            val frames = mutableListOf<FrameViewModel>()
+            val watch = f.scope.launch(Dispatchers.Unconfined) {
+                app.screen.collect { s -> if (s is AppScreen.Frame && frames.none { it === s.frame }) frames += s.frame }
+            }
+            f.onVm { app.start() }
+            withContext(Dispatchers.Default) { withTimeout(5_000) { entered.await() } }
+            val link = "togethertunes://tunes.example/items/i-$late"
+            if (!late) f.onVm { app.openExternalLink(link) }
+            release.complete(Unit)
+            if (late) {
+                f.await<AppScreen.Frame>(app)
+                f.onVm { app.openExternalLink(link) }
+            }
+            val shown = f.await<AppScreen.Frame>(app).frame
+            withContext(Dispatchers.Default) { withTimeout(5_000) { shown.nav.state.first { it.route == Route.Item("i-$late") } } }
+            awaitFrame(shown) { it.user?.name == "Alice" }
+            repeat(5) { withContext(f.dispatcher) { yield() } }
+            assertTrue(app.screen.value.let { it is AppScreen.Frame && it.frame === shown }, "still that frame (late $late)")
+            assertEquals(1, frames.size, "one frame (late $late)")
+            assertEquals(null, app.linkMessage.value)
+            watch.cancel()
+            f.onVm { app.close() }
+        }
         f.close()
     }
 
