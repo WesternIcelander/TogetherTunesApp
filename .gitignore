@@ -37,3 +37,6 @@ captures/
 
 # Info.plists written by `xcodegen generate`
 apple/Generated/
+
+# Per-Mac signing (DEVELOPMENT_TEAM, CODE_SIGN_STYLE), included by apple/Signing.xcconfig
+apple/Local.xcconfig

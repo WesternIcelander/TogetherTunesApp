@@ -1,0 +1,12 @@
+// Signing settings for every target (project.yml's configFiles, Debug and Release).
+//
+// The team and signing style come from Local.xcconfig next to this file, which is git-ignored and
+// made once per Mac (README.md, "Signing for your own devices"):
+//
+//   DEVELOPMENT_TEAM = <your Apple Team ID>
+//   CODE_SIGN_STYLE = Automatic
+//
+// Without it everything builds as before: simulator builds need no team, and the macOS app stays
+// ad-hoc signed (project.yml's CODE_SIGN_IDENTITY "-"). Release signing (TestFlight, notarization)
+// comes with A11.
+#include? "Local.xcconfig"

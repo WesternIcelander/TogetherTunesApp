@@ -48,8 +48,39 @@ All from the repository root:
 - **Integration tests:** `./gradlew :shared:desktopIntegrationTest` (source set `shared/src/desktopIntegrationTest/`)
   runs against one test server per build (build plugin `togethertunes.test-server`, which starts
   `tools/testserver.sh`; tests read it through `TestServer`). Not part of `jvmTest` or `check`.
+- **Install on your own device:** `tools/install-device.sh ios` / `tools/install-device.sh android` (`--device NAME`
+  when more than one is connected; `--help`). See [Signing for your own devices](#signing-for-your-own-devices).
 - **UI strings check:** `./gradlew checkUiStrings` (also part of `check`).
 - **Everything:** `./gradlew check` plus `xcodebuild test` for both Apple schemes.
+
+## Signing for your own devices
+
+Simulator builds need no signing, and the macOS app is ad-hoc signed for local builds. To install the iOS app on
+your own iPhone or iPad, Xcode needs your Apple team. Every target reads `apple/Signing.xcconfig` (committed), which
+includes `apple/Local.xcconfig` when it exists. That file is git-ignored and made once per Mac:
+
+```
+# apple/Local.xcconfig
+DEVELOPMENT_TEAM = ABCDE12345
+CODE_SIGN_STYLE = Automatic
+```
+
+The Team ID is under Membership details at developer.apple.com/account, or in Xcode > Settings > Accounts. Sign in
+to Xcode with that Apple account (Settings > Accounts) so automatic signing can make the development certificate and
+provisioning profile. Since the team isn't set in the generated project, `xcodegen generate` keeps it.
+
+`tools/install-device.sh ios` then generates the project, builds `TogetherTunes-iOS` for a device
+(`-destination 'generic/platform=iOS' -allowProvisioningUpdates`) and installs it with
+`xcrun devicectl device install app` on the connected device (`--device NAME` picks one of several). The device
+needs Developer Mode (Settings > Privacy & Security > Developer Mode) and must trust the Mac; the first time, trust
+the developer under Settings > General > VPN & Device Management. `devicectl` only reaches iOS 17 and newer: an
+iOS 15/16 device connected by USB is installed with Apple Configurator's `cfgutil` when Apple Configurator is
+installed, otherwise run the app from Xcode on it.
+
+`tools/install-device.sh android` runs `./gradlew :androidApp:installDebug` on the connected phone (USB debugging on;
+`--device SERIAL` picks one of several, as `adb devices` lists them).
+
+Release signing (TestFlight, notarization, store builds) isn't set up yet.
 
 ## UI strings check
 

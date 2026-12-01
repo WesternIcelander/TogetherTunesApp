@@ -30,6 +30,11 @@ settings:
 targetTemplates:
   App:
     type: application
+    # The team comes from apple/Local.xcconfig (git-ignored) through Signing.xcconfig, so
+    # `xcodegen generate` keeps it.
+    configFiles:
+      Debug: Signing.xcconfig
+      Release: Signing.xcconfig
     sources:
       - path: App
     # Merged with the generated Info.plist keys (GENERATE_INFOPLIST_FILE). Written by `xcodegen generate`.
@@ -58,6 +63,9 @@ targetTemplates:
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.music
   Tests:
     type: bundle.unit-test
+    configFiles:
+      Debug: Signing.xcconfig
+      Release: Signing.xcconfig
     sources:
       - path: Tests
     settings:
@@ -108,6 +116,9 @@ targets:
   TogetherTunesUITests-iOS:
     type: bundle.ui-testing
     platform: iOS
+    configFiles:
+      Debug: Signing.xcconfig
+      Release: Signing.xcconfig
     sources:
       - path: UITests
     dependencies:
