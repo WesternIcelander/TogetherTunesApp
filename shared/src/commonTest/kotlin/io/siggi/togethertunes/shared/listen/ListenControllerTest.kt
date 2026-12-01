@@ -47,7 +47,7 @@ class ListenControllerTest {
         override val clockEstimate = MutableStateFlow<ClockEstimate?>(ClockEstimate(offsetMs, 24.5))
         val modeCalls = mutableListOf<RoomMode>()
         var moves = 0
-        var clockSyncs = 0
+        var connectionChecks = 0
 
         override fun serverNow(): Double = offsetMs + clock.now
 
@@ -61,8 +61,8 @@ class ListenControllerTest {
             soundHolder.value = SoundHolder.HERE
         }
 
-        override fun syncClockNow() {
-            clockSyncs++
+        override fun checkConnection() {
+            connectionChecks++
         }
     }
 
@@ -176,7 +176,7 @@ class ListenControllerTest {
         env.room.clockEstimate.value = ClockEstimate(env.room.offsetMs + 3.0, 12.0)
         assertEquals(12.0, env.controller.debugNow().rttMs)
         env.controller.onForeground()
-        assertEquals(1, env.room.clockSyncs)
+        assertEquals(1, env.room.connectionChecks)
     }
 
     @Test

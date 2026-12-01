@@ -121,6 +121,12 @@ class RoomConnection(
 
     private var reconnectTimer: Cancellable? = null
 
+    /** Messages received so far; [checkConnection] compares it with the count when it started. */
+    private var messageCount = 0L
+
+    /** [checkConnection]'s wait for an answer. */
+    private var checkTimer: Cancellable? = null
+
     /** `sound.claim` was asked for and not confirmed yet (sent again after a reconnect). */
     private var claimPending = false
 
@@ -236,6 +242,37 @@ class RoomConnection(
     }
 
     /**
+     * Checks the connection now, the app's addition (the web relies on the browser): the app came back to the
+     * foreground, the device woke up, or the network changed (Wi-Fi ↔ mobile data), so the socket may be dead
+     * without having noticed (a suspended app, a socket bound to the network that's gone).
+     *
+     * - Waiting to reconnect: connects at once (the backoff starts over).
+     * - A socket (open or still opening): an open one sends a `time` message (its reply, like any message,
+     *   shows it's alive; clock sync ignores a reply it didn't ask for). Unless a message arrives within
+     *   [timeoutMs], the socket counts as dead and is replaced at once ([reconnect]).
+     * - Stopped, or never connected: nothing.
+     */
+    fun checkConnection(timeoutMs: Double = CHECK_TIMEOUT_MS) {
+        if (stopped) return
+        val socket = ws
+        if (socket == null) {
+            if (reconnectTimer == null) return
+            reconnectTimer?.cancel()
+            reconnectTimer = null
+            attempt = 0
+            connect()
+            return
+        }
+        val before = messageCount
+        if (socket.isOpen) sendTime()
+        checkTimer?.cancel()
+        checkTimer = scheduler.schedule(timeoutMs) {
+            checkTimer = null
+            if (!stopped && ws === socket && messageCount == before) reconnect()
+        }
+    }
+
+    /**
      * Closes the socket for good. Requests still waiting fail (the web leaves them waiting; the app's
      * suspending requests must end).
      */
@@ -243,6 +280,8 @@ class RoomConnection(
         stopped = true
         reconnectTimer?.cancel()
         reconnectTimer = null
+        checkTimer?.cancel()
+        checkTimer = null
         val old = ws
         ws = null
         joined = false
@@ -307,6 +346,7 @@ class RoomConnection(
     }
 
     private fun received(text: String) {
+        messageCount++
         val msg = try {
             ApiJson.parseToJsonElement(text)
         } catch (_: Exception) {
@@ -454,6 +494,9 @@ class RoomConnection(
     companion object {
         /** The reconnect delays: 0.5, 1, 2, 5, then every 10 s. */
         val RECONNECT_DELAYS_MS: List<Double> = listOf(500.0, 1000.0, 2000.0, 5000.0, 10000.0)
+
+        /** How long [checkConnection] waits for any message before it replaces the socket. */
+        const val CHECK_TIMEOUT_MS: Double = 5000.0
 
         /** `kicked` reason: the room's executor restarted; the connection joins again by itself. */
         const val ROOM_CLOSED = "room_closed"

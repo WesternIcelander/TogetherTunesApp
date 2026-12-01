@@ -830,7 +830,7 @@ class FrameViewModel(
         redraw()
     }
 
-    /** The app came to the foreground. */
+    /** The app came back (to the foreground, from sleep, onto another network): see [FrameRoom.onForeground]. */
     fun onForeground() {
         room?.onForeground()
     }

@@ -93,7 +93,7 @@ class DebugViewModelTest {
         override fun moveSoundHere() {
             soundHolder.value = SoundHolder.HERE
         }
-        override fun syncClockNow() = Unit
+        override fun checkConnection() = Unit
         override fun connect() {
             connects++
             connected.value = true

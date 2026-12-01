@@ -41,6 +41,8 @@ final class AppModel: ObservableObject {
     private var observer: Task<Void, Never>?
     private var appearanceObserver: Task<Void, Never>?
     private var serversObserver: Task<Void, Never>?
+    /// Network changes and waking from sleep (macOS): the room checks its socket and redoes the sync.
+    private var lifecycle: AppLifecycle?
 
     init() {
         AudioSession.configure()
@@ -89,6 +91,10 @@ final class AppModel: ObservableObject {
             }
         }
         viewModel.start()
+        lifecycle = AppLifecycle(
+            onNetworkChanged: { weakSelf?.viewModel.onNetworkChanged() },
+            onWake: { weakSelf?.viewModel.onWake() }
+        )
     }
 
     /// Closes the Servers and accounts sheet.
@@ -112,7 +118,7 @@ final class AppModel: ObservableObject {
     /// The debug screen's "Close debug screen".
     func closeDebug() { viewModel.closeDebug() }
 
-    /// The app came to the foreground (measure the clock again).
+    /// The app came to the foreground: the room checks its socket, measures the clock again and redoes the sync.
     func onForeground() { viewModel.onForeground() }
 
     private func toggleFullscreen() {

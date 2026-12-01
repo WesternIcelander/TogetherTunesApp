@@ -70,8 +70,11 @@ interface ListenRoom {
     /** "Move player here": takes the sound for this window. */
     fun moveSoundHere()
 
-    /** Measures the clock again now (the app came to the foreground). */
-    fun syncClockNow()
+    /**
+     * The app came back (foreground, wake from sleep, another network): checks the socket (replacing a dead one,
+     * reconnecting at once while waiting to) and measures the clock again.
+     */
+    fun checkConnection()
 }
 
 /** Where the video / audio-only choice is remembered (all rooms; the web's key, per browser there). */
@@ -241,10 +244,13 @@ class ListenController(
         if (!closed) engine.tick()
     }
 
-    /** The app came to the foreground: measure the clock again and look at the players now. */
+    /**
+     * The app came back (to the foreground, from sleep, onto another network): check the socket, measure the clock
+     * again and look at the players now (the sync is redone from the timeline).
+     */
     fun onForeground() {
         if (closed) return
-        room.syncClockNow()
+        room.checkConnection()
         engine.tick()
     }
 

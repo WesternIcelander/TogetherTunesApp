@@ -105,7 +105,10 @@ interface FrameRoom {
     /** "Move player here": this window takes the person's sound (`sound.claim`; the current entry loads at once). */
     fun moveSoundHere() {}
 
-    /** The app came to the foreground: measure the clock again. */
+    /**
+     * The app came back (to the foreground, from sleep, onto another network): check the socket (a dead one is
+     * replaced, a waiting reconnect happens now), measure the clock again and redo the sync.
+     */
     fun onForeground()
 
     /** What the player is doing, for Send diagnostics (debug mode): plain lines, never a token or an address. */

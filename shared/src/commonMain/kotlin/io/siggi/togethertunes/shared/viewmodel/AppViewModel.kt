@@ -348,10 +348,30 @@ class AppViewModel(
         scope.launch { showActive() }
     }
 
-    /** The app came to the foreground. */
+    /**
+     * The app came to the foreground: the room's socket is checked (a dead one is replaced), the clock measured
+     * again and the sync redone ([FrameViewModel.onForeground]); the appearance is asked for again.
+     */
     fun onForeground() {
-        (mutableScreen.value as? AppScreen.Frame)?.frame?.onForeground()
+        cameBack()
         refreshAppearance()
+    }
+
+    /**
+     * The device's network changed (Wi-Fi ↔ mobile data, another Wi-Fi, back online): the room's socket may be bound
+     * to the network that's gone, so it is checked and the clock measured again, as on [onForeground].
+     */
+    fun onNetworkChanged() = cameBack()
+
+    /** The computer woke from sleep (desktop): the socket is checked and the clock (which may have stepped) measured again. */
+    fun onWake() = cameBack()
+
+    private fun cameBack() {
+        when (val s = mutableScreen.value) {
+            is AppScreen.Frame -> s.frame.onForeground()
+            is AppScreen.Debug -> s.debug.onForeground()
+            else -> Unit
+        }
     }
 
     /**

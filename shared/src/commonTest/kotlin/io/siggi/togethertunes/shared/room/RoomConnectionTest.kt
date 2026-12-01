@@ -293,4 +293,111 @@ class RoomConnectionTest {
         assertEquals(0, e.status)
         assertEquals("Not connected to the room", e.message)
     }
+
+    // The app's checkConnection (foreground, wake, network change): not in the web.
+
+    private fun Harness.joined() {
+        conn.connect()
+        val socket = sockets.sockets.last()
+        socket.open()
+        message(socket.id, """{"type":"ack","rid":${sent().last().rid()}}""")
+        message(socket.id, """{"type":"ack","rid":${sent().last().rid()}}""")
+        assertTrue(conn.joined)
+        log.clear()
+        sockets.clearRecords()
+    }
+
+    @Test
+    fun aCheckedSocketThatAnswersIsKept() {
+        val h = Harness()
+        h.joined()
+        h.clock.advanceTo(1_000.0)
+        h.conn.checkConnection()
+        val probe = h.sent().single()
+        assertEquals("time", probe.type())
+        assertEquals(1_000.0, probe.getValue("t0").jsonPrimitive.content.toDouble())
+        h.clock.advanceBy(80.0)
+        h.message(1, """{"type":"time","t0":1000,"ts":1800000000000}""")
+        h.clock.advanceBy(RoomConnection.CHECK_TIMEOUT_MS)
+        assertEquals(1, h.sockets.sockets.size, "no new socket")
+        assertTrue(h.sockets.closed.isEmpty())
+        assertTrue(h.conn.joined)
+        assertEquals(emptyList(), h.log)
+    }
+
+    @Test
+    fun aCheckedSocketThatStaysSilentIsReplaced() {
+        val h = Harness()
+        h.joined()
+        val results = mutableListOf<Result<JsonObject>>()
+        h.conn.request(buildJsonObject { put("type", "play") }) { results += it }
+        h.conn.checkConnection()
+        h.sent()
+        h.clock.advanceBy(RoomConnection.CHECK_TIMEOUT_MS - 1)
+        assertEquals(1, h.sockets.sockets.size)
+        h.clock.advanceBy(1.0)
+        h.sockets.deliverCloses()
+        assertEquals(listOf(1), h.sockets.closed, "the dead socket is closed")
+        assertEquals(2, h.sockets.sockets.size, "a new one opens at once")
+        assertFalse(h.conn.joined)
+        assertEquals(emptyList(), h.log, "no connection lost meanwhile")
+        assertEquals("Reconnecting", results.single().exceptionOrNull()?.message)
+        // The new socket authenticates and joins again.
+        h.sockets.socket(2).open()
+        assertEquals("auth", h.sent().single().type())
+    }
+
+    @Test
+    fun aCheckWhileWaitingToReconnectConnectsNow() {
+        val h = Harness()
+        h.joined()
+        // The socket died and the first retries failed: the next one is 5 s away.
+        h.sockets.socket(1).serverClose()
+        h.clock.advanceBy(500.0)
+        h.sockets.socket(2).serverClose()
+        h.clock.advanceBy(1_000.0)
+        h.sockets.socket(3).serverClose()
+        h.clock.advanceBy(2_000.0)
+        h.sockets.socket(4).serverClose()
+        assertEquals(4, h.sockets.sockets.size)
+        h.conn.checkConnection()
+        assertEquals(5, h.sockets.sockets.size, "connects at once")
+        assertEquals(0, h.clock.pendingTimers, "the waiting retry is gone")
+        // The backoff starts over.
+        h.sockets.socket(5).serverClose()
+        h.clock.advanceBy(500.0)
+        assertEquals(6, h.sockets.sockets.size)
+    }
+
+    @Test
+    fun aSocketStillOpeningIsGivenTheTimeout() {
+        val h = Harness()
+        h.conn.connect()
+        h.conn.checkConnection()
+        assertTrue(h.sent().isEmpty(), "nothing to send on a socket that isn't open")
+        h.clock.advanceBy(RoomConnection.CHECK_TIMEOUT_MS)
+        h.sockets.deliverCloses()
+        assertEquals(listOf(1), h.sockets.closed)
+        assertEquals(2, h.sockets.sockets.size)
+        // One that opens in time (the server's identity arrives) is kept.
+        h.conn.checkConnection()
+        h.sockets.socket(2).open()
+        h.message(2, """{"type":"identity"}""")
+        h.clock.advanceBy(RoomConnection.CHECK_TIMEOUT_MS)
+        assertEquals(2, h.sockets.sockets.size)
+    }
+
+    @Test
+    fun aCheckDoesNothingWhenStoppedOrNeverConnected() {
+        val h = Harness()
+        h.conn.checkConnection()
+        assertTrue(h.sockets.sockets.isEmpty())
+        assertEquals(0, h.clock.pendingTimers)
+        h.joined()
+        h.conn.stop()
+        h.conn.checkConnection()
+        h.clock.advanceBy(60_000.0)
+        assertEquals(1, h.sockets.sockets.size)
+        assertEquals(0, h.clock.pendingTimers)
+    }
 }

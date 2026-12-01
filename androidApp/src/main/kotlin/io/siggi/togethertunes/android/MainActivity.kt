@@ -68,6 +68,7 @@ import java.io.File
 @OptIn(ExperimentalComposeUiApi::class, ExperimentalCoroutinesApi::class)
 class MainActivity : ComponentActivity() {
     private var app: AppViewModel? = null
+    private var networkChanges: io.siggi.togethertunes.android.device.NetworkChanges? = null
     private var fullscreen = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -97,6 +98,10 @@ class MainActivity : ComponentActivity() {
         )
         app = model
         model.start()
+        // Wi-Fi ↔ mobile data: the room checks its socket at once and measures the clock again (PLAN.md A9 "Lifecycle").
+        networkChanges = io.siggi.togethertunes.android.device.NetworkChanges(
+            this, android.os.Handler(mainLooper), onChange = { model.onNetworkChanged() },
+        )
         // The uploads keep the app in the foreground (UploadService) while they run, also with the app in the background:
         // followed here, not in the composition, which pauses then.
         scope.launch {
@@ -147,6 +152,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        networkChanges?.close()
+        networkChanges = null
         if (isFinishing) {
             app?.close()
             showMediaSession(null, SessionPlan.EMPTY)

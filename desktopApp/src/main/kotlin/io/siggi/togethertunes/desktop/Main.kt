@@ -84,7 +84,9 @@ fun main() {
     // The Discord status (PLAN.md A9): what's playing, while the device setting is on.
     val discord = DiscordStatus.start(scope, playback.prefs ?: io.siggi.togethertunes.shared.prefs.MemoryKeyValueStore())
     discord?.let { DiscordStatus.follow(scope, app, it) }
-    desktopApp(app, players, previews, fullscreen, mediaControls, discord)
+    // Sleep / wake and network changes: the room checks its socket and redoes the sync (PLAN.md A9 "Lifecycle").
+    val lifecycle = io.siggi.togethertunes.desktop.lifecycle.DesktopLifecycle.start(scope, app)
+    desktopApp(app, players, previews, fullscreen, mediaControls, discord, lifecycle)
 }
 
 /**
@@ -98,6 +100,7 @@ private fun desktopApp(
     fullscreen: MutableStateFlow<Boolean>,
     mediaControls: DesktopMediaControls,
     discord: PresenceController?,
+    lifecycle: io.siggi.togethertunes.desktop.lifecycle.DesktopLifecycle,
 ) = application {
     val windowState = rememberWindowState(width = 1280.dp, height = 820.dp)
     val full by fullscreen.collectAsState()
@@ -106,6 +109,7 @@ private fun desktopApp(
     }
     Window(
         onCloseRequest = {
+            lifecycle.close()
             mediaControls.close()
             discord?.close()
             app.close()

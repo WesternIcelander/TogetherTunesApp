@@ -241,9 +241,15 @@ class RoomClient(
         if (joined) request(buildJsonObject { put("type", "mode"); put("mode", mode.wire) })
     }
 
-    /** Measures the clock again now (the app came to the foreground). */
-    override fun syncClockNow() {
-        scope.launch { clock.syncNow() }
+    /**
+     * The app came back (foreground, wake from sleep, another network): checks the socket (a dead one is
+     * replaced, a pending reconnect happens now; [RoomConnection.checkConnection]) and measures the clock again.
+     */
+    override fun checkConnection() {
+        scope.launch {
+            connection.checkConnection()
+            clock.syncNow()
+        }
     }
 
     /** Sends a message without waiting for a reply; `false` when not connected. */

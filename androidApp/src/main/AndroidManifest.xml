@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Network changes (device/NetworkChanges): the room checks its socket when the default network changes. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Background playback (player/PlaybackService): a foreground service of type mediaPlayback while
          something plays, and ExoPlayer's wake and Wi-Fi locks (C.WAKE_MODE_NETWORK) while it streams. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />

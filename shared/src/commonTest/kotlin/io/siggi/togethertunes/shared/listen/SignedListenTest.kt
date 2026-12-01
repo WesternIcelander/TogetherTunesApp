@@ -46,7 +46,7 @@ class SignedListenTest {
             this.mode.value = mode
         }
         override fun moveSoundHere() = Unit
-        override fun syncClockNow() = Unit
+        override fun checkConnection() = Unit
     }
 
     private class Env {
