@@ -774,6 +774,12 @@ Every step here ports a DOM-free web module (`../web/src/*.ts`) so the app behav
     - Hiding the sidebar must not stop playback or lose the middle's position.
   - **iOS 15** (`NavigationView` with `.columns`): the same check. Its system button brings the sidebar back; add one if it doesn't.
   - **Tests:** an XCUITest on the iPad: hide the sidebar, bring it back with the button, in landscape and portrait; and on the Mac.
+- [ ] Fix: "Couldn't load this list: Request Timeout" after the app's connection sat idle (found in the Android scrolling performance step, 2026-12-01; Siggi asked for the fix). SiggiHTTP answers an idle keep-alive connection with `408 Request Timeout` before closing it, and the app's next request on that pooled connection reads the 408 as its own answer. Seen every time on the long playlist after the sign-in; Try again works.
+  - Fix it in `shared/`'s HTTP client for every engine (OkHttp on Android and desktop, Darwin on Apple):
+    - keep pooled connections idle for less time than the server's keep-alive timeout (read it in `../`'s SiggiHTTP use or measure it; don't change the server);
+    - and retry an idempotent request (GET, HEAD, and others the API marks safe) once on a fresh connection when it gets a 408. Never retry a non-idempotent one.
+  - Tests: a `shared` test with Ktor MockEngine for the retry rule (a GET retried once, a POST not, a second 408 shown as the error), and a `desktopIntegrationTest` that sleeps past the server's keep-alive timeout and then loads a list without an error. Remove the Try-again tap from `tools/android-scrollperf.py` if it's no longer needed.
+
 - [ ] Siggi's icons and missing-cover pictures in every app (Siggi, 2026-11-30; server commit `6256d54`): the graphics in `../web/static/img/icons/*.svg` and `../web/static/img/cover/*.png` replace the system symbols and the placeholder covers the apps have used so far (CLAUDE.md, Look native).
   - **First, `tools/ios-uitests.sh`** (Siggi, 2026-11-30; CLAUDE.md, Commands), built from the fix step's runner scripts and used for this step's own UI test runs:
     - one `xcodebuild build-for-testing`, then `test-without-building` on the iPhone 17 and the iPad Pro 13-inch (M5) in parallel;
