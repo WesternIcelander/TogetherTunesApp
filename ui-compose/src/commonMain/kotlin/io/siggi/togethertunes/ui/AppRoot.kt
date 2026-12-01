@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -38,6 +39,7 @@ import io.siggi.togethertunes.ui.debug.DebugScreen
 import io.siggi.togethertunes.ui.frame.CoverImage
 import io.siggi.togethertunes.ui.frame.CoverPlaceholder
 import io.siggi.togethertunes.ui.frame.Frame
+import io.siggi.togethertunes.ui.frame.ProgressReader
 import io.siggi.togethertunes.ui.frame.frameActions
 import io.siggi.togethertunes.ui.library.ItemToolsEnv
 import io.siggi.togethertunes.ui.library.ProvideItemToolsEnv
@@ -77,13 +79,23 @@ fun AppRoot(
 @Composable
 fun FrameScreen(frame: FrameViewModel, video: @Composable (Modifier) -> Unit, modifier: Modifier = Modifier) {
     val state by frame.state.collectAsState()
-    val progress by frame.progress.collectAsState()
+    val progress = frame.progressReader()
     val nav by frame.nav.state.collectAsState()
     val actions = remember(frame) { frameActions(frame) }
     var headers by remember(frame) { mutableStateOf<Map<String, String>?>(null) }
     LaunchedEffect(frame) { headers = frame.imageHeaders() }
     val cover = remember(headers) { coverImage(headers.orEmpty()) }
     Frame(state, progress, nav, actions, video, onNarrow = frame::setNarrow, modifier = modifier, cover = cover, lists = frame.library, items = frame.items, manage = frame.manage)
+}
+
+/**
+ * [FrameViewModel.progress] as a [ProgressReader]: collected here, read only where the seek bar calls it, so its
+ * moving (every [FrameViewModel.TICK_MS] while playing) recomposes only the seek bar.
+ */
+@Composable
+fun FrameViewModel.progressReader(): ProgressReader {
+    val p = progress.collectAsState()
+    return remember(p) { { p.value } }
 }
 
 /** Covers through Coil with [headers] (the account's bearer header); the placeholder without a picture. */
@@ -96,9 +108,11 @@ private fun Cover(url: String?, size: Dp, headers: Map<String, String>) {
         return
     }
     val context = LocalPlatformContext.current
-    val request = remember(url, headers) {
+    // Decoded at the size drawn (not the picture's own), known up front so Coil needn't wait for the layout.
+    val px = with(LocalDensity.current) { size.roundToPx() }
+    val request = remember(url, headers, px) {
         val h = NetworkHeaders.Builder().apply { for ((k, v) in headers) set(k, v) }.build()
-        ImageRequest.Builder(context).data(url).httpHeaders(h).build()
+        ImageRequest.Builder(context).data(url).httpHeaders(h).size(px, px).build()
     }
     Box(Modifier.size(size).clip(RoundedCornerShape(4.dp))) {
         CoverPlaceholder(size)

@@ -231,9 +231,9 @@ class LibraryListTest {
         setContent {
             TogetherTunesTheme {
                 if (narrow) {
-                    NarrowFrame(frameState(), PlayerProgress(), nav.state.value, actions, video = {}, cover = cover, lists = lists)
+                    NarrowFrame(frameState(), { PlayerProgress() }, nav.state.value, actions, video = {}, cover = cover, lists = lists)
                 } else {
-                    WideFrame(frameState(), PlayerProgress(), nav.state.value.route, actions, video = {}, cover = cover, lists = lists)
+                    WideFrame(frameState(), { PlayerProgress() }, nav.state.value.route, actions, video = {}, cover = cover, lists = lists)
                 }
             }
         }
@@ -250,6 +250,80 @@ class LibraryListTest {
         screenshot("a5-frame-narrow-list.png")
     }
 
+    /**
+     * Scrolling performance (Android step, 2026-12-01): while a song plays the seek bar's position moves every
+     * 250 ms, and the frame's state is rebuilt whenever the room changes. Neither may recompose the list's
+     * rows (counted by the covers they draw); only the seek bar reads the position.
+     */
+    @Test
+    fun theRowsDontRecomposeWhenThePositionMovesOrTheFrameIsRedrawn() = runDesktopComposeUiTest(width = 400, height = 900) {
+        api.playlist = PlaylistWithEntries("p9", "Long", entries = (1..60).map { n ->
+            PlaylistEntry("e$n", item("i$n", "Song $n", "Artist", durationMs = 60_000), n.toLong())
+        })
+        val lists = LibraryLists(api, scope, titleOf = { screenTitle(it) })
+        val actions = recorder(identity = true)
+        val nav = Navigator(Route.Playlist("p9"))
+        var progress by mutableStateOf(PlayerProgress())
+        var frame by mutableStateOf(frameState())
+        var navState by mutableStateOf(nav.state.value)
+        setContent {
+            TogetherTunesTheme {
+                NarrowFrame(frame, { progress }, navState, actions, video = {}, cover = cover, lists = lists)
+            }
+        }
+        onNodeWithTag("list.row.e1").assertIsDisplayed()
+        waitForIdle()
+        val drawn = covers.size
+        assertTrue(drawn > 0, "the visible rows drew their covers")
+        for (s in 1..20) {
+            progress = PlayerProgress(s * 250.0, 60_000.0, "0:0${s / 4}", "1:00")
+            waitForIdle()
+        }
+        assertEquals(drawn, covers.size, "the position moving recomposes no row")
+        repeat(5) {
+            frame = frameState().copy(player = frame.player.copy())
+            waitForIdle()
+        }
+        assertEquals(drawn, covers.size, "a redrawn frame (an equal new state) recomposes no row")
+
+        // The Now Playing screen's seek bar does follow it.
+        nav.selectTab(io.siggi.togethertunes.shared.viewmodel.MobileTab.NOW)
+        navState = nav.state.value
+        waitForIdle()
+        progress = PlayerProgress(83_000.0, 200_000.0, "1:23", "3:20")
+        waitForIdle()
+        onNodeWithTag("narrow.np.pos").assertTextContains("1:23")
+        progress = PlayerProgress(84_000.0, 200_000.0, "1:24", "3:20")
+        waitForIdle()
+        onNodeWithTag("narrow.np.pos").assertTextContains("1:24")
+    }
+
+    /** The same on the wide layout (the desktop app, tablets): the player bar's seek bar moves, the table's rows stay. */
+    @Test
+    fun theWideTableDoesntRecomposeWhenThePositionMoves() = runDesktopComposeUiTest(width = 1200, height = 800) {
+        api.playlist = PlaylistWithEntries("p9", "Long", entries = (1..60).map { n ->
+            PlaylistEntry("e$n", item("i$n", "Song $n", "Artist", durationMs = 60_000), n.toLong())
+        })
+        val lists = LibraryLists(api, scope, titleOf = { screenTitle(it) })
+        val actions = recorder(identity = true)
+        var progress by mutableStateOf(PlayerProgress())
+        val frame = frameState().copy(player = PlayerBarState("Song 1", Route.Rooms, "Artist", canSeek = true))
+        setContent {
+            TogetherTunesTheme {
+                WideFrame(frame, { progress }, Route.Playlist("p9"), actions, video = {}, cover = cover, lists = lists)
+            }
+        }
+        onNodeWithTag("list.row.e1").assertIsDisplayed()
+        waitForIdle()
+        val drawn = covers.size
+        for (s in 1..20) {
+            progress = PlayerProgress(s * 1000.0, 60_000.0, "0:%02d".format(s), "1:00")
+            waitForIdle()
+        }
+        onNodeWithTag("pb.pos").assertTextContains("0:20")
+        assertEquals(drawn, covers.size, "the position moving recomposes no row (nor the player bar's cover)")
+    }
+
     private fun frameState() = FrameState(
         user = null,
         accountMenu = accountMenu(null),
@@ -259,14 +333,14 @@ class LibraryListTest {
     )
 
     /** Frame actions that record navigation (everything else does nothing). */
-    private fun recorder(): FrameActions = Proxy.newProxyInstance(FrameActions::class.java.classLoader, arrayOf(FrameActions::class.java)) { _, m, args ->
+    private fun recorder(identity: Boolean = false): FrameActions = Proxy.newProxyInstance(FrameActions::class.java.classLoader, arrayOf(FrameActions::class.java)) { proxy, m, args ->
         when (m.name) {
             "navigate" -> { navigated += (args[0] as Route).path; Unit }
             "title" -> screenTitle(args[0] as Route)
             "isThisRoom" -> false
             "getPlaylists", "getAddLink", "getRooms", "getPanel" -> null
             "hashCode" -> 0
-            "equals" -> false
+            "equals" -> identity && args[0] === proxy
             "toString" -> "recorder"
             else -> Unit
         }

@@ -186,7 +186,7 @@ class RoomPanelUiTest {
         setContent {
             val st by env.vm.state.collectAsState()
             val nav by env.vm.nav.state.collectAsState()
-            TogetherTunesTheme { WideFrame(st, PlayerProgressStub, nav.route, actions, video = {}) }
+            TogetherTunesTheme { WideFrame(st, { PlayerProgressStub }, nav.route, actions, video = {}) }
         }
         // suggestions above for the owner, with Accept / Reject
         onNodeWithText("Suggestions (1)").assertIsDisplayed()
@@ -232,7 +232,7 @@ class RoomPanelUiTest {
         setContent {
             val st by env.vm.state.collectAsState()
             val nav by env.vm.nav.state.collectAsState()
-            TogetherTunesTheme { WideFrame(st, PlayerProgressStub, nav.route, actions, video = {}) }
+            TogetherTunesTheme { WideFrame(st, { PlayerProgressStub }, nav.route, actions, video = {}) }
         }
         onNodeWithTag("panel.voteSkip").performClick()
         onNodeWithTag("entry.vote.q:e1").performClick()
@@ -255,7 +255,7 @@ class RoomPanelUiTest {
         setContent {
             val st by env.vm.state.collectAsState()
             val nav by env.vm.nav.state.collectAsState()
-            TogetherTunesTheme { WideFrame(st, PlayerProgressStub, nav.route, actions, video = {}) }
+            TogetherTunesTheme { WideFrame(st, { PlayerProgressStub }, nav.route, actions, video = {}) }
         }
         drag("entry.q:e1", "entry.q:e3", lowerHalf = true)
         waitUntil(timeoutMillis = 3000) { room.types().contains("queue.move") }
@@ -286,7 +286,7 @@ class RoomPanelUiTest {
         setContent {
             val st by env.vm.state.collectAsState()
             val nav by env.vm.nav.state.collectAsState()
-            TogetherTunesTheme { WideFrame(st, PlayerProgressStub, nav.route, actions, video = {}) }
+            TogetherTunesTheme { WideFrame(st, { PlayerProgressStub }, nav.route, actions, video = {}) }
         }
         onNodeWithTag("panel.manage").assertIsDisplayed()
         onNodeWithTag("person.letter.user:u2", useUnmergedTree = true).assertIsDisplayed()
@@ -333,7 +333,7 @@ class RoomPanelUiTest {
         setContent {
             val st by env.vm.state.collectAsState()
             val nav by env.vm.nav.state.collectAsState()
-            TogetherTunesTheme { NarrowFrame(st, PlayerProgressStub, nav, actions, video = {}) }
+            TogetherTunesTheme { NarrowFrame(st, { PlayerProgressStub }, nav, actions, video = {}) }
         }
         onNodeWithTag("narrow.leave").assertIsDisplayed()
         onNodeWithTag("narrow.list").performScrollToNode(hasTestTag("entry.vote.q:e1"))

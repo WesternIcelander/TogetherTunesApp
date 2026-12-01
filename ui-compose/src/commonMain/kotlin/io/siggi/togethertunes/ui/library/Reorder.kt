@@ -24,7 +24,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.LocalPinnableContainer
 import androidx.compose.ui.layout.PinnableContainer
 import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import io.siggi.togethertunes.shared.viewmodel.dropBefore
@@ -132,7 +132,7 @@ fun rememberReorderState(list: LazyListState?): ReorderState {
 }
 
 /** The list a [ReorderState] scrolls (its bounds decide the edges). */
-fun Modifier.reorderContainer(state: ReorderState): Modifier = onGloballyPositioned { state.container = it }
+fun Modifier.reorderContainer(state: ReorderState): Modifier = onPlaced { state.container = it }
 
 /**
  * A row of a reorderable list: where it is (for where a drag lands), the drop line before it (or after it, the
@@ -144,7 +144,7 @@ fun Modifier.reorderRow(state: ReorderState, key: String): Modifier = composed {
     val dragged = state.dragging?.contains(key) == true
     val last = state.keys.lastOrNull() == key
     this
-        .onGloballyPositioned { state.rows[key] = it }
+        .onPlaced { state.rows[key] = it }
         .alpha(if (dragged) 0.4f else 1f)
         .drawWithContent {
             drawContent()

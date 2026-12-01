@@ -97,7 +97,7 @@ class NowPlayingUiTest {
         val r = WideFrameTest.Recorder()
         setContent {
             TogetherTunesTheme {
-                WideFrame(state(NowViewState(card, layout)), progress, Route.NowPlaying("lounge"), r, video = { m -> Box(m.background(Color.Black)) })
+                WideFrame(state(NowViewState(card, layout)), { progress }, Route.NowPlaying("lounge"), r, video = { m -> Box(m.background(Color.Black)) })
             }
         }
         onNodeWithTag("now.view").assertIsDisplayed()
@@ -149,7 +149,7 @@ class NowPlayingUiTest {
         var now by mutableStateOf(NowViewState(RoomStage(video = true)))
         setContent {
             TogetherTunesTheme {
-                WideFrame(state(now), progress, Route.NowPlaying("lounge"), r, video = { m -> Box(m.background(Color.Black).testTag("video")) })
+                WideFrame(state(now), { progress }, Route.NowPlaying("lounge"), r, video = { m -> Box(m.background(Color.Black).testTag("video")) })
             }
         }
         // the video letterboxed in the output frame: full width, 16:9, centred

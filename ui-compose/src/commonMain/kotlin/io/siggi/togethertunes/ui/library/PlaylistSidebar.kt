@@ -52,7 +52,7 @@ import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -202,7 +202,7 @@ private fun PlaylistRow(
     val currentReorder by rememberUpdatedState(reorder)
     val pin = rememberDragPin()
     val gestures = Modifier
-        .onGloballyPositioned { coords = it }
+        .onPlaced { coords = it }
         .let { m -> reorder?.let { m.reorderRow(it, p.id) } ?: m }
         .pointerInput(manager) {
             awaitEachGesture {

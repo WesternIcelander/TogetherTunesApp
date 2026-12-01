@@ -202,7 +202,7 @@ class RoomViewUiTest {
             val nav by env.vm.nav.state.collectAsState()
             CompositionLocalProvider(LocalClipboardManager provides env.clipboard) {
                 TogetherTunesTheme {
-                    WideFrame(st, PlayerProgress(), nav.route, actions, video = { m -> Box(m.fillMaxSize().testTag("player.picture")) })
+                    WideFrame(st, { PlayerProgress() }, nav.route, actions, video = { m -> Box(m.fillMaxSize().testTag("player.picture")) })
                 }
             }
         }
@@ -326,7 +326,7 @@ class RoomViewUiTest {
             val st by env.vm.state.collectAsState()
             val nav by env.vm.nav.state.collectAsState()
             CompositionLocalProvider(LocalClipboardManager provides env.clipboard) {
-                TogetherTunesTheme { NarrowFrame(st, PlayerProgress(), nav, actions, video = { m -> Box(m.fillMaxSize().testTag("player.picture")) }) }
+                TogetherTunesTheme { NarrowFrame(st, { PlayerProgress() }, nav, actions, video = { m -> Box(m.fillMaxSize().testTag("player.picture")) }) }
             }
         }
         onNodeWithTag("player.picture").assertIsDisplayed()

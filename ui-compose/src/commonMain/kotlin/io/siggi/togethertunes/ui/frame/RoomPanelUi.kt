@@ -50,7 +50,7 @@ import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -320,7 +320,7 @@ internal fun EntryRow(row: PanelRow, cover: CoverImage, actions: FrameActions, r
     val pin = rememberDragPin()
     val open = { actions.navigate(Route.Item(current.itemId)) }
     val gestures = Modifier
-        .onGloballyPositioned { coords = it }
+        .onPlaced { coords = it }
         .let { m -> r?.let { m.reorderRow(it, row.entryId!!) } ?: m }
         .pointerInput(row.key) {
             awaitEachGesture {

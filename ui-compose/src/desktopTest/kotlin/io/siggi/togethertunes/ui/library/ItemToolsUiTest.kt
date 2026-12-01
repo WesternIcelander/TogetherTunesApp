@@ -1,5 +1,6 @@
 package io.siggi.togethertunes.ui.library
 
+import io.siggi.togethertunes.ui.progressReader
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.collectAsState
@@ -228,7 +229,7 @@ class ItemToolsUiTest {
                 val nav by vm.nav.state.collectAsState()
                 ProvideItemToolsEnv(env) {
                     Frame(
-                        state, vm.progress.collectAsState().value, nav, frameActions(vm), video = {}, onNarrow = vm::setNarrow, cover = cover,
+                        state, vm.progressReader(), nav, frameActions(vm), video = {}, onNarrow = vm::setNarrow, cover = cover,
                         lists = vm.library, items = vm.items,
                     )
                 }

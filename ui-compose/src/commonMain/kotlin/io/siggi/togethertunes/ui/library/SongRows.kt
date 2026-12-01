@@ -35,7 +35,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
@@ -47,7 +47,7 @@ import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
@@ -118,7 +118,7 @@ internal fun SongRowBox(
     val currentDragKeys by rememberUpdatedState(dragKeys)
     val pin = rememberDragPin()
     val gestures = Modifier
-        .onGloballyPositioned { places.row = it }
+        .onPlaced { places.row = it }
         .let { m -> reorder?.let { m.reorderRow(it, row.key) } ?: m }
         .pointerInput(songs, wide) {
             awaitEachGesture {
@@ -189,7 +189,7 @@ internal fun SongRowBox(
                 songs.click(currentRow, mods, onTitle, wide, currentActions::navigate)
             }
         }
-    val titleModifier = Modifier.onGloballyPositioned { places.title = it }
+    val titleModifier = Modifier.onPlaced { places.title = it }
     Box {
         content(gestures, titleModifier) {
             val w = places.row?.takeIf { it.isAttached }?.size?.width ?: 0
@@ -254,10 +254,8 @@ internal fun SelectBox(row: LibraryRow, checked: Boolean, onToggle: () -> Unit) 
     )
 }
 
-/** A selected row's background. */
-internal fun Modifier.selectedBackground(selected: Boolean): Modifier = composed {
-    if (selected) background(MaterialTheme.colorScheme.secondaryContainer) else this
-}
+/** A selected row's background ([color]: the scheme's secondary container). */
+internal fun Modifier.selectedBackground(selected: Boolean, color: Color): Modifier = if (selected) background(color) else this
 
 /** The header's song actions: Add All: In Order / Shuffled (an own playlist with songs), and Select (narrow). */
 @Composable

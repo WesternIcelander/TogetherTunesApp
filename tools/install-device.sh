@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the app and installs it on a connected device of your own.
 #
-# Usage: tools/install-device.sh ios|android [--device NAME] [-h|--help]
+# Usage: tools/install-device.sh ios|android [--profile] [--device NAME] [-h|--help]
 #
 #   ios       builds TogetherTunes-iOS for a device (xcodebuild, generic/platform=iOS,
 #             -allowProvisioningUpdates; Debug) and installs it with `xcrun devicectl device install app`
@@ -11,6 +11,10 @@
 #             connected by USB is installed with Apple Configurator's cfgutil when that is installed,
 #             otherwise run the app from Xcode on it.
 #   android   ./gradlew :androidApp:installDebug on the connected phone (USB debugging).
+#
+#   --profile       (android) the `profile` build instead of debug: release-like (not debuggable, R8),
+#                   signed with the debug key, for judging how smooth the app is (debug builds of Compose
+#                   are much slower). It replaces a debug build in place (same key, data kept).
 #
 #   --device NAME   the device to install on (a name, UDID or identifier as `xcrun devicectl list
 #                   devices` / `adb devices` shows it); needed when more than one is connected
@@ -25,9 +29,11 @@ usage() { sed -n '/^# Usage:/,/^# *-h, --help/s/^# \{0,1\}//p' "${BASH_SOURCE[0]
 
 PLATFORM=""
 DEVICE=""
+PROFILE=""
 while [ $# -gt 0 ]; do
   case "$1" in
     ios|android) PLATFORM="$1" ;;
+    --profile) PROFILE=1 ;;
     --device) [ $# -ge 2 ] || die "--device needs a name"; DEVICE="$2"; shift ;;
     --device=*) DEVICE="${1#--device=}" ;;
     -h|--help) usage; exit 0 ;;
@@ -198,8 +204,10 @@ install_android() {
     printf '%s\n' "$devices" | sed 's/^/  /' >&2
     exit 2
   fi
-  log "installing the debug build on $devices…"
-  (cd "$APP_ROOT" && ANDROID_SERIAL="$devices" ./gradlew :androidApp:installDebug) || die "installDebug failed"
+  local variant=Debug
+  [ -n "$PROFILE" ] && variant=Profile
+  log "installing the $(echo "$variant" | tr 'A-Z' 'a-z') build on $devices…"
+  (cd "$APP_ROOT" && ANDROID_SERIAL="$devices" ./gradlew ":androidApp:install$variant") || die "install$variant failed"
   log "installed on $devices."
 }
 

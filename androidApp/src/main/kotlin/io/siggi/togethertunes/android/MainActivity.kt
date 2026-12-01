@@ -14,6 +14,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import io.siggi.togethertunes.android.device.DeviceProfile
 import io.siggi.togethertunes.android.login.CustomTabsLoginLauncher
 import io.siggi.togethertunes.android.media.rememberAndroidImagePicker
@@ -45,6 +49,7 @@ import java.io.File
  * in, and the A3 debug screen from the account menu. The activity handles configuration changes itself
  * (manifest), so turning the device doesn't leave the room.
  */
+@OptIn(ExperimentalComposeUiApi::class)
 class MainActivity : ComponentActivity() {
     private var app: AppViewModel? = null
     private var fullscreen = false
@@ -82,7 +87,10 @@ class MainActivity : ComponentActivity() {
                 MediaSession(screen)
                 val picker = rememberAndroidImagePicker()
                 val itemTools = remember(picker) { ItemToolsEnv(previewVideo = { m -> PlayerVideo(previews, m) }, imagePicker = picker) }
-                AppRoot(model, remember { launcher }, video = { m -> PlayerVideo(players, m) }, itemTools = itemTools)
+                // The test tags as resource ids, so UiAutomator (the baseline profile generator, the scroll
+                // benchmark, tools/android-scrollperf.py) finds the screens' parts by their tags.
+                AppRoot(model, remember { launcher }, video = { m -> PlayerVideo(players, m) },
+                    modifier = Modifier.semantics { testTagsAsResourceId = true }, itemTools = itemTools)
             }
         }
     }

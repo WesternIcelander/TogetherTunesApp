@@ -136,7 +136,7 @@ class WideFrameTest {
         var route by mutableStateOf<Route>(Route.Songs)
         setContent {
             TogetherTunesTheme {
-                WideFrame(s, progress, route, r, video = { m -> Box(m.background(Color.Black).testTag("video")) })
+                WideFrame(s, { progress }, route, r, video = { m -> Box(m.background(Color.Black).testTag("video")) })
             }
         }
         onNodeWithTag("frame.header").assertIsDisplayed()
@@ -212,7 +212,7 @@ class WideFrameTest {
     fun withoutControlOnlyTheHeartAndNoRoomNoPanel() = runDesktopComposeUiTest(width = 1280, height = 800) {
         val r = Recorder()
         var s by mutableStateOf(state(player = player(PlayerControls.LISTENER)))
-        setContent { TogetherTunesTheme { WideFrame(s, progress, Route.Songs, r, video = {}) } }
+        setContent { TogetherTunesTheme { WideFrame(s, { progress }, Route.Songs, r, video = {}) } }
         assertEquals(0, onAllNodesWithTag("pb.play").fetchSemanticsNodes().size)
         assertEquals(0, onAllNodesWithTag("pb.prev").fetchSemanticsNodes().size)
         onNodeWithTag("pb.heart").assertIsDisplayed()
@@ -236,7 +236,7 @@ class WideFrameTest {
 
     @Test
     fun belowTheWideWidthTheSidebarsStayOut() = runDesktopComposeUiTest(width = 700, height = 800) {
-        setContent { TogetherTunesTheme { WideFrame(state(), progress, Route.Songs, Recorder(), video = {}) } }
+        setContent { TogetherTunesTheme { WideFrame(state(), { progress }, Route.Songs, Recorder(), video = {}) } }
         assertEquals(0, onAllNodesWithTag("frame.sidebar").fetchSemanticsNodes().size)
         assertEquals(0, onAllNodesWithTag("frame.panel").fetchSemanticsNodes().size)
         onNodeWithTag("frame.player").assertIsDisplayed()

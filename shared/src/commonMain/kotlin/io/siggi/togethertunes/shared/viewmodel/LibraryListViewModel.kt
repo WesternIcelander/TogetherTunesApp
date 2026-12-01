@@ -66,6 +66,9 @@ data class LibraryRow(
 ) {
     /** The item's page. */
     val route: Route.Item get() = Route.Item(itemId)
+
+    /** The line under the title: the artist and the status ("Test Artist · processing"); empty without either. */
+    val subtitle: String = listOfNotNull(artist.takeIf { it.isNotEmpty() }, status).joinToString(" · ")
 }
 
 /** Rows under an optional heading (a show's season). */

@@ -1,5 +1,6 @@
 package io.siggi.togethertunes.ui.rooms
 
+import io.siggi.togethertunes.ui.progressReader
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -143,7 +144,7 @@ class ManageRoomUiTest {
                 CompositionLocalProvider(LocalClipboardManager provides clipboard) {
                     val state by vm.state.collectAsState()
                     val nav by vm.nav.state.collectAsState()
-                    Frame(state, vm.progress.collectAsState().value, nav, frameActions(vm), video = {}, onNarrow = vm::setNarrow, manage = vm.manage)
+                    Frame(state, vm.progressReader(), nav, frameActions(vm), video = {}, onNarrow = vm::setNarrow, manage = vm.manage)
                 }
             }
         }

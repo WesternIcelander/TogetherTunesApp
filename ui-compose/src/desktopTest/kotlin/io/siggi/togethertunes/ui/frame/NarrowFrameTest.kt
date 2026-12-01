@@ -111,7 +111,7 @@ class NarrowFrameTest {
         var navState by mutableStateOf(nav.state.value)
         setContent {
             TogetherTunesTheme {
-                NarrowFrame(state(), progress, navState, r, video = { m -> Box(m.background(Color.Black).testTag("video")) })
+                NarrowFrame(state(), { progress }, navState, r, video = { m -> Box(m.background(Color.Black).testTag("video")) })
             }
         }
         // the Library pane: no back, the large title, the bar's title hidden until it scrolls away
@@ -238,7 +238,7 @@ class NarrowFrameTest {
         val nav = Navigator(Route.Rooms)
         nav.setNarrow(true)
         var s by mutableStateOf(state(player = player(PlayerControls.LISTENER)))
-        setContent { TogetherTunesTheme { NarrowFrame(s, progress, nav.state.value, r, video = {}) } }
+        setContent { TogetherTunesTheme { NarrowFrame(s, { progress }, nav.state.value, r, video = {}) } }
         assertEquals(0, onAllNodesWithTag("mini.play").fetchSemanticsNodes().size)
         onNodeWithTag("mini.mute").performClick()
         assertEquals("mute", r.calls.last())
@@ -256,7 +256,7 @@ class NarrowFrameTest {
         nav.selectTab(MobileTab.NOW)
         setContent {
             TogetherTunesTheme {
-                NarrowFrame(state(panel = panel.copy(video = false), player = player(PlayerControls.LISTENER)), progress, nav.state.value, r,
+                NarrowFrame(state(panel = panel.copy(video = false), player = player(PlayerControls.LISTENER)), { progress }, nav.state.value, r,
                     video = { m -> Box(m.background(Color.Black).testTag("video")) })
             }
         }
@@ -284,7 +284,7 @@ class NarrowFrameTest {
         nav.selectTab(MobileTab.NOW)
         setContent {
             TogetherTunesTheme {
-                NarrowFrame(state(panel = panel.copy(video = false), player = player().copy(moveHere = true)), progress, nav.state.value, r,
+                NarrowFrame(state(panel = panel.copy(video = false), player = player().copy(moveHere = true)), { progress }, nav.state.value, r,
                     video = { m -> Box(m.background(Color.Black).testTag("video")) })
             }
         }
@@ -310,7 +310,7 @@ class NarrowFrameTest {
             TogetherTunesTheme {
                 Box(Modifier.width(width.dp).fillMaxHeight()) {
                     Frame(
-                        state(), progress, navState, r,
+                        state(), { progress }, navState, r,
                         video = { m ->
                             DisposableEffect(Unit) {
                                 created++

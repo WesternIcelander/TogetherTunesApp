@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -108,7 +109,8 @@ fun rememberEntryReorder(state: LibraryListState, songs: SongInteractionState, a
 fun LibraryListScreen(vm: LibraryListViewModel, navigate: (Route) -> Unit, cover: CoverImage, modifier: Modifier = Modifier) {
     val state by vm.state.collectAsState()
     val songState by vm.songs.state.collectAsState()
-    val actions = libraryListActions(vm, navigate)
+    // Remembered: a new actions object would make every row recompose (the rows' lambdas capture it).
+    val actions = remember(vm, navigate) { libraryListActions(vm, navigate) }
     val list = rememberLazyListState()
     val reorder = rememberEntryReorder(state, songState, actions, list)
     Column(modifier.fillMaxSize().testTag("list.screen")) {
@@ -312,7 +314,7 @@ private fun Heading(state: LibraryListState, actions: LibraryListActions, column
 private fun WideRow(row: LibraryRow, cover: CoverImage, gestures: Modifier, titleModifier: Modifier, songs: SongInteractionState,
     onMore: () -> Unit, more: Boolean) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).selectedBackground(row.key in songs.selected).then(gestures)
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).selectedBackground(row.key in songs.selected, MaterialTheme.colorScheme.secondaryContainer).then(gestures)
             .padding(horizontal = 8.dp, vertical = 6.dp).testTag("list.row." + row.key),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -336,7 +338,7 @@ private fun WideRow(row: LibraryRow, cover: CoverImage, gestures: Modifier, titl
 private fun NarrowRow(row: LibraryRow, cover: CoverImage, gestures: Modifier, songs: SongInteractionState, onMore: () -> Unit,
     interactions: SongInteractions?) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).selectedBackground(row.key in songs.selected).then(gestures)
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).selectedBackground(row.key in songs.selected, MaterialTheme.colorScheme.secondaryContainer).then(gestures)
             .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp).testTag("list.row." + row.key),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -358,9 +360,8 @@ private fun NarrowRow(row: LibraryRow, cover: CoverImage, gestures: Modifier, so
 private fun TitleArtist(row: LibraryRow, modifier: Modifier) {
     Column(modifier.padding(end = 8.dp).testTag("list.title." + row.key)) {
         Text(row.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        val sub = listOfNotNull(row.artist.takeIf { it.isNotEmpty() }, row.status).joinToString(" · ")
-        if (sub.isNotEmpty()) {
-            Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+        if (row.subtitle.isNotEmpty()) {
+            Text(row.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
                 overflow = TextOverflow.Ellipsis)
         }
     }

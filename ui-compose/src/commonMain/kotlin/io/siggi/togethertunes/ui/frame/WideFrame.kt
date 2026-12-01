@@ -221,6 +221,12 @@ fun frameActions(vm: FrameViewModel): FrameActions = object : FrameActions {
     override fun moveSoundHere() = vm.moveSoundHere()
 }
 
+/**
+ * Reads the seek bar's position and times. Passed down as a function so that only the seek bar reads it (and
+ * recomposes when it moves, several times a second while playing), never the frame or the lists around it.
+ */
+typealias ProgressReader = () -> PlayerProgress
+
 /** Draws a cover ([url] absolute, null: none) in a [size] square. */
 typealias CoverImage = @Composable (url: String?, size: Dp) -> Unit
 
@@ -245,7 +251,7 @@ internal val noCover: CoverImage = { _, size -> CoverPlaceholder(size) }
 @Composable
 fun WideFrame(
     state: FrameState,
-    progress: PlayerProgress,
+    progress: ProgressReader,
     route: Route,
     actions: FrameActions,
     video: @Composable (Modifier) -> Unit,
@@ -567,7 +573,7 @@ internal fun Muted(text: String) {
 @Composable
 fun PlayerBar(
     player: PlayerBarState,
-    progress: PlayerProgress,
+    progress: ProgressReader,
     actions: FrameActions,
     cover: CoverImage,
     modifier: Modifier = Modifier,
@@ -638,7 +644,8 @@ fun PlayerBar(
 }
 
 @Composable
-private fun SeekBar(player: PlayerBarState, progress: PlayerProgress, actions: FrameActions) {
+private fun SeekBar(player: PlayerBarState, progressOf: ProgressReader, actions: FrameActions) {
+    val progress = progressOf()
     var dragging by remember { mutableStateOf<Float?>(null) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(progress.position, style = MaterialTheme.typography.labelSmall, modifier = Modifier.testTag("pb.pos"))

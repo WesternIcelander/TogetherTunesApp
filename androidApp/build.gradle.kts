@@ -21,6 +21,19 @@ android {
         release {
             isMinifyEnabled = false
         }
+        // A release-like build to measure performance with (`tools/install-device.sh android --profile`):
+        // not debuggable, R8 and resource shrinking on, signed with the debug key. For local use only; the
+        // real release signing comes with A11. Debug builds of Compose are much slower (debuggable ART,
+        // no R8), so frame rates are measured only on this one.
+        create("profile") {
+            initWith(getByName("release"))
+            isDebuggable = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
+        }
     }
 
     compileOptions {

@@ -1,5 +1,6 @@
 package io.siggi.togethertunes.ui.library
 
+import io.siggi.togethertunes.ui.progressReader
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.geometry.Offset
@@ -195,7 +196,7 @@ class PlaylistSidebarTest {
             TogetherTunesTheme {
                 val state by vm.state.collectAsState()
                 val nav by vm.nav.state.collectAsState()
-                Frame(state, vm.progress.collectAsState().value, nav, frameActions(vm), video = {}, onNarrow = vm::setNarrow, cover = cover,
+                Frame(state, vm.progressReader(), nav, frameActions(vm), video = {}, onNarrow = vm::setNarrow, cover = cover,
                     lists = vm.library)
             }
         }

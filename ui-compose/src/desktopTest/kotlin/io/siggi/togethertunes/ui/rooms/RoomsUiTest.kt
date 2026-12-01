@@ -105,7 +105,7 @@ class RoomsUiTest {
         vm.load()
         val actions = Actions(WideFrameTest.Recorder(), vm)
         var route by mutableStateOf<Route>(Route.Songs)
-        setContent { TogetherTunesTheme { WideFrame(state(), progress, route, actions, video = {}) } }
+        setContent { TogetherTunesTheme { WideFrame(state(), { progress }, route, actions, video = {}) } }
         onNodeWithTag("sidebar.rooms.newRoom").assertIsDisplayed()
         onNodeWithTag("sidebar.room.r1").assertIsDisplayed()
         onNodeWithText("3").assertIsDisplayed()
@@ -152,7 +152,7 @@ class RoomsUiTest {
         val nav = Navigator(Route.Songs)
         nav.setNarrow(true)
         nav.selectTab(MobileTab.ROOM)
-        setContent { TogetherTunesTheme { NarrowFrame(state(), progress, nav.state.value, actions, video = {}) } }
+        setContent { TogetherTunesTheme { NarrowFrame(state(), { progress }, nav.state.value, actions, video = {}) } }
         onNodeWithTag("narrow.rooms.newRoom").assertIsDisplayed()
         onNodeWithTag("narrow.room.r1").assertIsDisplayed()
         onNodeWithTag("narrow.rooms.search").performTextInput("lounge")
@@ -169,7 +169,7 @@ class RoomsUiTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val actions = Actions(WideFrameTest.Recorder(), RoomsViewModel(FakeApi(), scope, Host()))
         var s by mutableStateOf(state(SidebarTab.LIBRARY, leaveOffer("Lounge", deleted = false)))
-        setContent { TogetherTunesTheme { WideFrame(s, progress, Route.Songs, actions, video = {}) } }
+        setContent { TogetherTunesTheme { WideFrame(s, { progress }, Route.Songs, actions, video = {}) } }
         onNodeWithText("Leave “Lounge” and play on your own. What do you want to play?").assertIsDisplayed()
         onNodeWithTag("leave.cancel").performClick()
         onNodeWithTag("leave.fork").performClick()

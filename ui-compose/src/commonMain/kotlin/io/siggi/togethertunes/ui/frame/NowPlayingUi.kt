@@ -106,7 +106,7 @@ import kotlinx.coroutines.delay
 internal fun NowPlayingView(
     state: FrameState,
     now: NowViewState,
-    progress: PlayerProgress,
+    progress: ProgressReader,
     actions: FrameActions,
     video: @Composable (Modifier) -> Unit,
     cover: CoverImage,
@@ -296,7 +296,7 @@ private fun CssColor.toColor(): Color = Color(red, green, blue, (alpha * 255 + 0
 @Composable
 internal fun NowPlayingScreen(
     state: FrameState,
-    progress: PlayerProgress,
+    progress: ProgressReader,
     actions: FrameActions,
     video: @Composable (Modifier) -> Unit,
     cover: CoverImage,
@@ -339,7 +339,7 @@ internal fun NowPlayingScreen(
 private fun NowControls(
     state: FrameState,
     player: PlayerBarState,
-    progress: PlayerProgress,
+    progress: ProgressReader,
     actions: FrameActions,
     onMore: () -> Unit,
     modifier: Modifier,
@@ -366,25 +366,7 @@ private fun NowControls(
                 Icon(FrameIcons.MoreHoriz, contentDescription = T.MORE)
             }
         }
-        var dragging by remember { mutableStateOf<Float?>(null) }
-        Slider(
-            value = dragging ?: progress.positionMs.toFloat().coerceIn(0f, progress.durationMs.toFloat()),
-            onValueChange = { dragging = it },
-            onValueChangeFinished = {
-                dragging?.let { actions.seek(it.toDouble()) }
-                dragging = null
-            },
-            valueRange = 0f..progress.durationMs.toFloat().coerceAtLeast(1f),
-            enabled = player.canSeek,
-            modifier = Modifier.fillMaxWidth().testTag("narrow.np.seek").semantics { contentDescription = T.POSITION },
-        )
-        Row(Modifier.fillMaxWidth()) {
-            Text(progress.position, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.testTag("narrow.np.pos"))
-            Spacer(Modifier.weight(1f))
-            Text(progress.duration, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.testTag("narrow.np.dur"))
-        }
+        NowSeek(player, progress, actions)
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = actions::previous, enabled = controls, modifier = Modifier.size(56.dp).testTag("narrow.np.prev")) {
                 Icon(FrameIcons.SkipPrevious, contentDescription = T.PREVIOUS, modifier = Modifier.size(36.dp))
@@ -408,5 +390,30 @@ private fun NowControls(
             Text(e, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(top = 4.dp).alpha(1f).testTag("narrow.error"))
         }
+    }
+}
+
+/** The Now Playing screen's seek bar and times: the only part that reads the position. */
+@Composable
+private fun NowSeek(player: PlayerBarState, progressOf: ProgressReader, actions: FrameActions) {
+    val progress = progressOf()
+    var dragging by remember { mutableStateOf<Float?>(null) }
+    Slider(
+        value = dragging ?: progress.positionMs.toFloat().coerceIn(0f, progress.durationMs.toFloat()),
+        onValueChange = { dragging = it },
+        onValueChangeFinished = {
+            dragging?.let { actions.seek(it.toDouble()) }
+            dragging = null
+        },
+        valueRange = 0f..progress.durationMs.toFloat().coerceAtLeast(1f),
+        enabled = player.canSeek,
+        modifier = Modifier.fillMaxWidth().testTag("narrow.np.seek").semantics { contentDescription = T.POSITION },
+    )
+    Row(Modifier.fillMaxWidth()) {
+        Text(progress.position, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("narrow.np.pos"))
+        Spacer(Modifier.weight(1f))
+        Text(progress.duration, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("narrow.np.dur"))
     }
 }

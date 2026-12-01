@@ -127,7 +127,7 @@ import io.siggi.togethertunes.shared.viewmodel.showBarTitle
 @Composable
 fun Frame(
     state: FrameState,
-    progress: PlayerProgress,
+    progress: ProgressReader,
     nav: NavState,
     actions: FrameActions,
     video: @Composable (Modifier) -> Unit,
@@ -159,7 +159,7 @@ fun Frame(
 @Composable
 fun NarrowFrame(
     state: FrameState,
-    progress: PlayerProgress,
+    progress: ProgressReader,
     nav: NavState,
     actions: FrameActions,
     video: @Composable (Modifier) -> Unit,
@@ -313,7 +313,7 @@ private fun NarrowScreen(
     top: NavEntry,
     title: String,
     state: FrameState,
-    progress: PlayerProgress,
+    progress: ProgressReader,
     list: LazyListState,
     actions: FrameActions,
     video: @Composable (Modifier) -> Unit,
@@ -328,7 +328,8 @@ private fun NarrowScreen(
         return
     }
     val songState = listVm?.songs?.state?.collectAsState()?.value ?: SongInteractionState()
-    val listActions = listVm?.let { libraryListActions(it, actions::navigate) }
+    // Remembered: a new actions object would make every row recompose (the rows' lambdas capture it).
+    val listActions = remember(listVm, actions) { listVm?.let { vm -> libraryListActions(vm, actions::navigate) } }
     // A playlist's rows or, on the Library pane, the playlists drag into a new order.
     val entryReorder = if (listState != null && listActions != null) rememberEntryReorder(listState, songState, listActions, list) else null
     val libraryPane = top is NavEntry.Pane && top.pane == MobilePane.LIBRARY
