@@ -2,9 +2,10 @@ import XCTest
 
 /// The wide layout's sidebar on an iPad, against a running test server (`tools/testserver.sh`, signed in as alice with
 /// `TEST_RUNNER_TT_UITEST_BASE_URL` / `TEST_RUNNER_TT_UITEST_TOKEN`; skipped without them; the token is never
-/// printed): in portrait and in landscape the sidebar button hides the sidebar, stays reachable at the middle's top
-/// leading edge as Show Sidebar and brings it back; ⌃⌘S does the same. The middle keeps its screen throughout, and
-/// there is only one sidebar button (the system's toggle is replaced by the frame's).
+/// printed): in portrait and in landscape the sidebar's button (the system's toggle in the sidebar's bar) hides the
+/// sidebar, the frame's Show Sidebar is reachable at the middle's top leading edge and brings it back; ⌃⌘S does the
+/// same. The middle keeps its screen throughout, there is only one sidebar button at a time, and a tap in the
+/// middle's list header still works after each (Gate A7: the sidebar's toolbar must not be changed).
 final class SidebarUITests: XCTestCase {
     private var app: XCUIApplication!
 
@@ -60,18 +61,34 @@ final class SidebarUITests: XCTestCase {
             .filter { $0.isHittable }.count
     }
 
+    /// The one hittable sidebar button (the system's while the sidebar shows, the frame's while it's hidden).
+    private func sidebarButton() -> XCUIElement? {
+        app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'sidebar'")).allElementsBoundByIndex
+            .first { $0.isHittable }
+    }
+
+    /// + Add from link in the middle's header opens its sheet (taps in the middle work); Cancel closes it.
+    private func checkMiddleTaps(_ what: String) {
+        let add = element("list.addLink")
+        XCTAssertTrue(add.waitForExistence(timeout: 10), "+ Add from link (\(what))")
+        add.tap()
+        XCTAssertTrue(app.textFields["addLink.url"].waitForExistence(timeout: 10), "a tap in the middle works (\(what))")
+        app.buttons["addLink.cancel"].tap()
+        XCTAssertTrue(waitFor { !self.app.textFields["addLink.url"].exists }, "the sheet closes")
+    }
+
     private func checkToggles(_ name: String) {
         let toggle = element("frame.sidebarToggle")
         XCTAssertTrue(element("sidebar./songs").waitForExistence(timeout: 30), "the sidebar")
         XCTAssertTrue(waitFor { self.sidebarShown }, "the sidebar shows")
         XCTAssertTrue(app.navigationBars["All My Songs"].exists || app.staticTexts["All My Songs"].exists)
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-        XCTAssertEqual(toggle.label, "Hide Sidebar")
+        XCTAssertTrue(waitFor { self.sidebarButton() != nil }, "a sidebar button")
         XCTAssertEqual(sidebarButtons(), 1, "one sidebar button")
+        checkMiddleTaps("sidebar shown")
         shot("\(name)-shown")
 
-        // The button hides it; Show Sidebar is reachable at the middle's top leading edge.
-        toggle.tap()
+        // The sidebar's button hides it; Show Sidebar is reachable at the middle's top leading edge.
+        sidebarButton()!.tap()
         XCTAssertTrue(waitFor { !self.sidebarShown }, "hidden")
         XCTAssertTrue(waitFor { toggle.exists && toggle.isHittable && toggle.label == "Show Sidebar" }, "Show Sidebar")
         let window = app.windows.firstMatch.frame
@@ -79,10 +96,11 @@ final class SidebarUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(toggle.frame.minX, window.minX)
         XCTAssertEqual(sidebarButtons(), 1, "one sidebar button")
         XCTAssertTrue(app.staticTexts["All My Songs"].exists || app.navigationBars["All My Songs"].exists, "the middle stays")
+        checkMiddleTaps("sidebar hidden")
         shot("\(name)-hidden")
         toggle.tap()
         XCTAssertTrue(waitFor { self.sidebarShown }, "back")
-        XCTAssertTrue(waitFor { toggle.label == "Hide Sidebar" })
+        XCTAssertTrue(waitFor { self.sidebarButtons() == 1 }, "one sidebar button")
 
         // ⌃⌘S (Toggle Sidebar), twice. The simulator drops the first key press after the app's launch, so a Shift
         // press goes first.

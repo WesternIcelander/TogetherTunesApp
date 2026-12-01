@@ -45,10 +45,10 @@ struct WideFrameView: View {
             NavigationSplitView(columnVisibility: sidebarVisibility) {
                 sidebar
                     .navigationSplitViewColumnWidth(min: 200, ideal: sidebarWidth, max: 340)
-                    .modifier(SidebarToggleModifier(model: model, column: .sidebar))
+                    .modifier(HiddenSidebarToggleRemover(hidden: model.sidebarHidden))
             } detail: {
                 detail
-                    .modifier(SidebarToggleModifier(model: model, column: .detail))
+                    .modifier(SidebarToggleModifier(model: model))
             }
         } else {
             NavigationView {
@@ -126,17 +126,18 @@ struct WideFrameView: View {
 // ---- Toolbar ----
 
 /// The sidebar button (iPad, iOS 17+): the system's sidebar toggle wasn't always reachable once the sidebar was
-/// hidden (Siggi, iPadOS 26.1), so the frame shows its own in place of it: at the sidebar's top trailing edge while
-/// the sidebar shows, at the middle's top leading edge while it's hidden. iOS 16 keeps the system's toggle. ⌃⌘S is
-/// the scene's `SidebarToggleCommands` (iPad). The Mac keeps the system's toolbar button and View > Show Sidebar
-/// (`SidebarCommands`), which write the same state through the split view's binding. iOS 15's `NavigationView`
-/// keeps its own button.
+/// hidden (Siggi, iPadOS 26.1), so while it's hidden the frame shows its own at the middle's top leading edge in
+/// place of the system's (`SidebarToggleModifier` on the middle, `HiddenSidebarToggleRemover` on the sidebar). While
+/// the sidebar shows, the system's toggle in the sidebar's bar hides it.
+/// Gate A7: any `.toolbar(removing:)` on the sidebar column while it shows (even `nil`), and an item added to its bar,
+/// made taps in the middle (list header buttons, item pages, Manage Room) do nothing on the iPad (iOS 27.2
+/// simulator); so the sidebar column is left as the system makes it while it shows. iOS 16 keeps the system's
+/// toggle. ⌃⌘S is the scene's `SidebarToggleCommands` (iPad). The Mac keeps the system's toolbar button and View >
+/// Show Sidebar (`SidebarCommands`), which write the same state through the split view's binding. iOS 15's
+/// `NavigationView` keeps its own button.
 @available(iOS 16, macOS 13, *)
 private struct SidebarToggleModifier: ViewModifier {
-    enum Column { case sidebar, detail }
-
     @ObservedObject var model: FrameModel
-    let column: Column
 
     func body(content: Content) -> some View {
         #if os(iOS)
@@ -144,14 +145,34 @@ private struct SidebarToggleModifier: ViewModifier {
             content
                 .toolbar(removing: .sidebarToggle)
                 .toolbar {
-                    if (column == .sidebar) != model.sidebarHidden {
-                        ToolbarItem(placement: column == .sidebar ? .topBarTrailing : .topBarLeading) {
+                    if model.sidebarHidden {
+                        ToolbarItem(placement: .topBarLeading) {
                             SidebarButton(model: model)
                         }
                     }
                 }
         } else {
             // iOS 16: the system's toggle.
+            content
+        }
+        #else
+        content
+        #endif
+    }
+}
+
+/// While the sidebar is hidden (iPad, iOS 17+), the system's toggle that the split view puts at the middle's top
+/// leading edge is removed, so the frame's Show Sidebar is the only one. Applied only while hidden: while the sidebar
+/// shows, the modifier must not be there at all (see `SidebarToggleModifier`).
+@available(iOS 16, macOS 13, *)
+private struct HiddenSidebarToggleRemover: ViewModifier {
+    let hidden: Bool
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        if #available(iOS 17, *), hidden {
+            content.toolbar(removing: .sidebarToggle)
+        } else {
             content
         }
         #else

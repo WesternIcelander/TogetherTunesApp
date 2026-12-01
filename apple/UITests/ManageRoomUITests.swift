@@ -192,6 +192,15 @@ final class ManageRoomUITests: XCTestCase {
         sleep(1)
         shot("\(idiom)-manage-outputs-top")
         scrollTo("manage.output.mp3")
+        // The list is lazy: its title can be on screen while its buttons below aren't made yet (the iPad's portrait
+        // middle), so it scrolls on until one of them is there.
+        var drags = 0
+        while !(turnOn.exists || copy.exists) && drags < 10 {
+            let page = element("manage.page")
+            page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+                .press(forDuration: 0.05, thenDragTo: page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)))
+            drags += 1
+        }
         if !(turnOn.exists || copy.exists) { tree() }
         XCTAssertTrue(turnOn.exists || copy.exists, "the MP3 output")
         if !copy.exists {
