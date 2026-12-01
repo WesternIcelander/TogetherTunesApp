@@ -28,6 +28,9 @@ struct TogetherTunesApp: App {
         // One native window: a second one would be a second player in the same room.
         Window(FrameViewModel.companion.APP_NAME, id: "main") {
             root.frame(minWidth: 640, minHeight: 480)
+                .environment(\.discordStatus, app.discord)
+                // The Discord status's first-time question (asked once, when Discord is first seen).
+                .discordStatusPrompt(app.discord)
         }
         .defaultSize(width: 1280, height: 820)
         .windowToolbarStyle(.unified)
@@ -38,6 +41,7 @@ struct TogetherTunesApp: App {
         // The Settings window (TogetherTunes > Settings…, ⌘,): the signed-in account's settings.
         Settings {
             SettingsWindowView(app: app)
+                .environment(\.discordStatus, app.discord)
         }
         #else
         WindowGroup {

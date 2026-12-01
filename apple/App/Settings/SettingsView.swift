@@ -193,6 +193,10 @@ private struct PrefsSections: View {
             } footer: {
                 Text(SR.DEBUG_HINT)
             }
+            #if os(macOS)
+            // This Mac's own setting (shown when the build has a Discord status).
+            DiscordStatusSection()
+            #endif
             if p.status != nil || p.error != nil {
                 Section {
                     if let st = p.status { Muted(st, id: "settings.prefs.status") }

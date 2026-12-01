@@ -33,6 +33,11 @@ final class AppModel: ObservableObject {
     /// The item page's own players (the trim preview): apart from the room's, so their picture is never the room's.
     let previews = AVPreviewPlayers()
     let viewModel: AppViewModel
+    #if os(macOS)
+    /// The Discord status (PLAN.md A9; nil when this build has no Discord application ID).
+    let discord: DiscordStatusModel?
+    private var terminateObserver: NSObjectProtocol?
+    #endif
     private var observer: Task<Void, Never>?
     private var appearanceObserver: Task<Void, Never>?
     private var serversObserver: Task<Void, Never>?
@@ -42,19 +47,32 @@ final class AppModel: ObservableObject {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("TogetherTunes", isDirectory: true)
         weak var weakSelf: AppModel?
+        // This device's own preferences (the listen choices, the volume, the Discord status setting).
+        let prefs = FileKeyValueStore(dir: support.appendingPathComponent("prefs", isDirectory: true).path)
         viewModel = AppViewModel(
             serverListPath: support.appendingPathComponent("servers.json").path,
             tokens: KeychainTokenStore(),
             players: players,
             canPlay: { mime in KotlinBoolean(value: AVURLAsset.isPlayableExtendedMIMEType(mime)) },
-            prefs: FileKeyValueStore(dir: support.appendingPathComponent("prefs", isDirectory: true).path),
+            prefs: prefs,
             deviceName: DebugModel.currentDeviceName(),
             onFullscreen: { weakSelf?.toggleFullscreen() },
             previews: { [previews] in previews.make() },
             uploadTransport: AppModel.uploadTransport
         )
         servers = ServersModel(viewModel: viewModel.servers)
+        #if os(macOS)
+        discord = DiscordStatusModel.start(prefs: prefs)
+        #endif
         weakSelf = self
+        #if os(macOS)
+        // Quitting closes Discord's connection, which clears the status there.
+        terminateObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification, object: nil, queue: .main
+        ) { _ in
+            MainActor.assumeIsolated { weakSelf?.discord?.close() }
+        }
+        #endif
         observer = Task { [weak self, viewModel] in
             for await screen in viewModel.screen {
                 self?.show(screen)
@@ -84,6 +102,10 @@ final class AppModel: ObservableObject {
         }
         // The lock screen and Control Center follow the frame shown (cleared without one).
         SystemMediaControls.shared.follow(frame?.viewModel)
+        #if os(macOS)
+        // So does the Discord status.
+        discord?.follow(frame?.viewModel)
+        #endif
         self.screen = screen
     }
 
