@@ -186,7 +186,7 @@ class ItemToolsTest {
         video(trim, you).copy(kind = "audio", mediaType = "audio")
 
     private fun vm(api: FakeItems, host: Host, scope: TestScope) =
-        ItemPageViewModel("i1", api, scope, host, timeText = { "T$it" }, pollMs = 0, undoTimeText = { "14:32" }, toolsSearchDelayMs = 0)
+        ItemPageViewModel("i1", api, scope, host, timeText = { "T$it" }, pollMs = 0, undoTimeText = { "14:32" }, toolsSearchDelayMs = 0, canShare = false)
             .also { it.start() }
 
     @Test
@@ -563,7 +563,7 @@ class ItemToolsTest {
             override suspend fun setLinks(id: String, body: JsonObject): ItemDetails =
                 throw ApiException(400, "invalid_link", "bad", ApiError("invalid_link", "bad", reason = "duplicate"))
         }
-        val vm3 = ItemPageViewModel("i1", refusing, scope, Host(), pollMs = 0).also { it.start() }
+        val vm3 = ItemPageViewModel("i1", refusing, scope, Host(), pollMs = 0, canShare = false).also { it.start() }
         vm3.tools.removeLinkAt(0)
         vm3.save()
         assertEquals("The same item or link is in the list twice.", vm3.state.value.edit!!.error)

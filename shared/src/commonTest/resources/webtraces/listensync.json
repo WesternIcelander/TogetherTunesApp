@@ -1,7 +1,7 @@
 {
   "module": "listensync",
   "source": "web/src/listensync.ts",
-  "serverCommit": "8dfa0e8",
+  "serverCommit": "44dca01",
   "serverDirty": false,
   "recordedWith": "tools/webtraces/modules/listensync.mjs",
   "description": "web/src/listensync.ts. `constants` lists the exported constants. Pure-function scenarios: the op is the function, `in` its named arguments (absent: undefined; chooseSource's canPlay is `playableTypes.includes(type)`, maxGainDb absent: +Infinity), `out` its result (null for undefined). Class scenarios construct the class with setup's arguments, then each step calls the op's method with `in`, and `out` holds its result plus the object's state after it. DriftController (setup.mode): decide {now, driftMs} / landed {driftMs, info} / reset; state rate, cooldownMs, converged, seekBandMs. SeekLanding (setup at, why, leadMs, learn): sample {now, driftMs}; state seekedAt. SeekLead (setup initialMs): landed {driftMs} / guess {driftMs}; state ms, samples. SeekGuard (setup max, windowMs; absent: defaults): hardSeek {now} / reset. SwitchGate (setup now, steadyMs; absent: default): sample {now, driftMs}.",

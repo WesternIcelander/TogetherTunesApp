@@ -45,6 +45,10 @@ import kotlin.test.assertTrue
 private fun item(id: String, title: String) =
     ItemSummary(id = id, kind = "audio", title = title, source = "upload", status = "ready", mediaType = "audio", mediaVersion = 1)
 
+/** A song menu's labels as this platform shows them: "Share…" follows Copy link where the platform has a share sheet. */
+private fun menuLabels(vararg labels: String): List<String> =
+    labels.flatMap { if (it == "Copy link" && io.siggi.togethertunes.shared.getPlatform().canShare) listOf(it, "Share…") else listOf(it) }
+
 /**
  * The song interactions of a list on a fake server and a fake room: the click wait and double-click, requests,
  * Play now and Queue it alone, multi-select and the Select mode with the bar's Add to Queue, the song menu with
@@ -341,7 +345,7 @@ class SongInteractionsTest {
         runCurrent()
         val menu = assertNotNull(songs.state.value.menu)
         assertEquals("One", menu.title)
-        assertEquals(listOf("Add to Queue", "Add Music Video to Queue", "Open lyrics.example", "Open", "Copy link", "Remove from playlist", "Select"),
+        assertEquals(menuLabels("Add to Queue", "Add Music Video to Queue", "Open lyrics.example", "Open", "Copy link", "Remove from playlist", "Select"),
             menu.entries.map { it.label })
         assertEquals(SongEffect.OpenUrl("https://www.lyrics.example/one"), songs.choose(menu.entries[2], wide = true) { e.opened += it })
         assertNull(songs.state.value.menu)
@@ -390,14 +394,14 @@ class SongInteractionsTest {
         val vm = e.vm()
         vm.songs.openMenu(e.row(vm, "1"))
         runCurrent()
-        assertEquals(listOf("Play now", "Add to Queue", "Open", "Copy link", "Remove from library…", "Select"),
+        assertEquals(menuLabels("Play now", "Add to Queue", "Open", "Copy link", "Remove from library…", "Select"),
             vm.songs.state.value.menu!!.entries.map { it.label })
         vm.songs.closeMenu()
         assertNull(vm.songs.state.value.menu)
         e.host.room = null
         vm.songs.openMenu(e.row(vm, "1"))
         runCurrent()
-        assertEquals(listOf("Open", "Copy link", "Remove from library…", "Select"), vm.songs.state.value.menu!!.entries.map { it.label })
+        assertEquals(menuLabels("Open", "Copy link", "Remove from library…", "Select"), vm.songs.state.value.menu!!.entries.map { it.label })
     }
 
     @Test
@@ -480,7 +484,7 @@ class SongInteractionsTest {
         val one = e.row(vm, "e1")
         val two = e.row(vm, "e2")
         assertEquals(false, songs.linksKnown(one))
-        assertEquals(listOf("Add to Queue", "Open", "Copy link", "Remove from playlist", "Select"), songs.menuFor(two).map { it.label },
+        assertEquals(menuLabels("Add to Queue", "Open", "Copy link", "Remove from playlist", "Select"), songs.menuFor(two).map { it.label },
             "no Find a music video… before it is known there is no linked video")
         songs.loadLinks(one)
         songs.loadLinks(one)
@@ -489,7 +493,7 @@ class SongInteractionsTest {
         assertEquals(1, e.api.calls.count { it == "links i1" }, "loaded once")
         assertEquals(2, songs.state.value.linksLoaded)
         assertEquals(true, songs.linksKnown(one))
-        assertEquals(listOf("Add to Queue", "Add Music Video to Queue", "Open", "Copy link", "Remove from playlist", "Select"),
+        assertEquals(menuLabels("Add to Queue", "Add Music Video to Queue", "Open", "Copy link", "Remove from playlist", "Select"),
             songs.menuFor(one).map { it.label })
         assertTrue(songs.menuFor(two).contains(SongMenuEntry.FindVideo))
         // chosen from the native menu: the linked video is requested, Copy link is the platform's

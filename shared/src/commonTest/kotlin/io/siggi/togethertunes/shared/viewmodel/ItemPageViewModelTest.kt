@@ -119,7 +119,7 @@ class ItemPageViewModelTest {
     private val host = Host(listOf(Playlist("likes", "Liked Songs", builtin = "likes"), Playlist("p1", "Road trip")))
 
     private fun vm(api: FakeItems, scope: TestScope) =
-        ItemPageViewModel("i1", api, scope, host, timeText = { "T$it" }, pollMs = 2000).also { it.start() }
+        ItemPageViewModel("i1", api, scope, host, timeText = { "T$it" }, pollMs = 2000, canShare = false).also { it.start() }
 
     @Test
     fun theDetailsCoverAndFieldsShowAndTheSourceIsNeverNamed() {
