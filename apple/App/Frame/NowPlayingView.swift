@@ -308,6 +308,9 @@ private struct NowControlsView: View {
                         .accessibilityIdentifier("narrow.np.artist")
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                // Where the sound goes (AirPlay, Bluetooth): the system's own picker.
+                RoutePickerView(size: 24)
+                    .accessibilityIdentifier("narrow.np.route")
                 if player.heart {
                     Button { vm.toggleLike() } label: {
                         TTHeart(liked: player.liked, size: 24)

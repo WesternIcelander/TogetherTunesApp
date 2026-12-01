@@ -469,6 +469,15 @@ class FrameViewModel(
     /** The seek bar and its times. */
     val progress: StateFlow<PlayerProgress> = mutableProgress.asStateFlow()
 
+    private val mutableMediaSession = MutableStateFlow(SessionPlan.EMPTY)
+
+    /**
+     * What the system media controls hold (`mediasession.ts` rules, [MediaSessionRules.sessionPlan]): set when
+     * anything but the clock changes (the position is that moment's; [SessionPlan.positionKey] says when to send it
+     * again). Their buttons come back through [sessionAction].
+     */
+    val mediaSession: StateFlow<SessionPlan> = mutableMediaSession.asStateFlow()
+
     /** The room open here (for the platform's video and the system media controls). */
     val currentRoom: FrameRoom? get() = room
 
@@ -498,6 +507,7 @@ class FrameViewModel(
         if (closed) return
         closed = true
         closeRoom()
+        mutableMediaSession.value = SessionPlan.EMPTY
         roomsList.close()
         addLink?.cancel()
         uploads?.stop()
@@ -698,6 +708,28 @@ class FrameViewModel(
         scope.launch { if (!r.send(msg)) showError(NOT_CONNECTED) }
     }
 
+    /**
+     * A system media control's button (lock screen, notification, headphones): Play / Pause are the listener's own
+     * unmute / mute (the room keeps playing), Next skips through the room, only while it is offered.
+     */
+    fun sessionAction(action: SessionAction) {
+        val plan = mutableMediaSession.value
+        if (!plan.offers(action)) return
+        when (action) {
+            SessionAction.PLAY -> if (mute.muted) {
+                mute.unmute()
+                applyVolume()
+                redraw()
+            }
+            SessionAction.PAUSE -> if (!mute.muted) {
+                mute.mute()
+                applyVolume()
+                redraw()
+            }
+            SessionAction.NEXT -> next()
+        }
+    }
+
     /** The heart: likes or unlikes the current song. */
     fun toggleLike() {
         val item = snap?.state?.current?.item ?: return
@@ -819,7 +851,27 @@ class FrameViewModel(
         if (mute.current(c?.entryId) != wasMuted) {
             applyVolume()
             redraw()
+        } else {
+            updateMediaSession()
         }
+    }
+
+    /** The system media controls' plan from the room open here, this device's sound and the mute. */
+    private fun updateMediaSession() {
+        val r = room
+        val s = snap
+        val heard = r != null && s != null && s.stopped == null && s.mode == RoomMode.LISTEN && s.loadsMedia &&
+            s.holder == SoundHolder.HERE
+        val plan = MediaSessionRules.sessionPlan(
+            SessionInput(
+                state = if (r != null) s?.state else null,
+                heard = heard,
+                muted = mute.muted,
+                serverNow = r?.serverNow() ?: 0.0,
+                absoluteUrl = { api.absoluteUrl(it) },
+            ),
+        )
+        if (plan.withoutPosition() != mutableMediaSession.value.withoutPosition()) mutableMediaSession.value = plan
     }
 
     // ---- Internals ----
@@ -1329,6 +1381,7 @@ class FrameViewModel(
         openAdmin()
         val s = build()
         mutableState.value = s
+        updateMediaSession()
         // The room open here and the account's rights decide the search's actions (Search online, Add to Queue).
         searchDrop?.hostChanged()
         library?.hostChanged()

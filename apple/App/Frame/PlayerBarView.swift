@@ -160,6 +160,9 @@ private struct VolumeView: View {
             .frame(maxWidth: 130)
             .accessibilityLabel(FT.VOLUME)
             .accessibilityIdentifier("pb.volume")
+            // Where the sound goes (AirPlay, Bluetooth): the system's own picker.
+            RoutePickerView(size: pbIcon)
+                .accessibilityIdentifier("pb.route")
             PlayerMenuView(player: player, vm: vm)
         }
     }

@@ -12,11 +12,17 @@ import androidx.media3.common.util.UnstableApi
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 
-/** What the media session shows: the current song or video ([title] empty: the app's name is shown). */
+/**
+ * What the media session shows: the current song or video ([title] empty: the app's name is shown), and whether it
+ * plays for the listener ([playing] false: shown as paused although the players run, e.g. the listener's own mute in a
+ * room; null: as the players do).
+ */
 data class NowPlaying(
     val title: String = "",
     val artist: String? = null,
+    val album: String? = null,
     val artworkUri: String? = null,
+    val playing: Boolean? = null,
 )
 
 /**
@@ -84,6 +90,7 @@ class PlaybackSessionPlayer(
         val metadata = MediaMetadata.Builder()
             .setTitle(np.title.ifEmpty { appName })
             .setArtist(np.artist)
+            .setAlbumTitle(np.album?.takeIf { it.isNotEmpty() })
             .setArtworkUri(np.artworkUri?.let(Uri::parse))
             .build()
         val durationMs = main.durationMs
@@ -103,7 +110,7 @@ class PlaybackSessionPlayer(
             .setPlaylist(listOf(item))
             .setCurrentMediaItemIndex(0)
             .setPlaybackState(state)
-            .setPlayWhenReady(main.wantsToPlay, PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+            .setPlayWhenReady(main.wantsToPlay && np.playing != false, PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
             .setPlaybackParameters(exo.playbackParameters)
             .setContentPositionMs { if (main.released) 0L else exo.currentPosition }
             .setContentBufferedPositionMs { if (main.released) 0L else exo.contentBufferedPosition }

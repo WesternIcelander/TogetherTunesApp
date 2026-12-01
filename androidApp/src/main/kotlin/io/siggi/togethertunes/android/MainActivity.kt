@@ -30,6 +30,7 @@ import io.siggi.togethertunes.android.upload.UploadService
 import io.siggi.togethertunes.android.upload.rememberAndroidFilePicker
 import io.siggi.togethertunes.ui.library.LocalFilePicker
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -51,7 +52,9 @@ import io.siggi.togethertunes.shared.viewmodel.DebugPlayback
 import io.siggi.togethertunes.shared.viewmodel.DebugScreen
 import io.siggi.togethertunes.shared.viewmodel.DebugViewModel
 import io.siggi.togethertunes.shared.viewmodel.FrameViewModel
-import io.siggi.togethertunes.shared.viewmodel.PlayerControls
+import io.siggi.togethertunes.shared.viewmodel.SessionAction
+import io.siggi.togethertunes.shared.viewmodel.SessionPlan
+import io.siggi.togethertunes.shared.viewmodel.SessionPlaybackState
 import io.siggi.togethertunes.ui.AppRoot
 import io.siggi.togethertunes.ui.AppTheme
 import kotlinx.coroutines.MainScope
@@ -101,12 +104,20 @@ class MainActivity : ComponentActivity() {
                 .flatMapLatest { s -> (s as? AppScreen.Frame)?.frame?.uploads?.let { u -> u.state.map { u to it } } ?: flowOf(null) }
                 .collect { p -> UploadService.update(applicationContext, p?.first, p?.second) }
         }
+        // The system media controls (notification, lock screen, headphones, cars) by `mediasession.ts`'s rules, also
+        // followed here and not in the composition, so they keep up while the app is in the background.
+        scope.launch {
+            model.screen
+                .map { (it as? AppScreen.Frame)?.frame }
+                .distinctUntilChanged()
+                .flatMapLatest { f -> f?.mediaSession?.map { f to it } ?: flowOf(null) }
+                .collect { p -> showMediaSession(p?.first, p?.second ?: SessionPlan.EMPTY) }
+        }
         val launcher = CustomTabsLoginLauncher(this)
         setContent {
             AppTheme(model) {
                 val screen by model.screen.collectAsState()
                 Back(model, screen)
-                MediaSession(screen)
                 val picker = rememberAndroidImagePicker()
                 val itemTools = remember(picker) { ItemToolsEnv(previewVideo = { m -> PlayerVideo(previews, m) }, imagePicker = picker) }
                 val files = rememberAndroidFilePicker()
@@ -138,7 +149,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         if (isFinishing) {
             app?.close()
-            AndroidPlayback.setControls(this, null)
+            showMediaSession(null, SessionPlan.EMPTY)
         }
         super.onDestroy()
     }
@@ -186,34 +197,36 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** The media notification and its buttons follow the frame's player bar (play/pause/next where allowed). */
-    @Composable
-    private fun MediaSession(screen: AppScreen) {
-        val frame = (screen as? AppScreen.Frame)?.frame
-        if (frame == null) {
-            LaunchedEffect(Unit) {
-                AndroidPlayback.setNowPlaying(this@MainActivity, NowPlaying())
-                AndroidPlayback.setControls(this@MainActivity, null)
-            }
+    /**
+     * The media session (`mediasession.ts` rules, the frame's [FrameViewModel.mediaSession]): title, artist, album
+     * (else the room's name) and artwork while this device's player is heard, shown as paused while the listener is
+     * muted; Play / Pause unmute and mute, Next skips only for people who may skip; no previous or seeking. Empty
+     * otherwise (another device has the sound, requests-only mode, nothing plays).
+     */
+    private fun showMediaSession(frame: FrameViewModel?, plan: SessionPlan) {
+        val m = plan.metadata
+        if (frame == null || m == null) {
+            AndroidPlayback.setNowPlaying(this, NowPlaying())
+            AndroidPlayback.setControls(this, null)
             return
         }
-        val state by frame.state.collectAsState()
-        val player = state.player
-        LaunchedEffect(player.title, player.artist) {
-            AndroidPlayback.setNowPlaying(this@MainActivity, NowPlaying(title = player.title, artist = player.artist))
-        }
-        val control = player.controls == PlayerControls.CONTROLS
-        LaunchedEffect(frame, player.hasRoom, control, player.playing) {
-            AndroidPlayback.setControls(this@MainActivity, if (player.hasRoom) controls(frame, control) else null)
-        }
-    }
-
-    private fun controls(frame: FrameViewModel, control: Boolean) = object : PlaybackControls {
-        override val canPlayPause = control
-        override val canNext = control
-        override fun play() = frame.playPause()
-        override fun pause() = frame.playPause()
-        override fun next() = frame.next()
+        AndroidPlayback.setNowPlaying(
+            this,
+            NowPlaying(
+                title = m.title,
+                artist = m.artist.ifEmpty { null },
+                album = m.album.ifEmpty { null },
+                artworkUri = m.artworkUrl,
+                playing = plan.playbackState == SessionPlaybackState.PLAYING,
+            ),
+        )
+        AndroidPlayback.setControls(this, object : PlaybackControls {
+            override val canPlayPause = plan.offers(SessionAction.PLAY) || plan.offers(SessionAction.PAUSE)
+            override val canNext = plan.offers(SessionAction.NEXT)
+            override fun play() = frame.sessionAction(SessionAction.PLAY)
+            override fun pause() = frame.sessionAction(SessionAction.PAUSE)
+            override fun next() = frame.sessionAction(SessionAction.NEXT)
+        })
     }
 
     /** Fullscreen (the player bar's ⋯ menu): the system bars hide and come back. */

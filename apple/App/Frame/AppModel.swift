@@ -82,6 +82,8 @@ final class AppModel: ObservableObject {
         } else {
             frame = nil
         }
+        // The lock screen and Control Center follow the frame shown (cleared without one).
+        SystemMediaControls.shared.follow(frame?.viewModel)
         self.screen = screen
     }
 

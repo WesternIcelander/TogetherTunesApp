@@ -85,6 +85,7 @@ final class NowPlayingUITests: XCTestCase {
         }
         XCTAssertTrue(element("now.close").exists)
         XCTAssertTrue(element("pb.menu").exists, "the player bar")
+        XCTAssertTrue(element("pb.route").exists, "the output picker in the player bar")
         XCTAssertFalse(element("frame.sidebar").exists)
         XCTAssertFalse(element("panel.tabs").exists)
         // The card fills the output frame, 16:9 and as wide as the window (an iPad: letterboxed above and below in
@@ -175,7 +176,8 @@ final class NowPlayingUITests: XCTestCase {
         let play = element("narrow.np.play")
         let prev = element("narrow.np.prev")
         let next = element("narrow.np.next")
-        for e in [title, element("narrow.np.artist"), seek, pos, dur, play, prev, next, element("narrow.np.more")] {
+        for e in [title, element("narrow.np.artist"), seek, pos, dur, play, prev, next, element("narrow.np.more"),
+                  element("narrow.np.route")] {
             XCTAssertTrue(e.exists, e.identifier)
         }
         XCTAssertTrue(prev.isEnabled)

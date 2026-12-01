@@ -412,6 +412,60 @@ class FrameViewModelTest {
     }
 
     @Test
+    fun theSystemMediaControlsFollowTheHeardPlayerAndTheirButtonsMuteAndSkip() = runTest {
+        val env = Env(this)
+        val vm = env.vm(start = Route.Room("lounge"))
+        vm.start()
+        assertEquals(SessionPlan.EMPTY, vm.mediaSession.value, "no room")
+        val room = env.opened[0]
+        room.now = 3_000.0
+        room.state.value = state()
+        var plan = vm.mediaSession.value
+        assertEquals(SessionMetadata("Song i1", "Band", "Lounge", "https://tunes.example/media/i1/v/1/cover.jpg"), plan.metadata)
+        assertEquals(SessionPlaybackState.PLAYING, plan.playbackState)
+        assertEquals(listOf(SessionAction.PLAY, SessionAction.PAUSE, SessionAction.NEXT), plan.actions)
+        assertEquals(12_000.0, plan.position?.positionMs)
+        // Only the clock moves: the plan isn't sent again.
+        room.now = 5_000.0
+        vm.tick()
+        assertSame(plan, vm.mediaSession.value)
+        // Pause = the listener's mute (the room keeps playing; nothing is sent to it), Play unmutes.
+        vm.sessionAction(SessionAction.PAUSE)
+        assertTrue(vm.state.value.player.muted)
+        assertEquals(0.0 to true, room.gain?.let { (_, m) -> 0.0 to m })
+        assertEquals(SessionPlaybackState.PAUSED, vm.mediaSession.value.playbackState)
+        assertTrue(room.sent.isEmpty())
+        vm.sessionAction(SessionAction.PLAY)
+        assertFalse(vm.state.value.player.muted)
+        assertEquals(SessionPlaybackState.PLAYING, vm.mediaSession.value.playbackState)
+        // Next skips through the room.
+        vm.sessionAction(SessionAction.NEXT)
+        assertEquals(listOf("next"), room.types())
+        // Without the right to skip: no Next, and its command does nothing.
+        room.state.value = state(you = RoomStateYou(identified = true, canSkip = false))
+        assertEquals(listOf(SessionAction.PLAY, SessionAction.PAUSE), vm.mediaSession.value.actions)
+        vm.sessionAction(SessionAction.NEXT)
+        assertEquals(listOf("next"), room.types())
+        // Another device holds the sound, or requests-only mode, or kicked: empty.
+        room.soundHolder.value = SoundHolder.ELSEWHERE
+        room.loadsMedia.value = false
+        assertEquals(SessionPlan.EMPTY, vm.mediaSession.value)
+        vm.sessionAction(SessionAction.PAUSE)
+        assertFalse(vm.state.value.player.muted, "nothing offered: nothing done")
+        room.moveSoundHere()
+        assertNotNull(vm.mediaSession.value.metadata)
+        room.mode.value = RoomMode.REMOTE
+        assertEquals(SessionPlan.EMPTY, vm.mediaSession.value)
+        room.mode.value = RoomMode.LISTEN
+        assertNotNull(vm.mediaSession.value.metadata)
+        room.stopped.value = "kicked"
+        assertEquals(SessionPlan.EMPTY, vm.mediaSession.value)
+        vm.close()
+        assertEquals(SessionPlan.EMPTY, vm.mediaSession.value)
+        env.scope.cancel()
+    }
+
+    @Test
     fun volumeIsSquaredAndRememberedAndMuteUntilEndOfSongEnds() = runTest {
         val env = Env(this)
         env.prefs.set(FrameViewModel.VOLUME_KEY, "50")
