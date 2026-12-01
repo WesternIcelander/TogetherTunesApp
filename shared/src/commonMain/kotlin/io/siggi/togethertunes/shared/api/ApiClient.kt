@@ -203,6 +203,79 @@ class ApiClient(
         return Conditional.Fresh(decode(deserializer, text, response.status.value), response.headers[HttpHeaders.ETag])
     }
 
+    /**
+     * Fetches a media file (`/media/{id}/v/{N}/…`, the download manager) with the bearer header and [headers] (e.g.
+     * `Range`), through [transport] (null: this client's own connection), and hands a `2xx` answer to [handle] while
+     * its body arrives. Any other status is thrown as the matching [ApiException] (`404 file_not_found`, a `401`, …),
+     * and a connection that fails, also while the body is read, as [NetworkException]; what [handle] throws itself
+     * comes through as it is. No signed URL is used, so no `sig` is ever in a URL, and nothing is logged.
+     */
+    @Throws(ApiException::class, CancellationException::class)
+    suspend fun <R> getMedia(
+        path: String,
+        headers: Map<String, String> = emptyMap(),
+        transport: MediaTransport? = null,
+        handle: suspend (MediaResponse) -> R,
+    ): R {
+        val token = tokens.bearerToken()
+        val all = LinkedHashMap<String, String>()
+        all[HttpHeaders.Accept] = "*/*"
+        if (token != null) all[HttpHeaders.Authorization] = "Bearer $token"
+        all.putAll(headers)
+        var handlerFailure: Throwable? = null
+        try {
+            return (transport ?: mediaTransport).get(absoluteUrl(path), all) { response ->
+                observer?.onAnswer(response.status, token)
+                if (response.status !in 200..299) {
+                    val text = try {
+                        readText(response, MAX_ERROR_BYTES)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        ""
+                    }
+                    val retry = response.header(HttpHeaders.RetryAfter)?.trim()?.toLongOrNull()?.takeIf { it >= 0 }
+                    throw failure(response.status, text, retry, HttpStatusCode.fromValue(response.status).description)
+                }
+                val reading = object : MediaResponse by response {
+                    override suspend fun read(buffer: ByteArray, offset: Int, count: Int): Int = try {
+                        response.read(buffer, offset, count)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        throw NetworkException(cause = e)
+                    }
+                }
+                try {
+                    handle(reading)
+                } catch (e: Throwable) {
+                    handlerFailure = e
+                    throw e
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: ApiException) {
+            throw e
+        } catch (e: Throwable) {
+            if (e === handlerFailure) throw e
+            throw NetworkException(cause = e)
+        }
+    }
+
+    private val mediaTransport: MediaTransport by lazy { KtorMediaTransport(http) }
+
+    private suspend fun readText(response: MediaResponse, max: Int): String {
+        val buffer = ByteArray(max)
+        var n = 0
+        while (n < max) {
+            val r = response.read(buffer, n, max - n)
+            if (r < 0) break
+            n += r
+        }
+        return buffer.decodeToString(0, n)
+    }
+
     private suspend fun requestText(method: HttpMethod, path: String, body: JsonElement?, authenticated: Boolean): String =
         requestText(method, path, body?.let { TextContent(ApiJson.encodeToString(JsonElement.serializer(), it), ContentType.Application.Json) }, authenticated)
 
@@ -396,6 +469,7 @@ class ApiClient(
         const val IMPORT_PATH = "/api/imports/youtube"
         const val INVALID_RESPONSE = "invalid_response"
         private const val STREAM_CUT_OFF = "The connection closed before the import finished"
+        private const val MAX_ERROR_BYTES = 64 * 1024
         private const val PARAM_CURSOR = "cursor"
         private const val PARAM_LIMIT = "limit"
         val NDJSON = ContentType("application", "x-ndjson")

@@ -71,6 +71,7 @@ import io.siggi.togethertunes.shared.offline.OfflineDatabases
 class MainActivity : ComponentActivity() {
     private var app: AppViewModel? = null
     private var networkChanges: io.siggi.togethertunes.android.device.NetworkChanges? = null
+    private var networkMonitor: io.siggi.togethertunes.shared.offline.AndroidNetworkMonitor? = null
     private var fullscreen = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -101,6 +102,8 @@ class MainActivity : ComponentActivity() {
             offlineDatabases = OfflineDatabases(File(noBackupFilesDir, "offline").path, AndroidOfflineDriverFactory(this)), // not-ui
             // Their media: pinned in noBackupFilesDir/media, cached in cacheDir/media (PLAN.md A10).
             offlineMedia = io.siggi.togethertunes.shared.offline.MediaStores.forPlatform(io.siggi.togethertunes.shared.offline.MediaPlatform(this)),
+            // Metered or not, for the downloads (offline playlists wait for an unmetered network unless allowed).
+            networkMonitor = io.siggi.togethertunes.shared.offline.AndroidNetworkMonitor(this).also { networkMonitor = it },
         )
         app = model
         model.start()
@@ -116,6 +119,13 @@ class MainActivity : ComponentActivity() {
             model.screen
                 .flatMapLatest { s -> (s as? AppScreen.Frame)?.frame?.uploads?.let { u -> u.state.map { u to it } } ?: flowOf(null) }
                 .collect { p -> UploadService.update(applicationContext, p?.first, p?.second) }
+        }
+        // Offline downloads keep the app in the foreground (DownloadService) while there are some to do.
+        scope.launch {
+            model.downloads
+                .flatMapLatest { d -> d?.backgroundCount ?: flowOf(0) }
+                .distinctUntilChanged()
+                .collect { n -> io.siggi.togethertunes.android.download.DownloadService.update(applicationContext, n) }
         }
         // The system media controls (notification, lock screen, headphones, cars) by `mediasession.ts`'s rules, also
         // followed here and not in the composition, so they keep up while the app is in the background.
@@ -175,6 +185,10 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         networkChanges?.close()
         networkChanges = null
+        if (isFinishing) {
+            networkMonitor?.close()
+            networkMonitor = null
+        }
         if (isFinishing) {
             app?.close()
             showMediaSession(null, SessionPlan.EMPTY)

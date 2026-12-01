@@ -1,0 +1,13 @@
+-- The download manager's queue (PLAN.md A10 "Shared download manager"): the files still to fetch, so downloads
+-- survive app restarts. `priority` is `playing`, `precache` or `offline` (offline playlists: these wait for an
+-- unmetered network unless "Download on mobile data" is on); `from_offset` is where the download starts (the rest
+-- of the file follows, then its start); `seq` keeps the order they were asked for in.
+CREATE TABLE download_job (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    item_id TEXT NOT NULL,
+    media_version INTEGER NOT NULL,
+    file_name TEXT NOT NULL,
+    priority TEXT NOT NULL,
+    from_offset INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (item_id, media_version, file_name)
+);

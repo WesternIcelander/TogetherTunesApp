@@ -100,7 +100,8 @@ private struct SidebarToggleCommand: View {
 #endif
 
 #if os(iOS)
-/// The app delegate's one job: the uploads' background session (BackgroundUploadTransport). When a chunk finishes while
+/// The app delegate's one job: the background sessions of the uploads (BackgroundUploadTransport) and of the offline
+/// downloads (BackgroundDownloadTransport). When a chunk finishes while
 /// the app is suspended (or was ended), the system wakes it and passes a completion handler, called once the session
 /// has delivered its events (and the next chunk is on its way).
 final class UploadsAppDelegate: NSObject, UIApplicationDelegate {
@@ -108,6 +109,8 @@ final class UploadsAppDelegate: NSObject, UIApplicationDelegate {
         let transport = AppModel.uploadTransport
         if identifier == transport.identifier {
             transport.handleEvents(completion: completionHandler)
+        } else if let downloads = AppModel.downloadTransport, identifier == downloads.identifier {
+            downloads.handleEvents(completion: completionHandler)
         } else {
             completionHandler()
         }

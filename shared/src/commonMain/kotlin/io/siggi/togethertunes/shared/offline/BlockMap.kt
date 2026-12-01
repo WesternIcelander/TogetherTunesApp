@@ -156,6 +156,22 @@ class BlockMap private constructor(
             return BlockMap(key, length, blockSize.toInt(), bits)
         }
 
+        /**
+         * The key and total length a saved map names (null when it isn't a readable map of this format), without
+         * checking it against a file: how a download that restarts finds the length and `ETag` it had.
+         */
+        fun header(bytes: ByteArray?): Pair<String, Long>? {
+            if (bytes == null || bytes.size < HEADER_FIXED) return null
+            for (i in MAGIC.indices) if (bytes[i] != MAGIC[i]) return null
+            if (getInt(bytes, 4, 2).toInt() != FORMAT_VERSION) return null
+            val length = getInt(bytes, 10, 8)
+            val keyLength = getInt(bytes, 18, 2).toInt()
+            if (length < 0 || HEADER_FIXED + keyLength > bytes.size) return null
+            val key = bytes.decodeToString(HEADER_FIXED, HEADER_FIXED + keyLength)
+            // The whole map must still read as one (decode checks the bitmap's size and bits).
+            return if (decode(bytes, key, length) != null) key to length else null
+        }
+
         private fun blockCount(totalLength: Long, blockSize: Int): Int {
             val n = (totalLength + blockSize - 1) / blockSize
             require(n <= Int.MAX_VALUE) { "too many blocks" }

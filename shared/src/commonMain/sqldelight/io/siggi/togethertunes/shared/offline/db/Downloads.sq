@@ -1,0 +1,12 @@
+-- A new job (an existing one keeps its place: `update` changes it).
+add:
+INSERT OR IGNORE INTO download_job(item_id, media_version, file_name, priority, from_offset) VALUES (?, ?, ?, ?, ?);
+
+update:
+UPDATE download_job SET priority = ?, from_offset = ? WHERE item_id = ? AND media_version = ? AND file_name = ?;
+
+remove:
+DELETE FROM download_job WHERE item_id = ? AND media_version = ? AND file_name = ?;
+
+all:
+SELECT item_id, media_version, file_name, priority, from_offset FROM download_job ORDER BY seq;

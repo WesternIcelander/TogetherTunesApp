@@ -31,6 +31,17 @@ final class AppModel: ObservableObject {
         background: true
     )
 
+    #if os(iOS)
+    /// Offline playlists' downloads go over a background session, which the system carries on while the app is
+    /// suspended (PLAN.md A10; the app delegate hands it the session's events). macOS downloads while the app runs.
+    static let downloadTransport: BackgroundDownloadTransport? = BackgroundDownloadTransport(
+        identifier: (Bundle.main.bundleIdentifier ?? "io.siggi.togethertunes") + ".downloads",
+        background: true
+    )
+    #else
+    static let downloadTransport: BackgroundDownloadTransport? = nil
+    #endif
+
     let players = AVPlatformPlayerFactory()
     /// The item page's own players (the trim preview): apart from the room's, so their picture is never the room's.
     let previews = AVPreviewPlayers()
@@ -70,7 +81,10 @@ final class AppModel: ObservableObject {
                 drivers: NativeOfflineDriverFactory()
             ),
             // Their media: pinned in Application Support/TogetherTunes/Media, cached in Caches/TogetherTunes/Media.
-            offlineMedia: MediaStores.companion.forPlatform(platform: MediaPlatform())
+            offlineMedia: MediaStores.companion.forPlatform(platform: MediaPlatform()),
+            // Metered or not (NWPathMonitor), for the downloads.
+            networkMonitor: AppleNetworkMonitor(),
+            mediaTransport: AppModel.downloadTransport
         )
         servers = ServersModel(viewModel: viewModel.servers)
         #if os(macOS)

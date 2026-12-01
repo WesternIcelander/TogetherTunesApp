@@ -269,9 +269,12 @@ class AppViewModelTest {
         val s1 = f.list.state.value.servers.single().id
         data.fill(s1, "u1")
         assertEquals(listOf(true, true, true), data.present(s1, "u1"), "the database opened with the frame")
+        // The account's download manager starts once its media store is checked, and stops when it logs out.
+        withContext(Dispatchers.Default) { kotlinx.coroutines.withTimeout(10_000) { app.downloads.first { it != null } } }
         f.onVm { frame.account(AccountAction.LOG_OUT) }
         f.await<AppScreen.SignIn>(app)
         data.awaitGone(s1, "u1")
+        assertEquals(null, app.downloads.value)
         f.onVm { app.close() }
         f.close()
     }

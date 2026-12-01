@@ -8,7 +8,12 @@ import io.siggi.togethertunes.shared.colour.SettingsSource
 import io.siggi.togethertunes.shared.alone.ApiPlaysSender
 import io.siggi.togethertunes.shared.alone.KeyValuePlayQueueStorage
 import io.siggi.togethertunes.shared.alone.PlayReporter
+import io.siggi.togethertunes.shared.api.MediaTransport
+import io.siggi.togethertunes.shared.offline.FixedNetworkMonitor
+import io.siggi.togethertunes.shared.offline.MediaDownloads
 import io.siggi.togethertunes.shared.offline.MediaStore
+import io.siggi.togethertunes.shared.offline.NetworkMonitor
+import io.siggi.togethertunes.shared.offline.ServerMediaDownloadSource
 import io.siggi.togethertunes.shared.offline.MediaStores
 import io.siggi.togethertunes.shared.offline.OfflineDatabases
 import io.siggi.togethertunes.shared.offline.OfflinePlayQueueStorage
@@ -180,8 +185,16 @@ class AppViewModel(
      * the account's stores with its offline database.
      */
     private val offlineMedia: MediaStores? = null,
+    /**
+     * The device's network for the downloads (metered or not; PLAN.md A10 "Shared download manager"); null: always
+     * online and unmetered (desktop).
+     */
+    networkMonitor: NetworkMonitor? = null,
+    /** The offline playlists' downloads go over this (iOS: the background session); null: the API client's connection. */
+    private val mediaTransport: MediaTransport? = null,
 ) {
     private var ownsScope = false
+    private val network: NetworkMonitor = networkMonitor ?: FixedNetworkMonitor()
 
     /**
      * For Swift (iOS, iPadOS, macOS): the server list in the file [serverListPath], [tokens] (the Keychain),
@@ -206,6 +219,8 @@ class AppViewModel(
         uploadTransport: UploadTransport?,
         offlineDatabases: OfflineDatabases?,
         offlineMedia: MediaStores?,
+        networkMonitor: NetworkMonitor?,
+        mediaTransport: MediaTransport?,
     ) : this(
         ServerList(FileServerListStorage(serverListPath), tokens),
         tokens,
@@ -217,6 +232,8 @@ class AppViewModel(
         uploadTransport,
         offlineDatabases,
         offlineMedia,
+        networkMonitor,
+        mediaTransport,
     ) {
         ownsScope = true
     }
@@ -232,7 +249,9 @@ class AppViewModel(
         uploadTransport: UploadTransport?,
         offlineDatabases: OfflineDatabases?,
         offlineMedia: MediaStores?,
-    ) : this(serverList, tokens, SessionManager(serverList, tokens), playback, scope, deviceName, onFullscreen, previews, uploadTransport, offlineDatabases, offlineMedia)
+        networkMonitor: NetworkMonitor?,
+        mediaTransport: MediaTransport?,
+    ) : this(serverList, tokens, SessionManager(serverList, tokens), playback, scope, deviceName, onFullscreen, previews, uploadTransport, offlineDatabases, offlineMedia, networkMonitor, mediaTransport)
 
     private constructor(
         serverList: ServerList,
@@ -246,6 +265,8 @@ class AppViewModel(
         uploadTransport: UploadTransport?,
         offlineDatabases: OfflineDatabases?,
         offlineMedia: MediaStores?,
+        networkMonitor: NetworkMonitor?,
+        mediaTransport: MediaTransport?,
     ) : this(
         serverList = serverList,
         tokens = tokens,
@@ -260,6 +281,8 @@ class AppViewModel(
         deviceName = deviceName,
         offlineDatabases = offlineDatabases,
         offlineMedia = offlineMedia,
+        networkMonitor = networkMonitor,
+        mediaTransport = mediaTransport,
     )
 
     private val windowId: String = windowId ?: stableWindowId()
@@ -297,6 +320,18 @@ class AppViewModel(
 
     /** Whose database [offlineSync] keeps. */
     private var offlineSyncAccount: AccountKey? = null
+
+    private val mutableDownloads = MutableStateFlow<MediaDownloads?>(null)
+
+    /**
+     * The download manager of the account in use (PLAN.md A10 "Shared download manager"), started once its media
+     * store is checked; null before, signed out, or without offline storage. Android keeps the app in the foreground
+     * while its [MediaDownloads.backgroundCount] isn't 0.
+     */
+    val downloads: StateFlow<MediaDownloads?> = mutableDownloads.asStateFlow()
+
+    /** Whose downloads [downloads] are. */
+    private var downloadsAccount: AccountKey? = null
 
     /** Each account's place in the app (the frame's history), kept while switching between accounts. */
     private val navigators = HashMap<AccountKey, Navigator>()
@@ -499,7 +534,10 @@ class AppViewModel(
      * The device's network changed (Wi-Fi ↔ mobile data, another Wi-Fi, back online): the room's socket may be bound
      * to the network that's gone, so it is checked and the clock measured again, as on [onForeground].
      */
-    fun onNetworkChanged() = cameBack()
+    fun onNetworkChanged() {
+        mutableDownloads.value?.networkChanged()
+        cameBack()
+    }
 
     /** The computer woke from sleep (desktop): the socket is checked and the clock (which may have stepped) measured again. */
     fun onWake() = cameBack()
@@ -573,7 +611,7 @@ class AppViewModel(
      * The media store's index and folders brought together (files the OS deleted behind the app's back, leftovers of
      * a crash) and the cache kept under its limit, in the background when the account's frame opens.
      */
-    private fun checkMedia(media: MediaStore) {
+    private fun checkMedia(media: MediaStore, then: () -> Unit) {
         scope.launch {
             try {
                 withContext(Dispatchers.IO) {
@@ -585,7 +623,33 @@ class AppViewModel(
             } catch (_: Exception) {
                 // Checked again next time.
             }
+            then()
         }
+    }
+
+    /**
+     * Starts [account]'s download manager on its checked media store (after [MediaStore.check], which deletes the
+     * temporary files the block maps are saved through), unless another account is in use by now.
+     */
+    private fun startDownloads(session: AccountSession, account: AccountKey, media: MediaStore, offline: OfflineStore) {
+        if (downloadsAccount != account || mutableDownloads.value != null) return
+        if (mediaStores[account] !== media) return
+        val manager = MediaDownloads(
+            store = media,
+            index = offline,
+            source = ServerMediaDownloadSource(session.api, offline, mediaTransport),
+            network = network,
+            parentScope = scope,
+        )
+        mutableDownloads.value = manager
+        manager.start()
+    }
+
+    /** Stops the download manager of the account that was in use (its queue stays for next time). */
+    private fun stopDownloads() {
+        mutableDownloads.value?.close()
+        mutableDownloads.value = null
+        downloadsAccount = null
     }
 
     /**
@@ -608,6 +672,7 @@ class AppViewModel(
 
     /** Deletes [key]'s offline database and media (its store closed first). */
     private suspend fun deleteOfflineData(key: AccountKey) {
+        if (downloadsAccount == key) stopDownloads()
         mediaStores.remove(key)
         val store = offlineStores.remove(key)
         if (offlineSyncAccount == key) {
@@ -650,6 +715,7 @@ class AppViewModel(
         offlineSyncJob?.cancel()
         offlineSync = null
         accountsJob?.cancel()
+        stopDownloads()
         mediaStores.clear()
         offlineStores.values.forEach { runCatching { it.close() } }
         offlineStores.clear()
@@ -678,7 +744,22 @@ class AppViewModel(
         offlineSyncJob?.cancel()
         offlineSync = offline?.let { OfflineSync(session.api, it) }
         offlineSyncAccount = AccountKey(session.serverId, session.userId).takeIf { offline != null }
-        mediaStore(session, offline)?.let { media -> checkMedia(media) }
+        val accountKey = AccountKey(session.serverId, session.userId)
+        if (downloadsAccount != accountKey) stopDownloads()
+        val media = mediaStore(session, offline)
+        if (media != null && offline != null) {
+            val running = mutableDownloads.value
+            when {
+                // The same account again: what a 401 stopped goes on. (No new check: it would delete the
+                // temporary files the running downloads save their maps through.)
+                running != null -> running.signedIn()
+                downloadsAccount == accountKey -> Unit // being checked; the downloads start after it
+                else -> {
+                    downloadsAccount = accountKey
+                    checkMedia(media) { startDownloads(session, accountKey, media, offline) }
+                }
+            }
+        }
         val shown = AccountKey(session.serverId, session.userId)
         val nav = navigators.getOrPut(shown) { Navigator() }
         // A link's screen (openLink): the frame starts there, so a room's link joins that room.

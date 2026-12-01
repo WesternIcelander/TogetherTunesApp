@@ -101,6 +101,11 @@
             android:name=".upload.UploadService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+        <!-- Offline downloads in the background (download/DownloadService): dataSync while offline playlists download. -->
+        <service
+            android:name=".download.DownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
     </application>
 
 </manifest>

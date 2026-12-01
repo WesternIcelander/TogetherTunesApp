@@ -157,6 +157,23 @@ class MediaStore(
         PartialFile.savedMap(files, partialPath(ref), mapPath(ref), partialKey(ref, etag), length)
 
     /**
+     * The length and `ETag` (null: none) of [ref]'s partial file as its saved map names them, null when there is no
+     * readable map for [ref] next to a file of that length: what a download resumed after a restart opens again
+     * with [openPartial] before asking the server anything.
+     */
+    fun savedPartial(ref: MediaRef): Pair<Long, String?>? {
+        val (key, length) = BlockMap.header(files.readBytes(mapPath(ref))) ?: return null
+        val etag = when {
+            key == ref.key -> null
+            key.startsWith(ref.key + "#") -> key.substring(ref.key.length + 1)
+            else -> return null
+        }
+        if (files.size(partialPath(ref)) != length) return null
+        if (index.mediaFile(ref.itemId, ref.mediaVersion, ref.fileName)?.complete == true) return null
+        return length to etag
+    }
+
+    /**
      * [partial] (of [ref]) has every block: it is closed and renamed to its final name in one step, its map deleted,
      * and it goes to the pinned store when an offline playlist pins its item.
      */

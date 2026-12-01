@@ -77,6 +77,15 @@ data class StoredPlaylist(
     val entriesOutdated: Boolean get() = entriesVersion != playlist.version
 }
 
+/** A file in the download queue ([MediaDownloads]): its [priority]'s wire name and where it starts ([fromOffset]). */
+data class StoredDownload(
+    val itemId: String,
+    val mediaVersion: Int,
+    val fileName: String,
+    val priority: String,
+    val fromOffset: Long,
+)
+
 /** A playlist made available offline, with its video option. */
 data class OfflinePlaylistSetting(val playlistId: String, val video: Boolean, val since: Long)
 
@@ -366,6 +375,24 @@ class OfflineStore(private val driver: SqlDriver) : AutoCloseable {
                 if (value.downloadOnMobileData) 1 else 0,
             )
         }
+
+    // ---- Download queue ----
+
+    /** The download manager's queue ([MediaDownloads]), in the order the files were asked for. */
+    fun downloadJobs(): List<StoredDownload> = db.downloadsQueries.all().executeAsList().map {
+        StoredDownload(it.item_id, it.media_version.toInt(), it.file_name, it.priority, it.from_offset)
+    }
+
+    /** Keeps [job] in the queue (a job for the same file is changed in place, keeping its place). */
+    fun putDownloadJob(job: StoredDownload) = transaction {
+        db.downloadsQueries.update(job.priority, job.fromOffset, job.itemId, job.mediaVersion.toLong(), job.fileName)
+        db.downloadsQueries.add(job.itemId, job.mediaVersion.toLong(), job.fileName, job.priority, job.fromOffset)
+    }
+
+    /** Takes [fileName] of [itemId]'s [mediaVersion] out of the queue. */
+    fun removeDownloadJob(itemId: String, mediaVersion: Int, fileName: String) {
+        db.downloadsQueries.remove(itemId, mediaVersion.toLong(), fileName)
+    }
 
     // ---- Plays to report ----
 
