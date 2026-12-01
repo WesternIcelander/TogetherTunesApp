@@ -68,8 +68,15 @@ import kotlin.math.roundToLong
 // right panel (Queue | Recents | Room) of the room open here, and the player bar. Every platform draws
 // [FrameState]; the logic is here so it is the same everywhere. The server enforces every rule.
 
-/** Who is signed in, for the header's account button. */
-data class FrameUser(val id: String, val name: String, val username: String, val avatarUrl: String? = null)
+/**
+ * Who is signed in, for the header's account button; [avatarUrl] as the server sends it (relative), [pictureUrl] the
+ * absolute one to load (null: the letter avatar).
+ */
+data class FrameUser(val id: String, val name: String, val username: String, val avatarUrl: String? = null, val pictureUrl: String? = null) {
+    /** The letter avatar's letter and colour without a picture (`avatar.ts avatarPlaceholder`). */
+    val letter: String get() = avatarLetter(name)
+    val colour: Int get() = avatarColourIndex(id)
+}
 
 /** The left sidebar's tabs. */
 enum class SidebarTab(val label: String) {
@@ -321,6 +328,10 @@ class FrameViewModel(
     searchApi: SearchApi? = null,
     /** The uploads' server calls (null: no "+ Upload files"). */
     uploadsApi: UploadsApi? = null,
+    /** The user settings' server calls (null: the settings screen shows only its title). */
+    settingsApi: io.siggi.togethertunes.shared.settings.SettingsApi? = null,
+    /** The user's preferences changed (loaded or chosen in the settings): the app applies the appearance. */
+    private val onPrefs: (UserPrefs) -> Unit = {},
 ) {
     private val libraryApi: LibraryApi? = libraryApi
 
@@ -336,6 +347,15 @@ class FrameViewModel(
 
     private var me: Me? = null
     private var user: FrameUser? = initialUser
+
+    /** Debug mode (the user's preference): the account menu offers Send diagnostics. */
+    private var debugMode = false
+
+    /** The user settings (Preferences, Account, Sessions, Invites), or null without a [SettingsApi]. */
+    val settings: SettingsViewModel? = settingsApi?.let { SettingsViewModel(it, scope, settingsHost()) }
+
+    /** The settings section last opened (the route's), so a return to the settings reopens the right tab. */
+    private var openedSettings: Route.Account? = null
 
     /** The Add from link dialog (with its classify question), or null without a [LinkImportApi]. */
     val addLink: AddFromLinkViewModel? = linkImportApi?.let { AddFromLinkViewModel(it, scope, onAdded = { _, text, _ -> linkAdded(text) }, nowMs = nowMs) }
@@ -440,6 +460,7 @@ class FrameViewModel(
             else -> switchRoom(ALONE_PENDING) { lr.alone() }
         }
         scope.launch { loadMe() }
+        settings?.load()
         scope.launch { loadLibrary() }
         loadRooms()
         scope.launch { nav.state.collect { redraw() } }
@@ -537,6 +558,10 @@ class FrameViewModel(
         when (action) {
             AccountAction.DEBUG -> onDebug()
             AccountAction.LOG_OUT -> onLogOut()
+            AccountAction.SEND_DIAGNOSTICS -> {
+                navigate(Route.Account())
+                settings?.sendDiagnostics()
+            }
             else -> action.route?.let { navigate(it) }
         }
     }
@@ -1233,7 +1258,8 @@ class FrameViewModel(
         try {
             val m = api.me()
             me = m
-            user = FrameUser(m.id, m.name.ifEmpty { m.displayName }.ifEmpty { m.username }, m.username, m.avatarUrl)
+            user = frameUserOf(m)
+            settings?.hostChanged()
             library?.hostChanged()
             roomsList.redraw()
             redraw()
@@ -1269,6 +1295,7 @@ class FrameViewModel(
 
     private fun redraw() {
         if (closed) return
+        openSettings()
         val s = build()
         mutableState.value = s
         // The room open here and the account's rights decide the search's actions (Search online, Add to Queue).
@@ -1290,8 +1317,8 @@ class FrameViewModel(
         val panelState = if (r != null) buildPanel(r, s) else null
         val roomViewState = if (r != null) roomView.build(r, s?.state, panelState?.video == true, moveHere(s)) else null
         return FrameState(
-            user = user,
-            accountMenu = accountMenu(me, debugMenu),
+            user = user?.let { u -> u.copy(pictureUrl = u.avatarUrl?.let { api.absoluteUrl(it) }) },
+            accountMenu = accountMenu(me, debugMenu, diagnostics = debugMode && settings != null),
             sidebar = buildSidebar(route),
             panel = panelState,
             player = buildPlayer(r, s, route),
@@ -1465,6 +1492,51 @@ class FrameViewModel(
     }
 
     private fun message(e: Exception): String = (e as? ApiException)?.message ?: e.message ?: ERROR
+
+    private fun frameUserOf(m: Me) = FrameUser(m.id, m.name.ifEmpty { m.displayName }.ifEmpty { m.username }, m.username, m.avatarUrl)
+
+    /** The settings show the tab of the route's section whenever a settings route comes up. */
+    private fun openSettings() {
+        val vm = settings ?: return
+        val route = nav.state.value.route as? Route.Account
+        if (route == null) {
+            openedSettings = null
+            return
+        }
+        if (route == openedSettings) return
+        openedSettings = route
+        vm.open(route.section)
+    }
+
+    /** The settings' view of the frame. */
+    private fun settingsHost(): SettingsHost = object : SettingsHost {
+        override val me: Me? get() = this@FrameViewModel.me
+
+        override fun meChanged(me: Me) {
+            // `PATCH /api/me` answers the whole user; a picture change keeps everything else.
+            this@FrameViewModel.me = me
+            user = frameUserOf(me)
+            settings?.hostChanged()
+            redraw()
+        }
+
+        override fun prefsChanged(prefs: UserPrefs) {
+            debugMode = prefs.debug
+            onPrefs(prefs)
+            redraw()
+        }
+
+        override fun signedOut() = onLogOut()
+
+        override fun diagnostics(): JsonObject = buildJsonObject {
+            put("client", "app") // not-ui
+            put("platform", io.siggi.togethertunes.shared.getPlatform().name)
+            room?.let { r ->
+                put("room", if (r.isAlone()) "alone" else r.ref) // not-ui
+                put("lines", kotlinx.serialization.json.JsonArray(r.diagnostics().map { kotlinx.serialization.json.JsonPrimitive(it) }))
+            }
+        }
+    }
 
     private fun KeyValueStore.setSafely(key: String, value: String) {
         try {

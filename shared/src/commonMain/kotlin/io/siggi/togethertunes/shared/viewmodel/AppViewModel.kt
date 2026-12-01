@@ -132,6 +132,8 @@ class AppViewModel(
     private val uploadsApi: ((AccountSession) -> UploadsApi)? = null,
     /** Sends the uploads' chunks (iOS: a background session); null: the API client's own connection. */
     private val uploadTransport: UploadTransport? = null,
+    /** The user settings' server calls (tests pass fakes). */
+    private val settingsApi: (AccountSession) -> io.siggi.togethertunes.shared.settings.SettingsApi = { io.siggi.togethertunes.shared.settings.SessionSettingsApi(it) },
 ) {
     private var ownsScope = false
 
@@ -250,8 +252,8 @@ class AppViewModel(
     }
 
     /**
-     * The settings screen (A8) saved appearance preferences ([prefs], the server's answer): they apply at once and are
-     * kept for the account in use.
+     * The settings screen changed the appearance preferences ([prefs]; also the server's answer, and the old values
+     * again after a failed save): they apply at once and are kept for the account in use.
      */
     fun appearanceChanged(prefs: AppearancePrefs) {
         appearanceStore?.set(prefs)
@@ -325,6 +327,8 @@ class AppViewModel(
             searchApi = searchApi(session),
             uploadsApi = uploadsApi?.invoke(session) ?: SessionUploadsApi(session.api, accountStore(session), uploadTransport),
             localRooms = localRooms(session, account?.displayName?.ifEmpty { account.username }.orEmpty(), opener),
+            settingsApi = settingsApi(session),
+            onPrefs = { p -> appearanceChanged(p.appearance) },
         )
         mutableScreen.value = AppScreen.Frame(frame, server?.name.orEmpty())
         frame.start()

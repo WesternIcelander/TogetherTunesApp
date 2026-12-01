@@ -115,6 +115,8 @@ class ItemToolsEnv(
     val thumbnail: @Composable (url: String, modifier: Modifier) -> Unit = { url, m -> Thumbnail(url, m) },
     /** Replace artwork's picker; null: the button isn't shown. */
     val imagePicker: ImagePicker? = null,
+    /** The profile picture's picker (Settings → Account's Change picture…); null: [imagePicker]. */
+    val avatarPicker: ImagePicker? = null,
 )
 
 /** The platform's parts of the item tools (provided by the app's root). */

@@ -145,6 +145,8 @@ class ListenFrameRoom(
 
     override fun onForeground() = onPlayerThread { controller?.onForeground() }
 
+    override fun diagnostics(): List<String> = controller?.debug?.value?.lines().orEmpty()
+
     override fun moveSoundHere() = onPlayerThread {
         if (closed) return@onPlayerThread
         val c = controller

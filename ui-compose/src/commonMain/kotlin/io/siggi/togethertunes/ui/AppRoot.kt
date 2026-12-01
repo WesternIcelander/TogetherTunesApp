@@ -77,13 +77,14 @@ fun AppRoot(
 }
 
 /**
- * [TogetherTunesTheme] with [app]'s appearance (the account's accent colour, heart colours and logo), applied at once
- * whenever it changes.
+ * [TogetherTunesTheme] with [app]'s appearance (the account's Appearance, accent colour, heart colours and logo), applied
+ * at once whenever it changes.
  */
 @Composable
-fun AppTheme(app: AppViewModel, darkTheme: Boolean = androidx.compose.foundation.isSystemInDarkTheme(), content: @Composable () -> Unit) {
+fun AppTheme(app: AppViewModel, systemDark: Boolean = androidx.compose.foundation.isSystemInDarkTheme(), content: @Composable () -> Unit) {
     val appearance by app.appearance.collectAsState()
-    TogetherTunesTheme(darkTheme = darkTheme, appearance = appearance, content = content)
+    // The Appearance setting: Match System, or always light or dark.
+    TogetherTunesTheme(darkTheme = appearance.theme.dark(systemDark), appearance = appearance, content = content)
 }
 
 /** The frame of [frame], wide or narrow by the window's width; switching keeps the room playing. */

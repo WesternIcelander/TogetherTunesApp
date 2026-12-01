@@ -32,6 +32,30 @@ enum class LogoPref(val wire: String) {
     FLAT("flat"),
 }
 
+/** The Appearance preference (`theme`): follow the system, or always light or dark. */
+enum class ThemePref(val wire: String) {
+    SYSTEM("system"),
+    LIGHT("light"),
+    DARK("dark"),
+    ;
+
+    /** Whether the app draws dark, given whether the system is dark now. */
+    fun dark(systemDark: Boolean): Boolean = when (this) {
+        SYSTEM -> systemDark
+        LIGHT -> false
+        DARK -> true
+    }
+
+    companion object {
+        /** A wire value; anything else is [SYSTEM] (`prefs.ts parseTheme`). */
+        fun parse(v: JsonElement?): ThemePref {
+            val p = v as? JsonPrimitive
+            if (p == null || !p.isString) return SYSTEM
+            return entries.firstOrNull { it.wire == p.content } ?: SYSTEM
+        }
+    }
+}
+
 /** How one of the apps' colours is drawn. */
 enum class ColourRole {
     /** The scheme's text colour (Compose `onSurface`, SwiftUI `.primary`). */
@@ -70,12 +94,13 @@ data class SchemeColours(
     val customAccent: Boolean get() = accent.role == ColourRole.RGB
 }
 
-/** The appearance preferences; [accent] null is `"default"`. */
+/** The appearance preferences; [accent] null is `"default"`. [theme] is the Appearance (light, dark or the system's). */
 data class AppearancePrefs(
     val accent: ColourPref? = null,
     val heartLiked: HeartPref = HeartPref.Pink,
     val heartUnliked: HeartPref = HeartPref.Text,
     val logo: LogoPref = LogoPref.DEFAULT,
+    val theme: ThemePref = ThemePref.SYSTEM,
 ) {
     /** The colours in [scheme]. */
     fun colours(scheme: Scheme): SchemeColours {
@@ -91,9 +116,10 @@ data class AppearancePrefs(
 
     fun colours(dark: Boolean): SchemeColours = colours(Scheme.of(dark))
 
-    /** The four keys as the server writes them (`PATCH /api/me/settings`, and the offline copy). */
+    /** The five keys as the server writes them (`PATCH /api/me/settings`, and the offline copy). */
     fun toJson(): JsonObject = JsonObject(
         mapOf(
+            KEY_THEME to JsonPrimitive(theme.wire),
             KEY_ACCENT to (accent?.let(::colourJson) ?: JsonPrimitive("default")),
             KEY_HEART_LIKED to heartJson(heartLiked),
             KEY_HEART_UNLIKED to heartJson(heartUnliked),
@@ -106,6 +132,7 @@ data class AppearancePrefs(
         const val KEY_HEART_LIKED = "heartLiked"
         const val KEY_HEART_UNLIKED = "heartUnliked"
         const val KEY_LOGO = "logo"
+        const val KEY_THEME = "theme"
 
         /** Nothing set: the platform's accent, a pink liked heart, a text-coloured empty heart, the colour logo. */
         val DEFAULT = AppearancePrefs()
@@ -116,6 +143,7 @@ data class AppearancePrefs(
             heartLiked = parseHeart(settings[KEY_HEART_LIKED], HeartPref.Pink),
             heartUnliked = parseHeart(settings[KEY_HEART_UNLIKED], HeartPref.Text),
             logo = parseLogo(settings[KEY_LOGO]),
+            theme = ThemePref.parse(settings[KEY_THEME]),
         )
 
         /** A colour in the server's shape, or null when [v] isn't one (exactly three keys, whole numbers in range). */

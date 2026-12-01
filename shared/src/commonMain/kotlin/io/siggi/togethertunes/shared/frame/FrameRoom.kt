@@ -108,6 +108,9 @@ interface FrameRoom {
     /** The app came to the foreground: measure the clock again. */
     fun onForeground()
 
+    /** What the player is doing, for Send diagnostics (debug mode): plain lines, never a token or an address. */
+    fun diagnostics(): List<String> = emptyList()
+
     /** Stops playing and leaves the room. */
     fun close()
 }

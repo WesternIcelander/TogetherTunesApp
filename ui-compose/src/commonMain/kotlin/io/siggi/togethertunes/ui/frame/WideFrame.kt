@@ -219,6 +219,9 @@ interface FrameActions {
 
     /** The drop targets and what a drop does (null: no drag and drop across the frame). */
     val dragDrop: io.siggi.togethertunes.shared.viewmodel.DragDrop? get() = null
+
+    /** The user settings (null: the settings screen shows only its title). */
+    val settings: io.siggi.togethertunes.shared.viewmodel.SettingsViewModel? get() = null
 }
 
 /** [vm]'s actions. */
@@ -260,6 +263,7 @@ fun frameActions(vm: FrameViewModel): FrameActions = object : FrameActions {
     override val searchDrop: SearchDropViewModel? get() = vm.searchDrop
     override val uploads: io.siggi.togethertunes.shared.viewmodel.UploadsViewModel? get() = vm.uploads
     override val dragDrop: io.siggi.togethertunes.shared.viewmodel.DragDrop get() = vm.dragDrop
+    override val settings: io.siggi.togethertunes.shared.viewmodel.SettingsViewModel? get() = vm.settings
 }
 
 /**
@@ -395,7 +399,7 @@ private fun Header(state: FrameState, route: Route, actions: FrameActions, cover
             Text(T.APP_NAME, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
         SearchField(route, actions, cover, Modifier.weight(1f).widthIn(max = 480.dp))
-        AccountButton(state, actions)
+        AccountButton(state, actions, cover)
     }
 }
 
@@ -406,11 +410,16 @@ private fun SearchField(route: Route, actions: FrameActions, cover: CoverImage, 
 }
 
 @Composable
-private fun AccountButton(state: FrameState, actions: FrameActions) {
+private fun AccountButton(state: FrameState, actions: FrameActions, cover: CoverImage) {
     var open by remember { mutableStateOf(false) }
     Box {
         TextButton(onClick = { open = true }, modifier = Modifier.testTag("frame.account")) {
-            Icon(FrameIcons.AccountCircle, contentDescription = null)
+            val u = state.user
+            if (u != null) {
+                UserAvatar(u.pictureUrl, u.letter, u.colour, cover, 28.dp, "frame.account.avatar")
+            } else {
+                Icon(FrameIcons.AccountCircle, contentDescription = null)
+            }
             Spacer(Modifier.width(6.dp))
             Text(state.user?.name ?: T.ACCOUNT, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp))
         }
@@ -530,6 +539,11 @@ private fun Middle(
     }
     items?.page(route)?.let { vm ->
         ItemPageScreen(vm, actions::navigate, cover, modifier.testTag("frame.middle"))
+        return
+    }
+    val settings = actions.settings
+    if (route is Route.Account && settings != null) {
+        io.siggi.togethertunes.ui.settings.SettingsScreen(settings, actions.title(route), cover, modifier.testTag("frame.middle"))
         return
     }
     manage?.page(route)?.let { vm ->

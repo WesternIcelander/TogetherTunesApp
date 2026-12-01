@@ -631,20 +631,40 @@ fun PersonAvatar(p: PanelPerson, cover: CoverImage, size: Dp) {
         Box(Modifier.size(size).clip(CircleShape).testTag("person.avatar." + p.key)) { cover(url, size, CoverKind.MUSIC) }
         return
     }
+    LetterAvatar(p.letter, p.colour, size, "person.letter." + p.key, p.deleted)
+}
+
+/**
+ * The "no picture" circle (`avatar.ts avatarPlaceholder`): [letter] on the palette colour [colour] (light or dark by the
+ * scheme shown), or a grey circle without a letter for a deleted account.
+ */
+@Composable
+fun LetterAvatar(letter: String, colour: Int, size: Dp, tag: String, deleted: Boolean = false) {
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val circle = when {
-        p.deleted -> if (dark) AvatarPalette.DELETED_DARK else AvatarPalette.DELETED_LIGHT
-        dark -> AvatarPalette.dark[p.colour % AvatarPalette.size]
-        else -> AvatarPalette.light[p.colour % AvatarPalette.size]
+        deleted -> if (dark) AvatarPalette.DELETED_DARK else AvatarPalette.DELETED_LIGHT
+        dark -> AvatarPalette.dark[colour % AvatarPalette.size]
+        else -> AvatarPalette.light[colour % AvatarPalette.size]
     }
     Box(
-        Modifier.size(size).clip(CircleShape).background(hexColor(circle)).testTag("person.letter." + p.key),
+        Modifier.size(size).clip(CircleShape).background(hexColor(circle)).testTag(tag),
         contentAlignment = Alignment.Center,
     ) {
-        if (!p.deleted) {
-            Text(p.letter, color = hexColor(if (dark) AvatarPalette.LETTER_DARK else AvatarPalette.LETTER_LIGHT),
-                style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+        if (!deleted) {
+            Text(letter, color = hexColor(if (dark) AvatarPalette.LETTER_DARK else AvatarPalette.LETTER_LIGHT),
+                style = if (size >= 48.dp) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold)
         }
+    }
+}
+
+/** A user's picture ([url], absolute) in a circle, or their letter avatar without one. */
+@Composable
+fun UserAvatar(url: String?, letter: String, colour: Int, cover: CoverImage, size: Dp, tag: String) {
+    if (url != null) {
+        Box(Modifier.size(size).clip(CircleShape).testTag("$tag.picture")) { cover(url, size, CoverKind.MUSIC) }
+    } else {
+        LetterAvatar(letter, colour, size, "$tag.letter")
     }
 }
 

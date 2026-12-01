@@ -111,7 +111,7 @@ private fun desktopApp(
         }
         AppTheme(app) {
             val itemTools = remember {
-                ItemToolsEnv(previewVideo = { m -> PlayerVideo(previews, m) }, imagePicker = DesktopImagePicker())
+                ItemToolsEnv(previewVideo = { m -> PlayerVideo(previews, m) }, imagePicker = DesktopImagePicker(), avatarPicker = DesktopImagePicker(PROFILE_PICTURE))
             }
             val files = remember { DesktopFilePicker() }
             // Drag and drop with other apps: files and links dropped in, songs dragged out as links.
@@ -150,3 +150,6 @@ private fun deviceName(): String? = try {
 } catch (_: Exception) {
     null
 }
+
+/** The profile picture picker's dialog title. */
+private const val PROFILE_PICTURE = io.siggi.togethertunes.shared.viewmodel.SettingsRules.PROFILE_PICTURE

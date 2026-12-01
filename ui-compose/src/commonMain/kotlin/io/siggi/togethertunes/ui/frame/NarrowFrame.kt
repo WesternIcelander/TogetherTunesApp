@@ -404,7 +404,7 @@ private fun NarrowScreen(
                         } else {
                             roomList(state, actions)
                         }
-                        MobilePane.ACCOUNT -> accountList(state, actions)
+                        MobilePane.ACCOUNT -> accountList(state, actions, cover)
                         MobilePane.NOW -> Unit
                     }
                     is NavEntry.Screen -> if (top.route is Route.Rooms && roomsVm != null && roomsState != null) {
@@ -445,11 +445,14 @@ private fun LazyListScope.roomList(state: FrameState, actions: FrameActions) {
     }
 }
 
-private fun LazyListScope.accountList(state: FrameState, actions: FrameActions) {
+private fun LazyListScope.accountList(state: FrameState, actions: FrameActions, cover: CoverImage) {
     state.user?.let { u ->
         item(key = "user") {
-            Text(u.name, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                UserAvatar(u.pictureUrl, u.letter, u.colour, cover, 40.dp, "narrow.account.avatar")
+                Spacer(Modifier.width(12.dp))
+                Text(u.name, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
     items(state.accountMenu, key = { "acct:" + it.name }) { a ->
@@ -459,6 +462,11 @@ private fun LazyListScope.accountList(state: FrameState, actions: FrameActions) 
 
 private fun LazyListScope.routeScreen(route: Route, state: FrameState, actions: FrameActions, cover: CoverImage, drag: PanelDrag?) {
     // The screens themselves come with A5 (library), A6 (rooms), A7 (search) and A8 (account).
+    val settings = actions.settings
+    if (route is Route.Account && settings != null) {
+        item(key = "settings") { io.siggi.togethertunes.ui.settings.SettingsContent(settings, cover, wide = false) }
+        return
+    }
     when (route) {
         is Route.Rooms -> roomList(state, actions)
         is Route.Room -> {

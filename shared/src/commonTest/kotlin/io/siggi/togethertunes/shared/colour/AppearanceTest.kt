@@ -56,9 +56,19 @@ class AppearanceTest {
         assertEquals(AppearancePrefs.DEFAULT, AppearancePrefs.parse(JsonObject(emptyMap())))
         assertEquals(p, AppearancePrefs.parse(p.toJson()), "the kept copy reads back")
         assertEquals(
-            """{"accent":"default","heartLiked":"pink","heartUnliked":"text","logo":"default"}""",
+            """{"theme":"system","accent":"default","heartLiked":"pink","heartUnliked":"text","logo":"default"}""",
             AppearancePrefs.DEFAULT.toJson().toString(),
         )
+        // The Appearance (theme) comes along: anything not understood is Match System.
+        assertEquals(ThemePref.DARK, AppearancePrefs.parse(obj("""{"theme":"dark"}""")).theme)
+        assertEquals(ThemePref.LIGHT, AppearancePrefs.parse(obj("""{"theme":"light"}""")).theme)
+        assertEquals(ThemePref.SYSTEM, AppearancePrefs.parse(obj("""{"theme":"Dark"}""")).theme)
+        assertEquals(ThemePref.SYSTEM, AppearancePrefs.parse(obj("""{"theme":1}""")).theme)
+        val dark = AppearancePrefs(theme = ThemePref.DARK)
+        assertEquals(dark, AppearancePrefs.parse(dark.toJson()))
+        assertTrue(ThemePref.DARK.dark(systemDark = false))
+        assertFalse(ThemePref.LIGHT.dark(systemDark = true))
+        assertTrue(ThemePref.SYSTEM.dark(systemDark = true))
     }
 
     @Test
