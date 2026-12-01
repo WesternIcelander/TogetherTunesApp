@@ -13,7 +13,7 @@ All logic lives in one Kotlin Multiplatform module, `shared/`.
 | `desktopApp/` | The Windows / Linux desktop app (Compose Desktop, libmpv). |
 | `apple/` | The iOS and macOS apps (SwiftUI, AVFoundation); the Xcode project is generated from `apple/project.yml`. |
 | `build-logic/` | Gradle build logic (the UI strings check, the test server service). |
-| `tools/` | `testserver.sh`, a throwaway server for tests; `ios-uitests.sh`, the iOS test rounds; `sync-graphics.sh`, Siggi's icons and missing-cover pictures from the web. |
+| `tools/` | `testserver.sh`, a throwaway server for tests; `ios-uitests.sh`, the iOS test rounds; `sync-graphics.sh`, Siggi's icons and missing-cover pictures from the web; `linux-mpris-check.sh`, the desktop app's MPRIS test in a Linux container. |
 
 Requires **JDK 21**. Versions of every dependency are in `gradle/libs.versions.toml`.
 
@@ -38,6 +38,10 @@ All from the repository root:
   runs the libmpv tests, including the desktop player (`MpvPlatformPlayer`) against the shared sync engine in real
   time with test media made by ffmpeg (skipped where libmpv or ffmpeg isn't installed; no sound by default,
   `MPV_TEST_AO=coreaudio` plays through the real output, `MPVSYNC_VERBOSE=1` prints every drift sample).
+- **Desktop media controls:** MPRIS on Linux (`dbus-java`, session bus at a `unix:path=` address), the Windows
+  helper `desktopApp/native/windows-smtc/` (C++/WinRT, built on Windows with its `build.ps1`, never committed; see its
+  README) and a tray menu with Play / Pause and Next on both. `tools/linux-mpris-check.sh` runs `MprisDbusTest` in a
+  Linux container (Docker) with its own session bus and `playerctl` as the client; elsewhere that test is skipped.
 - **Apple:** `cd apple && xcodegen generate` (XcodeGen: `brew install xcodegen`), then
   `xcodebuild -project apple/TogetherTunes.xcodeproj -scheme TogetherTunes-iOS -destination 'platform=iOS Simulator,name=iPhone 17' build` /
   `-scheme TogetherTunes-macOS -destination 'platform=macOS' build` (`test` runs the XCTest targets). A build phase

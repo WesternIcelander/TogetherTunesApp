@@ -9,6 +9,7 @@ import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import io.siggi.togethertunes.desktop.media.DesktopMediaControls
 import io.siggi.togethertunes.desktop.mpv.LibMpvLocator
 import io.siggi.togethertunes.desktop.player.MpvPlatformPlayerFactory
 import io.siggi.togethertunes.desktop.player.PlayerVideo
@@ -73,7 +74,10 @@ fun main() {
         deviceName = deviceName(),
     )
     app.start()
-    desktopApp(app, players, previews, fullscreen)
+    // The system media controls (MPRIS / the Windows controls) and the tray, followed outside the composition.
+    val mediaControls = DesktopMediaControls.start()
+    mediaControls.follow(scope, app)
+    desktopApp(app, players, previews, fullscreen, mediaControls)
 }
 
 /**
@@ -85,6 +89,7 @@ private fun desktopApp(
     players: MpvPlatformPlayerFactory,
     previews: MpvPlatformPlayerFactory,
     fullscreen: MutableStateFlow<Boolean>,
+    mediaControls: DesktopMediaControls,
 ) = application {
     val windowState = rememberWindowState(width = 1280.dp, height = 820.dp)
     val full by fullscreen.collectAsState()
@@ -93,6 +98,7 @@ private fun desktopApp(
     }
     Window(
         onCloseRequest = {
+            mediaControls.close()
             app.close()
             players.execute { players.release() }
             previews.execute { previews.release() }
@@ -102,6 +108,8 @@ private fun desktopApp(
         state = windowState,
     ) {
         window.minimumSize = java.awt.Dimension(640, 480)
+        // The Windows media controls belong to the window.
+        LaunchedEffect(window) { mediaControls.attachWindow(window) }
         // Back in the window: the appearance may have changed elsewhere (the web, another device).
         androidx.compose.runtime.DisposableEffect(window) {
             val focus = object : java.awt.event.WindowAdapter() {

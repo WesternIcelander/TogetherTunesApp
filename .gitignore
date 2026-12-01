@@ -40,3 +40,6 @@ apple/Generated/
 
 # Per-Mac signing (DEVELOPMENT_TEAM, CODE_SIGN_STYLE), included by apple/Signing.xcconfig
 apple/Local.xcconfig
+
+# The Windows media-controls helper is a build output (desktopApp/native/windows-smtc/out/), never committed
+*.dll
