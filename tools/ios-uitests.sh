@@ -21,7 +21,8 @@
 #   --serial                    run the devices one after the other instead of in parallel
 #   --no-build                  reuse the last build-for-testing (in the DerivedData below)
 #   --out DIR                   where logs, result bundles and attachments go (default: a new dir
-#                               under ${TMPDIR:-/tmp}/tt-ios-uitests)
+#                               under build/ios-uitests/ in the repository, git-ignored; inside the
+#                               project so agents can read the results without a permission prompt)
 #   -h, --help                  this text
 #
 # Without --only-testing the iPhone runs the whole scheme (the unit tests and the UI tests) and the
@@ -106,7 +107,7 @@ case "$device" in iphone|ipad|both) ;; *) usage >&2; exit 2 ;; esac
 
 base="${TMPDIR:-/tmp}"; base="${base%/}/tt-ios-uitests"
 dd="$base/DerivedData"
-if [ -z "$out" ]; then out="$base/$(date +%Y%m%d-%H%M%S)"; fi
+if [ -z "$out" ]; then out="$APP_ROOT/build/ios-uitests/$(date +%Y%m%d-%H%M%S)"; fi
 case "$out" in /*) ;; *) out="$PWD/$out" ;; esac
 mkdir -p "$out" || die "can't make $out"
 
@@ -188,7 +189,7 @@ for i in "${!names[@]}"; do
   failed=$(grep -cE "^Test Case '.*' failed" "$l" 2>/dev/null); failed=${failed:-0}
   skipped=$(grep -cE "^Test Case '.*' skipped" "$l" 2>/dev/null); skipped=${skipped:-0}
   stalls=$(grep -c "animations complete notification not received" "$l" 2>/dev/null); stalls=${stalls:-0}
-  att="$out/$n-attachments"
+  att="$out/$n-uitest-attachments"
   rm -rf "$att"
   if [ -d "$out/$n.xcresult" ]; then
     xcrun xcresulttool export attachments --path "$out/$n.xcresult" --output-path "$att" >/dev/null 2>&1 || att="(none)"
