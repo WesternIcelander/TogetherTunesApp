@@ -111,6 +111,9 @@ fun rememberEntryReorder(state: LibraryListState, songs: SongInteractionState, a
 fun LibraryListScreen(vm: LibraryListViewModel, navigate: (Route) -> Unit, cover: CoverImage, modifier: Modifier = Modifier) {
     val state by vm.state.collectAsState()
     val songState by vm.songs.state.collectAsState()
+    // The search screen's Online results section.
+    val online = vm.online
+    val onlineState = online?.state?.collectAsState()?.value
     // Remembered: a new actions object would make every row recompose (the rows' lambdas capture it).
     val actions = remember(vm, navigate) { libraryListActions(vm, navigate) }
     val list = rememberLazyListState()
@@ -123,6 +126,7 @@ fun LibraryListScreen(vm: LibraryListViewModel, navigate: (Route) -> Unit, cover
         ) {
             item(key = "list.header") { ListHeader(state, actions, cover, wide = true, showTitle = true, songState) }
             libraryListItems(state, actions, cover, wide = true, songState, reorder)
+            if (online != null && onlineState != null && online.allowed) onlineResultsItems(onlineState, online, wide = true)
         }
         SongSelectionBar(songState, vm.songs)
     }

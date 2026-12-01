@@ -127,6 +127,8 @@ import io.siggi.togethertunes.shared.viewmodel.PlayerProgress
 import io.siggi.togethertunes.shared.viewmodel.RoomSubTab
 import io.siggi.togethertunes.shared.viewmodel.SidebarState
 import io.siggi.togethertunes.shared.viewmodel.SidebarTab
+import io.siggi.togethertunes.shared.viewmodel.SearchDropViewModel
+import io.siggi.togethertunes.ui.library.SearchFieldWithDrop
 
 // The wide layout (ui.md "Layout (desktop)"; desktop windows and Android tablets from 800 dp): the header
 // with the logo, the search field and the account menu; the left sidebar (Library | Rooms); the middle,
@@ -194,6 +196,9 @@ interface FrameActions {
 
     /** Move player here (over the card while another window of the same account has the sound). */
     fun moveSoundHere() {}
+
+    /** The search field's results dropdown (null: Enter opens the search screen, nothing more). */
+    val searchDrop: SearchDropViewModel? get() = null
 }
 
 /** [vm]'s actions. */
@@ -232,6 +237,7 @@ fun frameActions(vm: FrameViewModel): FrameActions = object : FrameActions {
     override val roomView: RoomViewModel get() = vm.roomView
     override fun exitNowPlaying() = vm.exitNowPlaying()
     override fun moveSoundHere() = vm.moveSoundHere()
+    override val searchDrop: SearchDropViewModel? get() = vm.searchDrop
 }
 
 /**
@@ -304,7 +310,7 @@ private fun WideFrameBody(
             // The room view of the room open here hides the right panel; its video moves into the view.
             val roomView = roomViewShown(state, route, actions)
             Column(Modifier.fillMaxSize()) {
-                Header(state, route, actions)
+                Header(state, route, actions, cover)
                 HorizontalDivider()
                 Row(Modifier.weight(1f).fillMaxWidth()) {
                     if (wide) {
@@ -344,7 +350,7 @@ private val PANEL_WIDTH = 320.dp
 // ---- Header ----
 
 @Composable
-private fun Header(state: FrameState, route: Route, actions: FrameActions) {
+private fun Header(state: FrameState, route: Route, actions: FrameActions, cover: CoverImage) {
     Row(
         Modifier.testTag("frame.header").fillMaxWidth().height(64.dp).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -358,33 +364,15 @@ private fun Header(state: FrameState, route: Route, actions: FrameActions) {
             Spacer(Modifier.width(6.dp))
             Text(T.APP_NAME, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
-        SearchField(route, actions, Modifier.weight(1f).widthIn(max = 480.dp))
+        SearchField(route, actions, cover, Modifier.weight(1f).widthIn(max = 480.dp))
         AccountButton(state, actions)
     }
 }
 
 @Composable
-private fun SearchField(route: Route, actions: FrameActions, modifier: Modifier) {
-    val shown = (route as? Route.Search)?.query.orEmpty()
-    var text by remember(shown) { mutableStateOf(shown) }
-    OutlinedTextField(
-        value = text,
-        onValueChange = { text = it.take(200) },
-        modifier = modifier.testTag("frame.search").onPreviewKeyEvent { e ->
-            if (e.type == KeyEventType.KeyDown && (e.key == Key.Enter || e.key == Key.NumPadEnter)) {
-                actions.search(text)
-                true
-            } else {
-                false
-            }
-        },
-        singleLine = true,
-        placeholder = { Text(T.SEARCH) },
-        leadingIcon = { TTIcon(IconName.SEARCH, contentDescription = null, size = 20.dp) },
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { actions.search(text) }),
-        shape = RoundedCornerShape(24.dp),
-    )
+private fun SearchField(route: Route, actions: FrameActions, cover: CoverImage, modifier: Modifier) {
+    SearchFieldWithDrop(actions.searchDrop, (route as? Route.Search)?.query.orEmpty(), actions::search, cover, wide = true,
+        tag = "frame.search", modifier = modifier)
 }
 
 @Composable

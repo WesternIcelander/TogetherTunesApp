@@ -30,6 +30,7 @@ import io.siggi.togethertunes.shared.frame.displayName
 import io.siggi.togethertunes.shared.frame.isAlone
 import io.siggi.togethertunes.shared.library.ItemApi
 import io.siggi.togethertunes.shared.library.LibraryApi
+import io.siggi.togethertunes.shared.library.SearchApi
 import io.siggi.togethertunes.shared.library.LinkImportApi
 import io.siggi.togethertunes.shared.library.PlaylistApi
 import io.siggi.togethertunes.shared.time.MonotonicClock
@@ -314,11 +315,20 @@ class FrameViewModel(
     private val overlayApi: OverlayLayoutApi? = null,
     /** Manage Room's server calls (null: Manage Room shows only its title). */
     manageApi: ManageRoomApi? = null,
+    /** The search's server calls (null: no search results, no dropdown). */
+    searchApi: SearchApi? = null,
 ) {
     private val libraryApi: LibraryApi? = libraryApi
 
-    /** The library lists in the middle ([LibraryLists.list] for a list route), or null without [libraryApi]. */
-    val library: LibraryLists? = libraryApi?.let { LibraryLists(it, scope, prefs, titleOf = ::title, host = songHost()) }
+    /** The library lists in the middle ([LibraryLists.list] for a list route, the search results too), or null without [libraryApi]. */
+    val library: LibraryLists? = libraryApi?.let { LibraryLists(it, scope, prefs, titleOf = ::title, host = songHost(), search = searchApi) }
+
+    /** The search field's dropdown (the wide header, the narrow Search tab's bar), or null without [searchApi]. */
+    val searchDrop: SearchDropViewModel? = if (libraryApi != null && searchApi != null) {
+        SearchDropViewModel(searchApi, libraryApi, scope, songHost(), { navigate(it) }, nowMs)
+    } else {
+        null
+    }
 
     private var me: Me? = null
     private var user: FrameUser? = initialUser
@@ -417,6 +427,7 @@ class FrameViewModel(
         closeRoom()
         roomsList.close()
         addLink?.cancel()
+        searchDrop?.stop()
         library?.close()
         items?.close()
         manage?.close()
@@ -426,6 +437,8 @@ class FrameViewModel(
 
     /** Shows [route]; a room's view or Now Playing View opens that room here unless it is open already. */
     fun navigate(route: Route) {
+        // The dropdown closes on every screen change, as on the web.
+        searchDrop?.close()
         nav.navigate(route)
         roomOf(route)?.let { ref -> if (!isThisRoom(ref)) openRoom(ref) }
         error = null
@@ -1149,6 +1162,9 @@ class FrameViewModel(
         if (closed) return
         val s = build()
         mutableState.value = s
+        // The room open here and the account's rights decide the search's actions (Search online, Add to Queue).
+        searchDrop?.hostChanged()
+        library?.hostChanged()
         // The room view's outputs load after drawing (an answer draws again).
         room?.let { roomView.afterDraw(it, snap?.state) }
         loadOverlayLayout()

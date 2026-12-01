@@ -105,6 +105,8 @@ import io.siggi.togethertunes.ui.library.SongDialogs
 import io.siggi.togethertunes.ui.library.SongSelectionBar
 import io.siggi.togethertunes.ui.library.libraryListActions
 import io.siggi.togethertunes.ui.library.libraryListItems
+import io.siggi.togethertunes.ui.library.onlineResultsItems
+import io.siggi.togethertunes.ui.library.SearchFieldWithDrop
 import io.siggi.togethertunes.shared.viewmodel.MobilePane
 import io.siggi.togethertunes.ui.rooms.LeaveDialog
 import io.siggi.togethertunes.ui.rooms.roomListItems
@@ -217,7 +219,7 @@ private fun NarrowFrameBody(
     }
     Surface(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            TopBar(nav, title, titleShown, searchBar, actions)
+            TopBar(nav, title, titleShown, searchBar, actions, cover)
             HorizontalDivider()
             RoomSubTabs(nav, state, actions)
             Box(Modifier.weight(1f).fillMaxWidth().testTag("narrow.screen")) {
@@ -255,7 +257,7 @@ private fun screenTitle(top: NavEntry, actions: FrameActions): String = when (to
 // ---- Top bar ----
 
 @Composable
-private fun TopBar(nav: NavState, title: String, titleShown: Boolean, searchBar: Boolean, actions: FrameActions) {
+private fun TopBar(nav: NavState, title: String, titleShown: Boolean, searchBar: Boolean, actions: FrameActions, cover: CoverImage) {
     val alpha by animateFloatAsState(if (titleShown) 1f else 0f)
     Row(
         Modifier.testTag("narrow.topbar").fillMaxWidth().height(56.dp).padding(horizontal = 4.dp),
@@ -274,7 +276,7 @@ private fun TopBar(nav: NavState, title: String, titleShown: Boolean, searchBar:
         }
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             if (searchBar) {
-                NarrowSearchField(nav, actions)
+                NarrowSearchField(nav, actions, cover)
             } else {
                 Text(
                     title,
@@ -293,27 +295,9 @@ private fun TopBar(nav: NavState, title: String, titleShown: Boolean, searchBar:
 private val BACK_WIDTH = 112.dp
 
 @Composable
-private fun NarrowSearchField(nav: NavState, actions: FrameActions) {
-    val shown = ((nav.top as? NavEntry.Screen)?.route as? Route.Search)?.query.orEmpty()
-    var text by remember(shown) { mutableStateOf(shown) }
-    OutlinedTextField(
-        value = text,
-        onValueChange = { text = it.take(200) },
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("narrow.search").onPreviewKeyEvent { e ->
-            if (e.type == KeyEventType.KeyDown && (e.key == Key.Enter || e.key == Key.NumPadEnter)) {
-                actions.search(text)
-                true
-            } else {
-                false
-            }
-        },
-        singleLine = true,
-        placeholder = { Text(T.SEARCH) },
-        leadingIcon = { TTIcon(IconName.SEARCH, contentDescription = null, size = 20.dp) },
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { actions.search(text) }),
-        shape = RoundedCornerShape(24.dp),
-    )
+private fun NarrowSearchField(nav: NavState, actions: FrameActions, cover: CoverImage) {
+    SearchFieldWithDrop(actions.searchDrop, ((nav.top as? NavEntry.Screen)?.route as? Route.Search)?.query.orEmpty(), actions::search,
+        cover, wide = false, tag = "narrow.search", modifier = Modifier.fillMaxWidth())
 }
 
 /** The Room tab's sub-tabs Rooms | This Room (This Room only while a room is open here). */
@@ -356,6 +340,9 @@ private fun NarrowScreen(
         return
     }
     val songState = listVm?.songs?.state?.collectAsState()?.value ?: SongInteractionState()
+    // The search screen's Online results section.
+    val online = listVm?.online
+    val onlineState = online?.state?.collectAsState()?.value
     // Remembered: a new actions object would make every row recompose (the rows' lambdas capture it).
     val listActions = remember(listVm, actions) { listVm?.let { vm -> libraryListActions(vm, actions::navigate) } }
     // A playlist's rows or, on the Library pane, the playlists drag into a new order.
@@ -391,6 +378,7 @@ private fun NarrowScreen(
                 if (listActions != null && listState != null) {
                     item(key = "list.header") { ListHeader(listState, listActions, cover, wide = false, showTitle = false, songState) }
                     libraryListItems(listState, listActions, cover, wide = false, songState, entryReorder)
+                    if (online != null && onlineState != null && online.allowed) onlineResultsItems(onlineState, online, wide = false)
                     return@LazyColumn
                 }
                 if (itemVm != null) {

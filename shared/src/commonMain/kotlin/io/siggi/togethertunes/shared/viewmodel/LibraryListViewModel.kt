@@ -10,6 +10,7 @@ import io.siggi.togethertunes.shared.api.model.PlaylistBuiltin
 import io.siggi.togethertunes.shared.api.model.PlaylistWithEntries
 import io.siggi.togethertunes.shared.api.model.ShowGroup
 import io.siggi.togethertunes.shared.library.LibraryApi
+import io.siggi.togethertunes.shared.library.SearchApi
 import io.siggi.togethertunes.shared.nav.Route
 import io.siggi.togethertunes.shared.prefs.KeyValueStore
 import io.siggi.togethertunes.shared.prefs.getOrNull
@@ -135,10 +136,35 @@ data class LibraryListState(
     fun sortable(column: SortColumn): Boolean = column in sortColumns
 }
 
+/** [item]'s row in a list: number [num], "Date added" [added], its cover through [absoluteUrl]. */
+fun itemRow(item: ItemSummary, num: Int, added: String, key: String, absoluteUrl: (String) -> String, entryId: String? = null) = LibraryRow(
+    key = key,
+    itemId = item.id,
+    num = num,
+    title = item.title,
+    artist = item.artist.orEmpty(),
+    album = item.album.orEmpty(),
+    added = added,
+    time = formatDuration(item.durationMs?.toDouble()),
+    coverUrl = itemCoverUrl(item, absoluteUrl),
+    coverKind = coverKind(item.mediaType),
+    status = when (item.status) {
+        ItemStatus.READY -> null
+        ItemStatus.FAILED -> LibraryListViewModel.FAILED
+        else -> item.status
+    },
+    entryId = entryId,
+    summary = item,
+)
+
+/** The absolute URL of a ready item's cover, else null (the placeholder). */
+fun itemCoverUrl(item: ItemSummary, absoluteUrl: (String) -> String): String? =
+    if (item.status == ItemStatus.READY) absoluteUrl(mediaUrl(item.id, item.mediaVersion, "cover.jpg")) else null
+
 /** Whether [route] is one of the library lists ([LibraryListViewModel]). */
 fun isLibraryList(route: Route): Boolean = when (route) {
     is Route.Songs, is Route.Movies, is Route.Shows, is Route.Show, is Route.Videos, is Route.Uncategorized,
-    is Route.Liked, is Route.Playlist -> true
+    is Route.Liked, is Route.Playlist, is Route.Search -> true
     else -> false
 }
 
@@ -159,6 +185,8 @@ class LibraryListViewModel(
     /** The frame (the room open here, the account); null: adds say "Open a room first". */
     private val host: SongHost? = null,
     nowMs: () -> Double = MonotonicClock::nowMs,
+    /** The search's server calls (Route.Search's results and its Online results section). */
+    private val search: SearchApi? = null,
 ) {
     private val list: String = listName(route)
     private val columns: List<SortColumn> = if (route is Route.Shows || route is Route.Show) emptyList() else sortableColumns(list)
@@ -173,6 +201,15 @@ class LibraryListViewModel(
 
     /** The song interactions on the rows (clicks, multi-select, the song menu, Add All). */
     val songs: SongInteractions = SongInteractions(route, api, scope, host, { mutableState.value.rows }, nowMs, reload = { reload() })
+
+    /**
+     * The search screen's **Online results** section (Route.Search with a query, for people who may search online):
+     * searched once per screen, not again when the list is sorted or loads again; null on the other lists.
+     */
+    val online: OnlineResults? = (route as? Route.Search)?.query?.takeIf { it.isNotEmpty() }?.let { _ ->
+        search?.let { OnlineResults(it, scope, host, ONLINE_PAGE_LIMIT, nowMs) }
+    }
+    private var onlineStarted = false
 
     private var job: Job? = null
 
@@ -190,6 +227,7 @@ class LibraryListViewModel(
         if (started || closed) return
         started = true
         load()
+        startOnline()
     }
 
     /** Try again after the list couldn't be loaded. */
@@ -221,19 +259,19 @@ class LibraryListViewModel(
     /** The next page (Load more). */
     fun loadMore() {
         val s = mutableState.value
-        val path = pagedPath() ?: return
+        if (pagedPath() == null && searchQuery() == null) return
         if (closed || !s.canLoadMore || s.loadingMore || s.load != ListLoad.READY) return
         val next = cursor ?: return
         mutableState.value = s.copy(loadingMore = true, moreError = null)
         job = scope.launch {
             try {
-                val page = api.libraryPage(path.first, path.second + mutableState.value.sort.params, next, PAGE_SIZE)
+                val first = mutableState.value.rows.size
+                val page = fetchPage(next, first)
                 val cur = mutableState.value
-                val first = cur.rows.size
-                cursor = page.nextCursor
+                cursor = page.second
                 mutableState.value = cur.copy(
-                    sections = listOf(LibrarySection(null, cur.rows + entryRows(page.items, first))),
-                    canLoadMore = page.nextCursor != null,
+                    sections = listOf(LibrarySection(null, cur.rows + page.first)),
+                    canLoadMore = page.second != null,
                     loadingMore = false,
                 )
             } catch (e: CancellationException) {
@@ -286,6 +324,8 @@ class LibraryListViewModel(
     /** The account's rights may have changed (they loaded): "+ Add from link" shows or goes. */
     fun hostChanged() {
         if (closed) return
+        online?.hostChanged()
+        startOnline()
         val shown = addLinkShown()
         if (mutableState.value.addLink != shown) mutableState.value = mutableState.value.copy(addLink = shown)
     }
@@ -304,6 +344,32 @@ class LibraryListViewModel(
         job?.cancel()
         job = null
         songs.close()
+        online?.close()
+    }
+
+    /** The online section searches once, as soon as the person is known to be allowed to. */
+    private fun startOnline() {
+        val o = online ?: return
+        if (onlineStarted || closed || !started || !o.allowed) return
+        onlineStarted = true
+        o.search((route as Route.Search).query)
+    }
+
+    /** Route.Search's query, or null on the other lists. */
+    private fun searchQuery(): String? = (route as? Route.Search)?.query
+
+    /** A page of a paged list or of the search from [cursor]: its rows (numbered after [before]) and the next cursor. */
+    private suspend fun fetchPage(cursor: String?, before: Int): Pair<List<LibraryRow>, String?> {
+        val sortParams = mutableState.value.sort.params
+        val q = searchQuery()
+        if (q != null) {
+            val api = search ?: throw IllegalStateException("no search")
+            val page = api.search(q, sortParams, cursor, PAGE_SIZE)
+            return page.items.mapIndexed { i, r -> row(r.item, before + i + 1, null, key = (before + i + 1).toString()) } to page.nextCursor
+        }
+        val path = pagedPath() ?: return emptyList<LibraryRow>() to null
+        val page = api.libraryPage(path.first, path.second + sortParams, cursor, PAGE_SIZE)
+        return entryRows(page.items, before) to page.nextCursor
     }
 
     // ---- Loading ----
@@ -338,7 +404,24 @@ class LibraryListViewModel(
 
     private suspend fun loadFirst() {
         val paged = pagedPath()
+        val q = searchQuery()
         when {
+            q != null && q.isEmpty() -> mutableState.value = mutableState.value.copy(
+                load = ListLoad.READY,
+                summary = SearchTexts.SEARCH_SUMMARY,
+                emptyText = SearchTexts.TYPE_TO_SEARCH,
+            )
+            q != null -> {
+                val page = fetchPage(null, 0)
+                cursor = page.second
+                mutableState.value = mutableState.value.copy(
+                    load = ListLoad.READY,
+                    summary = SearchTexts.SEARCH_SUMMARY,
+                    sections = listOf(LibrarySection(null, page.first)),
+                    emptyText = SearchTexts.NOTHING_FOUND,
+                    canLoadMore = page.second != null,
+                )
+            }
             paged != null -> {
                 val page = api.libraryPage(paged.first, paged.second + mutableState.value.sort.params, null, PAGE_SIZE)
                 cursor = page.nextCursor
@@ -446,28 +529,10 @@ class LibraryListViewModel(
     private fun entryRows(entries: List<LibraryEntry>, before: Int): List<LibraryRow> =
         entries.mapIndexed { i, e -> row(e.item, before + i + 1, e.addedAt, key = (before + i + 1).toString()) }
 
-    private fun row(item: ItemSummary, num: Int, addedAt: Long?, key: String, entryId: String? = null) = LibraryRow(
-        key = key,
-        itemId = item.id,
-        num = num,
-        title = item.title,
-        artist = item.artist.orEmpty(),
-        album = item.album.orEmpty(),
-        added = addedAt?.takeIf { it > 0 }?.let(dateText).orEmpty(),
-        time = formatDuration(item.durationMs?.toDouble()),
-        coverUrl = coverUrl(item),
-        coverKind = coverKind(item.mediaType),
-        status = when (item.status) {
-            ItemStatus.READY -> null
-            ItemStatus.FAILED -> FAILED
-            else -> item.status
-        },
-        entryId = entryId,
-        summary = item,
-    )
+    private fun row(item: ItemSummary, num: Int, addedAt: Long?, key: String, entryId: String? = null) =
+        itemRow(item, num, addedAt?.takeIf { it > 0 }?.let(dateText).orEmpty(), key, api::absoluteUrl, entryId)
 
-    private fun coverUrl(item: ItemSummary): String? =
-        if (item.status == ItemStatus.READY) api.absoluteUrl(mediaUrl(item.id, item.mediaVersion, "cover.jpg")) else null
+    private fun coverUrl(item: ItemSummary): String? = itemCoverUrl(item, api::absoluteUrl)
 
     private fun loadSort(): SortState {
         val key = sortKey ?: return SortState.DEFAULT
@@ -541,16 +606,18 @@ class LibraryLists(
     private val titleOf: (Route) -> String = ::screenTitle,
     /** The frame, for the song interactions. */
     private val host: SongHost? = null,
+    /** The search's server calls (null: no search screen). */
+    private val search: SearchApi? = null,
 ) {
     private val chosen = mutableMapOf<String, SortState>()
     private var current: LibraryListViewModel? = null
 
     /** The view model of [route], started; null when [route] isn't a library list. */
     fun list(route: Route): LibraryListViewModel? {
-        if (!isLibraryList(route)) return null
+        if (!isLibraryList(route) || (route is Route.Search && search == null)) return null
         current?.let { if (it.route == route) return it }
         current?.close()
-        val vm = LibraryListViewModel(route, api, scope, prefs, chosen, dateText, titleOf(route), host)
+        val vm = LibraryListViewModel(route, api, scope, prefs, chosen, dateText, titleOf(route), host, search = search)
         current = vm
         vm.start()
         return vm

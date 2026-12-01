@@ -112,6 +112,8 @@ class SongInteractions(
     private val nowMs: () -> Double = MonotonicClock::nowMs,
     /** After a removal: the list loads again. */
     private val reload: () -> Unit = {},
+    /** The menu offers Select (not in the search field's dropdown). */
+    private val canSelect: Boolean = true,
 ) {
     private val selection = RowSelection()
     private var anchor: String? = null
@@ -425,7 +427,8 @@ class SongInteractions(
             links = linked.orEmpty(),
         ).filter { e ->
             // Remove from playlist needs the entry (a playlist's row).
-            !(e is SongMenuEntry.Song && e.action == SongAction.REMOVE_FROM_PLAYLIST && row.entryId == null)
+            !(e is SongMenuEntry.Song && e.action == SongAction.REMOVE_FROM_PLAYLIST && row.entryId == null) &&
+                (canSelect || !(e is SongMenuEntry.Song && e.action == SongAction.SELECT))
         }
     }
 

@@ -41,6 +41,8 @@ import io.siggi.togethertunes.shared.library.ItemApi
 import io.siggi.togethertunes.shared.library.LibraryApi
 import io.siggi.togethertunes.shared.library.SessionItemApi
 import io.siggi.togethertunes.shared.library.SessionLibraryApi
+import io.siggi.togethertunes.shared.library.SearchApi
+import io.siggi.togethertunes.shared.library.SessionSearchApi
 import io.siggi.togethertunes.shared.library.PlaylistApi
 import io.siggi.togethertunes.shared.library.SessionPlaylistApi
 import io.siggi.togethertunes.shared.library.LinkImportApi
@@ -123,6 +125,8 @@ class AppViewModel(
     private val manageApi: (AccountSession) -> ManageRoomApi = { SessionManageRoomApi(it) },
     /** The user's preferences from the server, for the appearance (tests pass fakes). */
     private val settingsSource: (AccountSession) -> SettingsSource = { ApiSettingsSource(it.api) },
+    /** The search's server calls (tests pass fakes). */
+    private val searchApi: (AccountSession) -> SearchApi = { SessionSearchApi(it) },
 ) {
     private var ownsScope = false
 
@@ -308,6 +312,7 @@ class AppViewModel(
             outputsApi = outputsApi(session),
             overlayApi = overlayApi(session),
             manageApi = manageApi(session),
+            searchApi = searchApi(session),
             localRooms = localRooms(session, account?.displayName?.ifEmpty { account.username }.orEmpty(), opener),
         )
         mutableScreen.value = AppScreen.Frame(frame, server?.name.orEmpty())
