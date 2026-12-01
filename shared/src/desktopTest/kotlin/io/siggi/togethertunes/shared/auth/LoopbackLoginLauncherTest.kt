@@ -8,6 +8,7 @@ import kotlinx.coroutines.yield
 import java.io.IOException
 import java.net.ConnectException
 import java.net.Socket
+import java.net.SocketException
 import java.net.URI
 import java.net.URLDecoder
 import java.net.http.HttpClient
@@ -83,7 +84,7 @@ class LoopbackLoginLauncherTest {
         assertClosedSoon(request.redirectUri)
     }
 
-    /** The listener's port stops accepting connections (closing a socket a thread is blocked on can take a moment). */
+    /** The listener's port stops accepting connections (closing a socket a thread is blocked on can take a moment; a connection reset meanwhile is retried). */
     private fun assertClosedSoon(redirect: String) {
         val port = URI(redirect).port
         val deadline = System.currentTimeMillis() + 2000
@@ -95,6 +96,10 @@ class LoopbackLoginLauncherTest {
                 false
             } catch (_: ConnectException) {
                 true
+            } catch (_: SocketException) {
+                // reset while the listener is closing (seen under load): not closed yet, try again
+                Thread.sleep(20)
+                false
             }
         }
         assertTrue(closed, "port $port still accepts connections")
