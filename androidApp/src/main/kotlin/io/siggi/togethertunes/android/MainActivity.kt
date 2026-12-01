@@ -40,7 +40,7 @@ import io.siggi.togethertunes.shared.viewmodel.DebugViewModel
 import io.siggi.togethertunes.shared.viewmodel.FrameViewModel
 import io.siggi.togethertunes.shared.viewmodel.PlayerControls
 import io.siggi.togethertunes.ui.AppRoot
-import io.siggi.togethertunes.ui.TogetherTunesTheme
+import io.siggi.togethertunes.ui.AppTheme
 import kotlinx.coroutines.MainScope
 import java.io.File
 
@@ -81,7 +81,7 @@ class MainActivity : ComponentActivity() {
         model.start()
         val launcher = CustomTabsLoginLauncher(this)
         setContent {
-            TogetherTunesTheme {
+            AppTheme(model) {
                 val screen by model.screen.collectAsState()
                 Back(model, screen)
                 MediaSession(screen)

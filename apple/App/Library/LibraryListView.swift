@@ -580,6 +580,7 @@ private func loadDraggedKeys(_ providers: [NSItemProvider], _ done: @escaping @M
 private struct TitleCell: View {
     let row: LibraryRow
     @ObservedObject var frame: FrameModel
+    @Environment(\.ttColours) private var colours
     let actions: RowActions
 
     var body: some View {
@@ -588,6 +589,7 @@ private struct TitleCell: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(row.title)
                     .lineLimit(1)
+                    .foregroundColor(colours.songTitle(frame.state.playing, item: row.itemId))
                     #if os(macOS)
                     .onTapGesture { actions.click(row) }
                     #endif
@@ -667,6 +669,7 @@ private struct SongListRow: View {
     let row: LibraryRow
     @ObservedObject var list: LibraryListModel
     @ObservedObject var frame: FrameModel
+    @Environment(\.ttColours) private var colours
     let actions: RowActions
 
     var body: some View {
@@ -682,6 +685,7 @@ private struct SongListRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(row.title)
                     .lineLimit(1)
+                    .foregroundColor(colours.songTitle(frame.state.playing, item: row.itemId))
                     #if os(macOS)
                     .onTapGesture { actions.click(row) }
                     #endif

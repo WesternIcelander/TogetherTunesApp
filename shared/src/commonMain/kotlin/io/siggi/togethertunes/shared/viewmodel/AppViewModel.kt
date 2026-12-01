@@ -1,6 +1,10 @@
 package io.siggi.togethertunes.shared.viewmodel
 
 import io.siggi.togethertunes.shared.alone.AloneSession
+import io.siggi.togethertunes.shared.colour.ApiSettingsSource
+import io.siggi.togethertunes.shared.colour.AppearancePrefs
+import io.siggi.togethertunes.shared.colour.AppearanceStore
+import io.siggi.togethertunes.shared.colour.SettingsSource
 import io.siggi.togethertunes.shared.alone.ApiPlaysSender
 import io.siggi.togethertunes.shared.alone.PlayReporter
 import io.siggi.togethertunes.shared.alone.UuidV7Generator
@@ -117,6 +121,8 @@ class AppViewModel(
     private val overlayApi: (AccountSession) -> OverlayLayoutApi = { SessionOverlayLayoutApi(it) },
     /** Manage Room's server calls (tests pass fakes). */
     private val manageApi: (AccountSession) -> ManageRoomApi = { SessionManageRoomApi(it) },
+    /** The user's preferences from the server, for the appearance (tests pass fakes). */
+    private val settingsSource: (AccountSession) -> SettingsSource = { ApiSettingsSource(it.api) },
 ) {
     private var ownsScope = false
 
@@ -187,6 +193,19 @@ class AppViewModel(
     /** What to show. */
     val screen: StateFlow<AppScreen> = mutableScreen.asStateFlow()
 
+    private val mutableAppearance = MutableStateFlow(AppearancePrefs.DEFAULT)
+
+    /**
+     * The accent colour, heart colours and logo of the account in use (`GET /api/me/settings`): its kept copy at once
+     * (offline, and at launch before the server answers), then the server's, asked again whenever the app comes to the
+     * foreground. Signed out, the last account's stay. The platforms apply them to everything they draw, for the scheme
+     * shown ([AppearancePrefs.colours]).
+     */
+    val appearance: StateFlow<AppearancePrefs> = mutableAppearance.asStateFlow()
+
+    private var appearanceStore: AppearanceStore? = null
+    private var appearanceJob: Job? = null
+
     private var watchJob: Job? = null
     private var navigator: Pair<String, Navigator>? = null
 
@@ -213,11 +232,38 @@ class AppViewModel(
     /** The app came to the foreground. */
     fun onForeground() {
         (mutableScreen.value as? AppScreen.Frame)?.frame?.onForeground()
+        refreshAppearance()
+    }
+
+    /**
+     * The settings screen (A8) saved appearance preferences ([prefs], the server's answer): they apply at once and are
+     * kept for the account in use.
+     */
+    fun appearanceChanged(prefs: AppearancePrefs) {
+        appearanceStore?.set(prefs)
+        mutableAppearance.value = prefs
+    }
+
+    /** Asks the server for the appearance again (the desktop window got the focus; [onForeground] does it too). */
+    fun refreshAppearance() {
+        val store = appearanceStore ?: return
+        scope.launch { store.refresh() }
+    }
+
+    /** [session]'s kept appearance applies now; the server is asked for the current one. */
+    private fun useAppearance(session: AccountSession) {
+        appearanceJob?.cancel()
+        val store = AppearanceStore(accountStore(session), settingsSource(session))
+        appearanceStore = store
+        mutableAppearance.value = store.prefs.value
+        appearanceJob = scope.launch { store.prefs.collect { mutableAppearance.value = it } }
+        scope.launch { store.refresh() }
     }
 
     /** Stops everything (the window closes). */
     fun close() {
         watchJob?.cancel()
+        appearanceJob?.cancel()
         (mutableScreen.value as? AppScreen.Frame)?.frame?.close()
         if (ownsScope) {
             sessions.close()
@@ -235,6 +281,7 @@ class AppViewModel(
         }
         val server = serverList.state.value.server(session.serverId)
         val account = server?.accounts?.firstOrNull { it.userId == session.userId }
+        useAppearance(session)
         val key = session.serverId + "/" + session.userId
         val nav = navigator?.takeIf { it.first == key }?.second ?: Navigator().also { navigator = key to it }
         lateinit var frame: FrameViewModel
@@ -335,7 +382,7 @@ class AppViewModel(
      * to `POST /api/me/plays` (and whatever is left from earlier runs at once).
      */
     private fun localRooms(session: AccountSession, name: String, opener: FrameRoomOpener): LocalFrameRooms {
-        val store = PrefixedKeyValueStore(playback.prefs ?: MemoryKeyValueStore(), "account." + session.serverId + "." + session.userId + ".") // not-ui
+        val store = accountStore(session)
         val reporter = PlayReporter(store, ApiPlaysSender(session.api))
         val flush = {
             scope.launch {
@@ -383,6 +430,13 @@ class AppViewModel(
             AloneMedia(resolver, waitForSource = { _, _ -> !token.read })
         }
     }
+
+    /** [session]'s account's part of the prefs (its alone state, plays to report, appearance). */
+    private fun accountStore(session: AccountSession): KeyValueStore =
+        PrefixedKeyValueStore(playback.prefs ?: memoryPrefs, "account." + session.serverId + "." + session.userId + ".") // not-ui
+
+    /** The prefs without a platform store (tests): in memory for this run. */
+    private val memoryPrefs = MemoryKeyValueStore()
 
     private class TokenHolder {
         @Volatile var value: String? = null

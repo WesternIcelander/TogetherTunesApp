@@ -81,7 +81,7 @@ struct WideFrameView: View {
                 ToolbarItem(placement: .navigation) {
                     // The logo: All My Songs.
                     Button { model.viewModel.navigate(route: Route.Songs.shared) } label: {
-                        Label(FT.APP_NAME, systemImage: "music.note")
+                        Label { Text(FT.APP_NAME) } icon: { TTLogo(size: 22) }
                     }
                     .help(FT.APP_NAME)
                     .accessibilityIdentifier("frame.logo")

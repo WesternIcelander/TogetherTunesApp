@@ -1,5 +1,6 @@
 package io.siggi.togethertunes.ui.debug
 
+import io.siggi.togethertunes.ui.icons.AppLogo
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -123,6 +124,8 @@ fun DebugScreenContent(
     Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                // The sign-in screens show the logo (the colour or the flat one, as the last account chose).
+                if (state is DebugScreen.Servers || state is DebugScreen.SignIn) AppLogo(64.dp, Modifier.align(Alignment.CenterHorizontally))
                 when (state) {
                     DebugScreen.Loading -> CircularProgressIndicator()
                     is DebugScreen.Servers -> Servers(state, actions)

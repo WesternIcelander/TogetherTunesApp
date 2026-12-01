@@ -1,5 +1,6 @@
 package io.siggi.togethertunes.ui.library
 
+import io.siggi.togethertunes.ui.LocalTTColours
 import io.siggi.togethertunes.ui.icons.TTIcon
 import io.siggi.togethertunes.shared.viewmodel.IconName
 import io.siggi.togethertunes.shared.viewmodel.autoplayIcon
@@ -159,7 +160,8 @@ private fun SideRow(narrow: Boolean, selected: Boolean, modifier: Modifier, cont
         Modifier.fillMaxWidth()
             .heightIn(min = if (narrow) 56.dp else 40.dp)
             .clip(shape)
-            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
+            // The open view or playlist: the accent at 30 % over the background (ui.md, Accent colour).
+            .background(if (selected) LocalTTColours.current.sidebarMark else androidx.compose.ui.graphics.Color.Transparent)
             .then(modifier)
             .padding(start = if (narrow) 4.dp else 0.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,

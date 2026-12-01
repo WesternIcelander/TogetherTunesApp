@@ -1,5 +1,7 @@
 package io.siggi.togethertunes.ui.frame
 
+import io.siggi.togethertunes.ui.songTitleColor
+import io.siggi.togethertunes.ui.LocalTTColours
 import io.siggi.togethertunes.ui.icons.TTIcon
 import androidx.compose.material3.LocalContentColor
 import io.siggi.togethertunes.shared.viewmodel.CoverKind
@@ -398,7 +400,8 @@ internal fun EntryRow(row: PanelRow, cover: CoverImage, actions: FrameActions, r
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = if (row.skipped) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                    color = songTitleColor(row.itemId, row.entryId, if (row.skipped) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface),
+                    modifier = Modifier.testTag("entry.title." + row.key),
                 )
                 if (row.artist.isNotEmpty()) {
                     Text(row.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
@@ -455,7 +458,7 @@ private fun EntryButtons(row: PanelRow, actions: FrameActions) {
                 heartIcon(row.liked),
                 contentDescription = row.heartLabel,
                 size = 20.dp,
-                tint = if (row.liked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = LocalTTColours.current.heart(row.liked),
             )
         }
     }

@@ -7,8 +7,7 @@ import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.dp
 
 /**
- * The system symbols the apps still use where Siggi has no icon (account, back, arrows, close, expand, the app
- * name's note), from Google's Material Symbols (Apache License 2.0; 24 dp, filled), drawn from their path data so
+ * The system symbols the apps still use where Siggi has no icon (account, back, arrows, close, expand), from Google's Material Symbols (Apache License 2.0; 24 dp, filled), drawn from their path data so
  * the app needs no icon library. Tinted by the `Icon` that shows them. Everything else is Siggi's (TTIcon).
  */
 object FrameIcons {
@@ -18,7 +17,6 @@ object FrameIcons {
             "-3,-1.34 -3,-3 1.34,-3 3,-3zM12,19.2c-2.5,0 -4.71,-1.28 -6,-3.22 0.03,-1.99 4,-3.08 6,-3.08 1.99,0 5.97,1.09 " +
             "6,3.08 -1.29,1.94 -3.5,3.22 -6,3.22z",
     )
-    val MusicNote = icon("MusicNote", "M12,3v10.55c-0.59,-0.34 -1.27,-0.55 -2,-0.55 -2.21,0 -4,1.79 -4,4s1.79,4 4,4 4,-1.79 4,-4V7h4V3h-6z")
 
     val ArrowBack = icon("ArrowBack", "M20,11H7.83l5.59,-5.59L12,4l-8,8 8,8 1.41,-1.41L7.83,13H20v-2z")
     val ArrowUpward = icon("ArrowUpward", "M4,12l1.41,1.41L11,7.83V20h2V7.83l5.58,5.59L20,12l-8,-8 -8,8z")

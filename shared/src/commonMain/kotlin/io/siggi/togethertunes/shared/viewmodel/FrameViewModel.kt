@@ -235,6 +235,8 @@ data class FrameState(
     val roomView: RoomViewState? = null,
     /** The wide Now Playing View of the room open here, while it shows; null otherwise (and on the narrow layout). */
     val nowView: NowViewState? = null,
+    /** The song playing for this user, whose title the lists draw in the accent ([PlayingSong.marks]); null: none. */
+    val playing: PlayingSong? = null,
 )
 
 /**
@@ -1177,6 +1179,7 @@ class FrameViewModel(
             } else {
                 null
             },
+            playing = if (r != null) PlayingSong.of(s?.state?.current?.item?.id, s?.state?.current?.entryId, s?.stopped != null) else null,
         )
     }
 

@@ -396,8 +396,7 @@ private struct MiniPlayerView: View {
             }
             if player.heart {
                 Button { model.viewModel.toggleLike() } label: {
-                    TTIcon(TTIcon.heart(player.liked), size: miniIcon)
-                        .foregroundColor(player.liked ? .accentColor : .secondary)
+                    TTHeart(liked: player.liked, size: miniIcon)
                 }
                 .accessibilityLabel(player.heartLabel)
                 .accessibilityIdentifier("mini.heart")

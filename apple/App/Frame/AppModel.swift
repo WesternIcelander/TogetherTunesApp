@@ -15,12 +15,15 @@ final class AppModel: ObservableObject {
     @Published private(set) var frame: FrameModel?
     /// Fullscreen from the player bar's ⋯ menu (iOS: the status bar hides; macOS uses the window's own).
     @Published var fullscreen = false
+    /// The account's accent colour, heart colours and logo (applied to everything drawn, `ttAppearance()`).
+    @Published private(set) var appearance: AppearancePrefs = AppearancePrefs.companion.DEFAULT
 
     let players = AVPlatformPlayerFactory()
     /// The item page's own players (the trim preview): apart from the room's, so their picture is never the room's.
     let previews = AVPreviewPlayers()
     let viewModel: AppViewModel
     private var observer: Task<Void, Never>?
+    private var appearanceObserver: Task<Void, Never>?
 
     init() {
         AudioSession.configure()
@@ -41,6 +44,11 @@ final class AppModel: ObservableObject {
         observer = Task { [weak self, viewModel] in
             for await screen in viewModel.screen {
                 self?.show(screen)
+            }
+        }
+        appearanceObserver = Task { [weak self, viewModel] in
+            for await p in viewModel.appearance {
+                self?.appearance = p
             }
         }
         viewModel.start()
@@ -71,6 +79,7 @@ final class AppModel: ObservableObject {
 
     deinit {
         observer?.cancel()
+        appearanceObserver?.cancel()
         viewModel.close()
     }
 }

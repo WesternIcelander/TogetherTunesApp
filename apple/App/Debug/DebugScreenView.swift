@@ -81,8 +81,11 @@ struct DebugScreenView: View {
             case .loading:
                 ProgressView().frame(maxWidth: .infinity)
             case .servers(let s):
+                // The sign-in screens show the logo (the colour or the flat one, as the last account chose).
+                TTLogo(size: 64).frame(maxWidth: .infinity)
                 ServersView(state: s, vm: model.viewModel)
             case .signIn(let s):
+                TTLogo(size: 64).frame(maxWidth: .infinity)
                 header(s.server.name)
                 SignInView(state: s, vm: model.viewModel, onBrowser: model.signInWithBrowser)
             case .rooms(let s):

@@ -82,8 +82,7 @@ private struct ControlsView: View {
             }
             if player.heart {
                 Button { vm.toggleLike() } label: {
-                    TTIcon(TTIcon.heart(player.liked), size: pbIcon)
-                        .foregroundColor(player.liked ? .accentColor : .secondary)
+                    TTHeart(liked: player.liked, size: pbIcon)
                 }
                 .help(player.heartLabel)
                 .accessibilityLabel(player.heartLabel)

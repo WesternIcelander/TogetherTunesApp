@@ -1,5 +1,9 @@
 package io.siggi.togethertunes.ui.frame
 
+import io.siggi.togethertunes.ui.icons.AppLogo
+import androidx.compose.runtime.CompositionLocalProvider
+import io.siggi.togethertunes.ui.LocalPlayingSong
+import io.siggi.togethertunes.ui.LocalTTColours
 import io.siggi.togethertunes.ui.icons.TTIcon
 import io.siggi.togethertunes.ui.icons.MissingCover
 import io.siggi.togethertunes.ui.icons.playSize
@@ -50,6 +54,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Slider
@@ -270,6 +275,24 @@ fun WideFrame(
     items: ItemPages? = null,
     manage: ManageRooms? = null,
 ) {
+    CompositionLocalProvider(LocalPlayingSong provides state.playing) {
+        WideFrameBody(state, progress, route, actions, video, modifier, cover, lists, items, manage)
+    }
+}
+
+@Composable
+private fun WideFrameBody(
+    state: FrameState,
+    progress: ProgressReader,
+    route: Route,
+    actions: FrameActions,
+    video: @Composable (Modifier) -> Unit,
+    modifier: Modifier = Modifier,
+    cover: CoverImage = noCover,
+    lists: LibraryLists? = null,
+    items: ItemPages? = null,
+    manage: ManageRooms? = null,
+) {
     val now = state.nowView
     if (now != null) {
         // The Now Playing View fills the window (no header, sidebars or panel); the picture moves into it.
@@ -331,7 +354,7 @@ private fun Header(state: FrameState, route: Route, actions: FrameActions) {
             Modifier.clip(RoundedCornerShape(8.dp)).clickable { actions.navigate(Route.Songs) }.padding(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(FrameIcons.MusicNote, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            AppLogo(28.dp)
             Spacer(Modifier.width(6.dp))
             Text(T.APP_NAME, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
@@ -456,6 +479,8 @@ private fun SideLink(label: String, selected: Boolean, badge: String? = null, ta
         selected = selected,
         onClick = onClick,
         badge = badge?.let { b -> { Text(b, style = MaterialTheme.typography.labelSmall) } },
+        // The open room: the accent at 30 % over the background (ui.md, Accent colour).
+        colors = NavigationDrawerItemDefaults.colors(selectedContainerColor = LocalTTColours.current.sidebarMark),
         modifier = Modifier.height(40.dp).testTag(tag),
     )
 }
@@ -631,7 +656,7 @@ fun PlayerBar(
                             heartIcon(player.liked),
                             contentDescription = player.heartLabel,
                             size = PB_ICON,
-                            tint = if (player.liked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = LocalTTColours.current.heart(player.liked),
                         )
                     }
                 }

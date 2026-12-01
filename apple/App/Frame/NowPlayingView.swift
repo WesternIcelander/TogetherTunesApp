@@ -119,6 +119,7 @@ struct NowPlayingWideView: View {
             PlayerBarView(model: model, overlay: true)
         }
         .background(Color.black.opacity(0.6).ignoresSafeArea(edges: .bottom))
+        .ttAppearance()
         .environment(\.colorScheme, .dark)
         .onHover { hover = $0 }
         .opacity(shown ? 1 : 0)
@@ -309,8 +310,7 @@ private struct NowControlsView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if player.heart {
                     Button { vm.toggleLike() } label: {
-                        TTIcon(TTIcon.heart(player.liked), size: 24)
-                            .foregroundColor(player.liked ? .accentColor : .secondary)
+                        TTHeart(liked: player.liked, size: 24)
                     }
                     .accessibilityLabel(player.heartLabel)
                     .accessibilityIdentifier("narrow.np.heart")

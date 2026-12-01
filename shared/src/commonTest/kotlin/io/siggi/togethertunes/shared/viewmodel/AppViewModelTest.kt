@@ -8,6 +8,10 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.siggi.togethertunes.shared.auth.AppLogin
+import io.siggi.togethertunes.shared.colour.AppearancePrefs
+import io.siggi.togethertunes.shared.colour.ColourPref
+import io.siggi.togethertunes.shared.colour.HeartPref
+import io.siggi.togethertunes.shared.colour.LogoPref
 import io.siggi.togethertunes.shared.auth.AppLoginLauncher
 import io.siggi.togethertunes.shared.auth.AppLoginRequest
 import io.siggi.togethertunes.shared.auth.RecordingStore
@@ -53,6 +57,9 @@ class AppViewModelTest {
     private inner class Fixture {
         @kotlin.concurrent.Volatile
         var meStatus = HttpStatusCode.OK
+
+        @kotlin.concurrent.Volatile
+        var settingsJson = """{"doubleClickAlone":"play","accent":"default","heartLiked":"pink","heartUnliked":"text","logo":"default"}"""
         val requests = mutableListOf<String>()
         val engine = MockEngine { request -> answer(request) }
         val tokens = RecordingStore()
@@ -90,6 +97,7 @@ class AppViewModelTest {
                 "/api/library/uncategorized" -> json("""{"items":[],"total":4}""")
                 "/api/rooms" -> json("""{"items":[]}""")
                 "/api/auth/logout" -> respond("", HttpStatusCode.NoContent)
+                "/api/me/settings" -> json(settingsJson)
                 else -> json("""{"error":{"code":"not_found","message":"Not found"}}""", HttpStatusCode.NotFound)
             }
         }
@@ -176,6 +184,37 @@ class AppViewModelTest {
         f.onVm { frame.refreshLibrary() }
         val signIn = f.await<AppScreen.SignIn>(app)
         assertIs<AppScreen.SignIn>(signIn)
+        f.onVm { app.close() }
+        f.close()
+    }
+
+    @Test
+    fun theAppearanceIsKeptPerAccountAndRefreshedInTheForeground() = runTest {
+        val f = Fixture()
+        f.settingsJson = """{"accent":{"mode":"simple","h":60,"s":100},"heartLiked":"accent","heartUnliked":"text","logo":"flat"}"""
+        val first = f.app()
+        assertEquals(AppearancePrefs.DEFAULT, first.appearance.value)
+        f.onVm { first.start() }
+        f.signIn(first)
+        val custom = AppearancePrefs(ColourPref.Simple(60, 100), HeartPref.Accent, HeartPref.Text, LogoPref.FLAT)
+        withContext(Dispatchers.Default) { withTimeout(5_000) { first.appearance.first { it == custom } } }
+        f.onVm { first.close() }
+
+        // The next start: the kept copy applies before the server answers (here: it can't).
+        f.settingsJson = "{"
+        val app = f.app()
+        f.onVm { app.start() }
+        f.await<AppScreen.Frame>(app)
+        assertEquals(custom, app.appearance.value)
+
+        // Changed elsewhere: the foreground asks again.
+        f.settingsJson = """{"accent":"default","heartLiked":"pink","heartUnliked":"text","logo":"default"}"""
+        f.onVm { app.onForeground() }
+        withContext(Dispatchers.Default) { withTimeout(5_000) { app.appearance.first { it == AppearancePrefs.DEFAULT } } }
+
+        // The settings saved a change: it applies at once.
+        f.onVm { app.appearanceChanged(custom) }
+        assertEquals(custom, app.appearance.value)
         f.onVm { app.close() }
         f.close()
     }

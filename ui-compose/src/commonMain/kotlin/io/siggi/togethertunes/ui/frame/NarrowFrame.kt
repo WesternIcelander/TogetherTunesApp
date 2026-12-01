@@ -1,5 +1,8 @@
 package io.siggi.togethertunes.ui.frame
 
+import androidx.compose.runtime.CompositionLocalProvider
+import io.siggi.togethertunes.ui.LocalPlayingSong
+import io.siggi.togethertunes.ui.LocalTTColours
 import io.siggi.togethertunes.ui.icons.TTIcon
 import io.siggi.togethertunes.ui.icons.playSize
 import io.siggi.togethertunes.shared.viewmodel.IconName
@@ -165,6 +168,24 @@ fun Frame(
  */
 @Composable
 fun NarrowFrame(
+    state: FrameState,
+    progress: ProgressReader,
+    nav: NavState,
+    actions: FrameActions,
+    video: @Composable (Modifier) -> Unit,
+    modifier: Modifier = Modifier,
+    cover: CoverImage = noCover,
+    lists: LibraryLists? = null,
+    items: ItemPages? = null,
+    manage: ManageRooms? = null,
+) {
+    CompositionLocalProvider(LocalPlayingSong provides state.playing) {
+        NarrowFrameBody(state, progress, nav, actions, video, modifier, cover, lists, items, manage)
+    }
+}
+
+@Composable
+private fun NarrowFrameBody(
     state: FrameState,
     progress: ProgressReader,
     nav: NavState,
@@ -529,7 +550,7 @@ fun MiniPlayer(player: PlayerBarState, actions: FrameActions, cover: CoverImage,
                     heartIcon(player.liked),
                     contentDescription = player.heartLabel,
                     size = MINI_ICON,
-                    tint = if (player.liked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = LocalTTColours.current.heart(player.liked),
                 )
             }
         }

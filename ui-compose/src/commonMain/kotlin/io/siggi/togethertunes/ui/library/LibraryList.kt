@@ -1,5 +1,6 @@
 package io.siggi.togethertunes.ui.library
 
+import io.siggi.togethertunes.ui.songTitleColor
 import io.siggi.togethertunes.shared.viewmodel.CoverKind
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -360,7 +361,8 @@ private fun NarrowRow(row: LibraryRow, cover: CoverImage, gestures: Modifier, so
 @Composable
 private fun TitleArtist(row: LibraryRow, modifier: Modifier) {
     Column(modifier.padding(end = 8.dp).testTag("list.title." + row.key)) {
-        Text(row.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(row.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            color = songTitleColor(row.itemId), modifier = Modifier.testTag("list.titleText." + row.key))
         if (row.subtitle.isNotEmpty()) {
             Text(row.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
                 overflow = TextOverflow.Ellipsis)

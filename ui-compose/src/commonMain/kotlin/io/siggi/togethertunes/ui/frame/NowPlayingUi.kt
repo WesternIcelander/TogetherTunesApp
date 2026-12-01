@@ -1,5 +1,7 @@
 package io.siggi.togethertunes.ui.frame
 
+import io.siggi.togethertunes.ui.LocalTTColours
+import io.siggi.togethertunes.ui.ForcedDarkTheme
 import io.siggi.togethertunes.ui.icons.TTIcon
 import io.siggi.togethertunes.ui.icons.playSize
 import io.siggi.togethertunes.shared.viewmodel.IconName
@@ -36,7 +38,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -183,7 +184,7 @@ internal fun NowPlayingView(
             }
         }
         AnimatedVisibility(shown, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopEnd)) {
-            MaterialTheme(colorScheme = darkColorScheme()) {
+            ForcedDarkTheme {
                 Surface(color = Color.Black.copy(alpha = 0.6f), contentColor = Color.White, shape = CircleShape, modifier = Modifier.padding(16.dp)) {
                     IconButton(onClick = exit, modifier = Modifier.testTag("now.close")) {
                         Icon(FrameIcons.Close, contentDescription = now.closeLabel)
@@ -192,7 +193,7 @@ internal fun NowPlayingView(
             }
         }
         AnimatedVisibility(shown, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter)) {
-            MaterialTheme(colorScheme = darkColorScheme()) {
+            ForcedDarkTheme {
                 Surface(
                     color = Color.Black.copy(alpha = 0.6f),
                     contentColor = Color.White,
@@ -225,7 +226,7 @@ internal fun NowPlayingView(
 @Composable
 private fun NowCard(now: NowViewState, cover: CoverImage, modifier: Modifier) {
     val stage = now.stage
-    MaterialTheme(colorScheme = darkColorScheme()) {
+    ForcedDarkTheme {
         BoxWithConstraints(modifier.background(Color(0xFF121212)).testTag("now.card"), contentAlignment = Alignment.Center) {
             val side = min(maxHeight * 0.55f, maxWidth * 0.45f)
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center, modifier = Modifier.padding(24.dp)) {
@@ -364,7 +365,7 @@ private fun NowControls(
                     TTIcon(
                         heartIcon(player.liked),
                         contentDescription = player.heartLabel,
-                        tint = if (player.liked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = LocalTTColours.current.heart(player.liked),
                     )
                 }
             }

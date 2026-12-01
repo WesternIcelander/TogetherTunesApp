@@ -7,6 +7,8 @@
 #     cover_<kind>_dark.png, picked by the theme.
 #   - Apple (apple/App/Assets.xcassets/): Icons/ic_<name> as SVGs (Preserve Vector Data, template
 #     rendering), Covers/cover_<kind> with Any and Dark appearances.
+#   - The logo (../web/static/img/logo128.png and logo-flat.svg): Compose logo_colour.png and
+#     logo_flat.xml, Apple Logo/logo_colour (original) and Logo/logo_flat (template).
 #
 # Rerun it after the web's graphics change and commit what it writes. It never edits ../.
 #
@@ -14,7 +16,7 @@
 set -eu
 APP_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 WEB_IMG="$APP_ROOT/../web/static/img"
-case "${1:-}" in -h|--help) sed -n '2,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;; esac
+case "${1:-}" in -h|--help) sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;; esac
 [ -d "$WEB_IMG/icons" ] && [ -d "$WEB_IMG/cover" ] || { echo "sync-graphics: no graphics in $WEB_IMG" >&2; exit 1; }
 PY=/usr/bin/python3; [ -x "$PY" ] || PY=python3
 exec "$PY" -I "$APP_ROOT/tools/sync-graphics.py" "$WEB_IMG" "$APP_ROOT"

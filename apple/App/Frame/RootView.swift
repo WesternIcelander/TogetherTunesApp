@@ -9,6 +9,8 @@ struct RootView: View {
 
     var body: some View {
         content
+            .ttAppearance()
+            .environment(\.ttAppearance, app.appearance)
             .onChange(of: scenePhase) { phase in
                 if phase == .active { app.onForeground() }
             }

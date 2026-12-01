@@ -172,6 +172,7 @@ struct NowButtonsView: View {
 struct EntryRowView: View {
     let row: PanelRow
     @ObservedObject var model: FrameModel
+    @Environment(\.ttColours) private var colours
     /// Now Playing's × Skip shows (not on Recents).
     var showSkip = true
 
@@ -183,7 +184,7 @@ struct EntryRowView: View {
             VStack(alignment: .leading, spacing: 1) {
                 Button(action: open) {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(row.title).lineLimit(1).foregroundColor(row.skipped ? .secondary : .primary)
+                        Text(row.title).lineLimit(1).foregroundColor(colours.songTitle(model.state.playing, item: row.itemId, entry: row.entryId, text: row.skipped ? .secondary : .primary))
                         if !row.artist.isEmpty {
                             Text(row.artist).font(.caption).foregroundColor(.secondary).lineLimit(1)
                         }
@@ -247,8 +248,7 @@ struct EntryRowView: View {
     private var buttons: some View {
         if row.heart {
             Button { model.run { $0.toggleLike(itemId: row.itemId) } } label: {
-                TTIcon(TTIcon.heart(row.liked), size: 18)
-                    .foregroundColor(row.liked ? .accentColor : .secondary)
+                TTHeart(liked: row.liked, size: 18)
             }
             .help(row.heartLabel)
             .accessibilityLabel(row.heartLabel)

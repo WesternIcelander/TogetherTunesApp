@@ -23,7 +23,7 @@ import io.siggi.togethertunes.shared.viewmodel.AppViewModel
 import io.siggi.togethertunes.shared.viewmodel.DebugPlayback
 import io.siggi.togethertunes.shared.viewmodel.DebugViewModel
 import io.siggi.togethertunes.ui.AppRoot
-import io.siggi.togethertunes.ui.TogetherTunesTheme
+import io.siggi.togethertunes.ui.AppTheme
 import io.siggi.togethertunes.ui.library.ItemToolsEnv
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -101,7 +101,15 @@ private fun desktopApp(
         state = windowState,
     ) {
         window.minimumSize = java.awt.Dimension(640, 480)
-        TogetherTunesTheme {
+        // Back in the window: the appearance may have changed elsewhere (the web, another device).
+        androidx.compose.runtime.DisposableEffect(window) {
+            val focus = object : java.awt.event.WindowAdapter() {
+                override fun windowGainedFocus(e: java.awt.event.WindowEvent?) = app.refreshAppearance()
+            }
+            window.addWindowFocusListener(focus)
+            onDispose { window.removeWindowFocusListener(focus) }
+        }
+        AppTheme(app) {
             val itemTools = remember {
                 ItemToolsEnv(previewVideo = { m -> PlayerVideo(previews, m) }, imagePicker = DesktopImagePicker())
             }
