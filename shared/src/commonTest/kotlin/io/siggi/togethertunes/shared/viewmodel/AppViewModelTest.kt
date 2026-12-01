@@ -46,17 +46,28 @@ import kotlin.test.assertTrue
 class AppViewModelTest {
     private val base = "https://tunes.example"
 
-    private val infoJson = """
-        {"name":"TogetherTunes","version":"1.0","apiVersion":1,"publicBaseUrl":"$base","appLogin":{"authorize":"$base/authorize",
-         "token":"$base/api/oauth/token","deviceAuthorization":"$base/api/oauth/device","tokenIdleSeconds":2592000}}
-    """.trimIndent()
-    private val tokenJson = """
-        {"access_token":"tok-secret","token_type":"Bearer","expires_in":2592000,"user":{"kind":"user","id":"u1","username":"alice","displayName":"Alice"}}
-    """.trimIndent()
+    /** Every host answers as its own server (`https://<host>`). */
+    private fun infoJson(host: String) = "https://$host".let { b ->
+        """
+        {"name":"TogetherTunes","version":"1.0","apiVersion":1,"publicBaseUrl":"$b","appLogin":{"authorize":"$b/authorize",
+         "token":"$b/api/oauth/token","deviceAuthorization":"$b/api/oauth/device","tokenIdleSeconds":2592000}}
+        """.trimIndent()
+    }
+
+    /** The users a sign-in may give: their id, username and display name. */
+    private val users = mapOf("alice" to Triple("u1", "alice", "Alice"), "bob" to Triple("u2", "bob", "Bob"))
+
+    private fun meJson(user: String, permissions: String = "") = users.getValue(user).let { (id, name, display) ->
+        """{"kind":"user","id":"$id","username":"$name","displayName":"$display","name":"$display","permissions":[$permissions]}"""
+    }
 
     private inner class Fixture {
         @kotlin.concurrent.Volatile
         var meStatus = HttpStatusCode.OK
+
+        /** Who the next browser sign-in signs in as. */
+        @kotlin.concurrent.Volatile
+        var nextUser = "alice"
 
         @kotlin.concurrent.Volatile
         var settingsJson = """{"doubleClickAlone":"play","accent":"default","heartLiked":"pink","heartUnliked":"text","logo":"default"}"""
@@ -80,16 +91,24 @@ class AppViewModelTest {
                 DebugViewModel(list, tokens, sessions, playback, scope, "Test device", checker = ServerChecker(engine),
                     appLogin = { AppLogin(engine) })
             },
+            deviceName = "Test device",
+            checker = ServerChecker(engine),
+            appLogin = { AppLogin(engine) },
+            apiEngine = engine,
         )
 
         private fun MockRequestHandleScope.answer(request: HttpRequestData) = run {
             requests += request.method.value + " " + request.url.encodedPath
             val refused = """{"error":{"code":"not_authenticated","message":"Sign in first"}}"""
+            // The token names its user ("tok-alice").
+            val user = request.headers[HttpHeaders.Authorization]?.removePrefix("Bearer tok-")
             when (request.url.encodedPath) {
-                "/api/server-info" -> json(infoJson)
-                "/api/oauth/token" -> json(tokenJson)
-                "/api/me" -> if (meStatus == HttpStatusCode.OK) {
-                    json("""{"kind":"user","id":"u1","username":"alice","displayName":"Alice","name":"Alice","permissions":["admin.users"]}""")
+                "/api/server-info" -> json(infoJson(request.url.host))
+                "/api/oauth/token" -> json(
+                    """{"access_token":"tok-$nextUser","token_type":"Bearer","expires_in":2592000,"user":${meJson(nextUser)}}""",
+                )
+                "/api/me" -> if (meStatus == HttpStatusCode.OK && user != null && user in users) {
+                    json(meJson(user, if (user == "alice") "\"admin.users\"" else ""))
                 } else {
                     json(refused, meStatus)
                 }
@@ -110,18 +129,19 @@ class AppViewModelTest {
 
         suspend fun onVm(block: () -> Unit) = withContext(dispatcher) { block() }
 
-        suspend fun signIn(app: AppViewModel): AppScreen.Frame {
-            val signIn = await<AppScreen.SignIn>(app)
-            val debug = signIn.debug
-            onVm { debug.start() }
-            withContext(Dispatchers.Default) { withTimeout(5_000) { debug.state.first { it is DebugScreen.Servers } } }
-            onVm { debug.addServer("tunes.example") }
-            withContext(Dispatchers.Default) { withTimeout(5_000) { debug.state.first { it is DebugScreen.SignIn } } }
-            onVm { debug.signInWithBrowser(BrowserFake()) }
-            val frame = await<AppScreen.Frame>(app)
-            onVm { debug.close() } // the screen goes, as the platform's would close it
-            return frame
+        suspend fun signIn(app: AppViewModel, address: String = "tunes.example", user: String = "alice"): AppScreen.Frame {
+            val previous = (app.screen.value as? AppScreen.Frame)?.frame
+            val servers = if (app.serversOpen.value) app.servers else await<AppScreen.SignIn>(app).servers
+            awaitServers(servers) { !it.loading }
+            nextUser = user
+            onVm { servers.addServer(address) }
+            awaitServers(servers) { it.signIn != null && !it.adding }
+            onVm { servers.signInWithBrowser(BrowserFake()) }
+            return await<AppScreen.Frame>(app) { it.frame !== previous }
         }
+
+        suspend fun awaitServers(servers: ServersViewModel, ok: (ServersState) -> Boolean): ServersState =
+            withContext(Dispatchers.Default) { withTimeout(5_000) { servers.state.first(ok) } }
 
         fun close() {
             scope.cancel()
@@ -215,6 +235,112 @@ class AppViewModelTest {
         // The settings saved a change: it applies at once.
         f.onVm { app.appearanceChanged(custom) }
         assertEquals(custom, app.appearance.value)
+        f.onVm { app.close() }
+        f.close()
+    }
+
+    @Test
+    fun switchesBetweenAccountsAndServersWithoutARestart() = runTest {
+        val f = Fixture()
+        val app = f.app()
+        f.onVm { app.start() }
+        val alice = f.signIn(app).frame
+        val s1 = f.list.state.value.servers.single().id
+        assertEquals(AccountKey(s1, "u1"), app.inUse.value)
+        awaitFrame(alice) { it.user?.name == "Alice" }
+        assertTrue(AccountAction.SERVERS in alice.state.value.accountMenu)
+
+        // The account menu opens the screen over the frame: one server, Alice in use.
+        f.onVm { alice.account(AccountAction.SERVERS) }
+        assertTrue(app.serversOpen.value)
+        val listed = f.awaitServers(app.servers) { it.servers.size == 1 && it.servers[0].inUse }
+        assertEquals(listOf("Alice" to ServersViewModel.IN_USE), listed.servers.single().accounts.map { it.name to it.status })
+        assertTrue(listed.servers.single().inUse)
+
+        // Another server, signed in as Bob: his frame replaces hers, the screen closes.
+        val bob = f.signIn(app, "other.example", "bob").frame
+        val s2 = f.list.state.value.servers.first { it.baseUrl == "https://other.example" }.id
+        assertEquals(AccountKey(s2, "u2"), app.inUse.value)
+        assertEquals(false, app.serversOpen.value)
+        assertEquals(s2, f.list.state.value.activeServerId)
+        awaitFrame(bob) { it.user?.name == "Bob" }
+        val both = f.awaitServers(app.servers) { st -> st.servers.size == 2 && st.servers.last().accounts.any { it.inUse } }
+        assertEquals(
+            listOf(listOf("Alice" to ServersViewModel.SIGNED_IN), listOf("Bob" to ServersViewModel.IN_USE)),
+            both.servers.map { srv -> srv.accounts.map { it.name to it.status } },
+        )
+
+        // Back to Alice: her frame again, at the place she left it.
+        f.onVm { app.openServers() }
+        f.onVm { app.servers.choose(s1, "u1") }
+        val aliceAgain = f.await<AppScreen.Frame>(app) { it.frame !== bob }.frame
+        assertTrue(aliceAgain.nav === alice.nav, "Alice's place is kept")
+        assertEquals(AccountKey(s1, "u1"), app.inUse.value)
+        assertEquals(s1, f.list.state.value.activeServerId)
+        awaitFrame(aliceAgain) { it.user?.name == "Alice" }
+
+        // Log Bob out from the screen: he leaves the list, Alice stays in use.
+        val logouts = f.requests.count { it == "POST /api/auth/logout" }
+        f.onVm { app.servers.logOut(s2, "u2") }
+        f.awaitServers(app.servers) { st -> !st.busy && st.servers.first { it.id == s2 }.accounts.isEmpty() }
+        assertEquals(logouts + 1, f.requests.count { it == "POST /api/auth/logout" })
+        assertEquals(null, f.tokens.tokens[s2 to "u2"])
+        assertTrue(app.screen.value.let { it is AppScreen.Frame && it.frame === aliceAgain })
+
+        // Rename, then remove the server in use: Alice is logged out and the sign-in shows, with the other server.
+        f.onVm { app.servers.rename(s2, "  Other place ") }
+        f.awaitServers(app.servers) { st -> st.servers.any { it.name == "Other place" } }
+        f.onVm { app.servers.removeServer(s1) }
+        val signIn = f.await<AppScreen.SignIn>(app)
+        val left = f.awaitServers(signIn.servers) { st -> !st.busy && st.servers.size == 1 }
+        assertEquals("Other place", left.servers.single().name)
+        assertEquals(null, app.inUse.value)
+        assertEquals(null, f.tokens.tokens[s1 to "u1"])
+        assertEquals(logouts + 2, f.requests.count { it == "POST /api/auth/logout" })
+        f.onVm { app.close() }
+        f.close()
+    }
+
+    @Test
+    fun aRefusedAccountShowsSignedOutAndSignsInAgain() = runTest {
+        val f = Fixture()
+        val app = f.app()
+        f.onVm { app.start() }
+        val frame = f.signIn(app).frame
+        awaitFrame(frame) { it.user?.name == "Alice" }
+        f.meStatus = HttpStatusCode.Unauthorized
+        f.onVm { frame.refreshLibrary() }
+        val servers = f.await<AppScreen.SignIn>(app).servers
+        val st = f.awaitServers(servers) { s -> s.servers.singleOrNull()?.accounts?.singleOrNull()?.signedIn == false }
+        val account = st.servers.single().accounts.single()
+        assertEquals(ServersViewModel.SIGNED_OUT, account.status)
+        assertEquals(false, st.anySignedIn)
+
+        // Its row signs in again (not a switch).
+        f.onVm { servers.choose(account.serverId, account.userId) }
+        val again = f.awaitServers(servers) { it.signIn != null }.signIn!!
+        assertEquals("u1", again.again?.userId)
+        assertTrue(again.hint.startsWith(ServersViewModel.SIGN_IN_AGAIN_AS))
+        f.meStatus = HttpStatusCode.OK
+        f.onVm { servers.signInWithBrowser(BrowserFake()) }
+        val back = f.await<AppScreen.Frame>(app).frame
+        awaitFrame(back) { it.user?.name == "Alice" }
+        assertEquals(AccountKey(account.serverId, "u1"), app.inUse.value)
+        f.onVm { app.close() }
+        f.close()
+    }
+
+    @Test
+    fun aBadAddressStaysOnTheListWithItsProblem() = runTest {
+        val f = Fixture()
+        val app = f.app()
+        f.onVm { app.start() }
+        val servers = f.await<AppScreen.SignIn>(app).servers
+        f.awaitServers(servers) { !it.loading }
+        f.onVm { servers.addServer("ftp://tunes.example") }
+        val st = f.awaitServers(servers) { !it.adding && it.addError != null }
+        assertEquals(null, st.signIn)
+        assertTrue(st.servers.isEmpty())
         f.onVm { app.close() }
         f.close()
     }

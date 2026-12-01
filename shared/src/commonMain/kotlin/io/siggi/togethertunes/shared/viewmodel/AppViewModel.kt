@@ -51,7 +51,10 @@ import io.siggi.togethertunes.shared.library.SessionLinkImportApi
 import io.siggi.togethertunes.shared.player.PlatformPlayerFactory
 import io.siggi.togethertunes.shared.player.PreviewPlayer
 import io.siggi.togethertunes.shared.prefs.KeyValueStore
+import io.ktor.client.engine.HttpClientEngine
+import io.siggi.togethertunes.shared.auth.AppLogin
 import io.siggi.togethertunes.shared.servers.FileServerListStorage
+import io.siggi.togethertunes.shared.servers.ServerChecker
 import io.siggi.togethertunes.shared.servers.ServerList
 import io.siggi.togethertunes.shared.session.AccountSession
 import io.siggi.togethertunes.shared.session.SessionManager
@@ -72,10 +75,10 @@ sealed class AppScreen {
     data object Loading : AppScreen()
 
     /**
-     * No account is signed in: add a server and sign in, on the A3 debug screen's server and sign-in
-     * screens for now (the app can't be used signed out; A8 builds the real servers and accounts screens).
+     * No account is in use: the servers and accounts screen ([servers]) to add a server, sign in, or pick an
+     * account signed in on another server (the app can't be used signed out).
      */
-    data class SignIn(val debug: DebugViewModel) : AppScreen()
+    data class SignIn(val servers: ServersViewModel) : AppScreen()
 
     /** The app frame of the signed-in account. */
     data class Frame(val frame: FrameViewModel, val serverName: String) : AppScreen()
@@ -87,6 +90,8 @@ sealed class AppScreen {
 /**
  * The app's window ([screen]): the frame of the account in use on the server in use, or signing in when
  * there is none (or it was signed out: a `401`, Log out), and the debug screen from the account menu.
+ * The servers and accounts screen ([servers]) is the sign-in, and opens over the frame from the account menu
+ * ([serversOpen]); switching to another account there closes the frame and opens that account's, without a restart.
  *
  * [newDebug] makes a fresh debug screen each time one shows (the screen closes its view model when it
  * goes). The frame's room is joined with this install's [windowId] (one window with sound per person).
@@ -136,6 +141,16 @@ class AppViewModel(
     private val settingsApi: (AccountSession) -> io.siggi.togethertunes.shared.settings.SettingsApi = { io.siggi.togethertunes.shared.settings.SessionSettingsApi(it) },
     /** The Encodes screen's server calls (tests pass fakes). */
     private val jobsApi: (AccountSession) -> io.siggi.togethertunes.shared.jobs.JobsApi = { io.siggi.togethertunes.shared.jobs.SessionJobsApi(it) },
+    /** This device's name for the sessions signed in here (Settings → Sessions). */
+    deviceName: String? = null,
+    /** The sign-in's two ways in (headsets and TVs lead with the code). */
+    signInChoices: SignInChoices = SignInChoices(leadWithCode = false),
+    /** Checks the servers added (tests pass one on a fake network). */
+    checker: ServerChecker = ServerChecker(),
+    /** The browser sign-in (tests pass one on a fake network). */
+    appLogin: () -> AppLogin = { AppLogin() },
+    /** The HTTP engine of the debug token sign-in (null: the platform's). */
+    apiEngine: HttpClientEngine? = null,
 ) {
     private var ownsScope = false
 
@@ -203,6 +218,7 @@ class AppViewModel(
         onFullscreen = onFullscreen,
         previewPlayers = previews,
         uploadTransport = uploadTransport,
+        deviceName = deviceName,
     )
 
     private val windowId: String = windowId ?: stableWindowId()
@@ -225,7 +241,84 @@ class AppViewModel(
     private var appearanceJob: Job? = null
 
     private var watchJob: Job? = null
-    private var navigator: Pair<String, Navigator>? = null
+
+    /** Each account's place in the app (the frame's history), kept while switching between accounts. */
+    private val navigators = HashMap<AccountKey, Navigator>()
+
+    private val mutableInUse = MutableStateFlow<AccountKey?>(null)
+
+    /** The account the frame shows, or null while signing in. */
+    val inUse: StateFlow<AccountKey?> = mutableInUse.asStateFlow()
+
+    private val mutableServersOpen = MutableStateFlow(false)
+
+    /** The servers and accounts screen shows over the frame (a sheet or a dialog). */
+    val serversOpen: StateFlow<Boolean> = mutableServersOpen.asStateFlow()
+
+    /** The servers and accounts screen: the sign-in ([AppScreen.SignIn]) and the account menu's Servers and accounts. */
+    val servers: ServersViewModel = ServersViewModel(
+        serverList = serverList,
+        sessions = sessions,
+        scope = scope,
+        deviceName = deviceName,
+        choices = signInChoices,
+        host = object : ServersHost {
+            override fun switchTo(serverId: String, userId: String) = this@AppViewModel.switchTo(serverId, userId)
+
+            override fun serverRemoved(serverId: String) {
+                if (mutableInUse.value?.serverId == serverId) leave()
+            }
+        },
+        inUse = inUse,
+        checker = checker,
+        appLogin = appLogin,
+        apiEngine = apiEngine,
+    )
+
+    /** Opens the servers and accounts screen over the frame (the account menu's Servers and accounts). */
+    fun openServers() {
+        if (mutableScreen.value !is AppScreen.Frame) return
+        servers.reset()
+        mutableServersOpen.value = true
+    }
+
+    /** Closes the servers and accounts screen over the frame. */
+    fun closeServers() {
+        if (!mutableServersOpen.value) return
+        mutableServersOpen.value = false
+        servers.reset()
+    }
+
+    /**
+     * Shows [userId] on [serverId] (it must be signed in there): the frame shown is closed (its room left, its
+     * players stopped) and that account's opens, at the place it was last time in this run. No restart.
+     */
+    fun switchTo(serverId: String, userId: String) {
+        mutableServersOpen.value = false
+        val key = AccountKey(serverId, userId)
+        if (mutableInUse.value == key && mutableScreen.value is AppScreen.Frame) return
+        scope.launch {
+            try {
+                serverList.setActiveServer(serverId)
+                serverList.setActiveAccount(serverId, userId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Not saved: this run still switches.
+            }
+            showActive(key)
+        }
+    }
+
+    /** The account in use is gone (its server was removed): back to the servers and accounts screen. */
+    private fun leave() {
+        mutableServersOpen.value = false
+        val frame = (mutableScreen.value as? AppScreen.Frame)?.frame
+        watchJob?.cancel()
+        frame?.close()
+        mutableInUse.value?.let { navigators.remove(it) }
+        showSignIn()
+    }
 
     /** Reads the server list and shows the frame or the sign-in. */
     fun start() {
@@ -282,6 +375,7 @@ class AppViewModel(
     fun close() {
         watchJob?.cancel()
         appearanceJob?.cancel()
+        servers.close()
         (mutableScreen.value as? AppScreen.Frame)?.frame?.close()
         if (ownsScope) {
             sessions.close()
@@ -289,10 +383,11 @@ class AppViewModel(
         }
     }
 
-    private suspend fun showActive() {
+    /** Shows the frame of [key] (else the account in use on the server in use), or the sign-in when it isn't signed in. */
+    private suspend fun showActive(key: AccountKey? = null) {
         watchJob?.cancel()
         closeFrame()
-        val session = activeSession()
+        val session = if (key != null) session(key) else activeSession()
         if (session == null || !session.isSignedIn) {
             showSignIn()
             return
@@ -300,8 +395,8 @@ class AppViewModel(
         val server = serverList.state.value.server(session.serverId)
         val account = server?.accounts?.firstOrNull { it.userId == session.userId }
         useAppearance(session)
-        val key = session.serverId + "/" + session.userId
-        val nav = navigator?.takeIf { it.first == key }?.second ?: Navigator().also { navigator = key to it }
+        val shown = AccountKey(session.serverId, session.userId)
+        val nav = navigators.getOrPut(shown) { Navigator() }
         lateinit var frame: FrameViewModel
         val opener = FrameRoomOpener { ref -> openRoom?.invoke(session, ref) ?: defaultRoom(session, ref) }
         frame = FrameViewModel(
@@ -332,7 +427,9 @@ class AppViewModel(
             settingsApi = settingsApi(session),
             onPrefs = { p -> appearanceChanged(p.appearance) },
             jobsApi = jobsApi(session),
+            onServers = { if ((mutableScreen.value as? AppScreen.Frame)?.frame === frame) openServers() },
         )
+        mutableInUse.value = shown
         mutableScreen.value = AppScreen.Frame(frame, server?.name.orEmpty())
         frame.start()
         watchJob = scope.launch {
@@ -346,25 +443,19 @@ class AppViewModel(
     }
 
     private fun showSignIn() {
-        val debug = newDebug()
-        mutableScreen.value = AppScreen.SignIn(debug)
-        // Signed in on the debug screen: the frame opens.
         watchJob?.cancel()
-        watchJob = scope.launch {
-            serverList.state.collect { st ->
-                val account = st.activeServer?.activeAccount
-                if (account != null && account.signedOut == null && (mutableScreen.value as? AppScreen.SignIn)?.debug === debug) {
-                    val session = activeSession()
-                    // Not inside this watcher: showing the frame ends it.
-                    if (session != null && session.isSignedIn) scope.launch { showActive() }
-                }
-            }
-        }
+        mutableServersOpen.value = false
+        mutableInUse.value = null
+        servers.reset()
+        // Signing in there (or picking an account) switches to it (ServersHost.switchTo).
+        mutableScreen.value = AppScreen.SignIn(servers)
     }
 
     private fun openDebug(frame: FrameViewModel) {
         if ((mutableScreen.value as? AppScreen.Frame)?.frame !== frame) return
         watchJob?.cancel()
+        mutableServersOpen.value = false
+        mutableInUse.value = null
         frame.close()
         mutableScreen.value = AppScreen.Debug(newDebug())
     }
@@ -372,6 +463,7 @@ class AppViewModel(
     private fun logOut(session: AccountSession, frame: FrameViewModel) {
         if ((mutableScreen.value as? AppScreen.Frame)?.frame !== frame) return
         watchJob?.cancel()
+        mutableServersOpen.value = false
         frame.close()
         mutableScreen.value = AppScreen.Loading
         scope.launch {
@@ -382,7 +474,7 @@ class AppViewModel(
             } catch (_: Exception) {
                 // Removed locally anyway where possible.
             }
-            navigator = null
+            navigators.remove(AccountKey(session.serverId, session.userId))
             showSignIn()
         }
     }
@@ -393,6 +485,14 @@ class AppViewModel(
 
     private suspend fun activeSession(): AccountSession? = try {
         sessions.activeSession()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
+    private suspend fun session(key: AccountKey): AccountSession? = try {
+        sessions.session(key.serverId, key.userId)
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {

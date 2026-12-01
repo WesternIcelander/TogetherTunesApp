@@ -5,8 +5,8 @@ import SwiftUI
 import AppKit
 #endif
 
-/// The app's window on the shared `AppViewModel`: signing in (the debug screen's server and sign-in screens until A8),
-/// the frame of the signed-in account, or the debug screen from the account menu. One per app: the room's players
+/// The app's window on the shared `AppViewModel`: signing in (the servers and accounts screen), the frame of the
+/// account in use (with Servers and accounts as a sheet over it), or the debug screen from the account menu. One per app: the room's players
 /// (`players`) belong to it, not to a layout, so a size change never interrupts playback.
 @MainActor
 final class AppModel: ObservableObject {
@@ -17,6 +17,10 @@ final class AppModel: ObservableObject {
     @Published var fullscreen = false
     /// The account's accent colour, heart colours and logo (applied to everything drawn, `ttAppearance()`).
     @Published private(set) var appearance: AppearancePrefs = AppearancePrefs.companion.DEFAULT
+    /// Servers and accounts shows as a sheet over the frame (the account menu's).
+    @Published private(set) var serversOpen = false
+    /// The servers and accounts screen (the sign-in, and the sheet).
+    let servers: ServersModel
 
     /// The uploads' chunks go over a background session, which the system carries on while the app is suspended (the
     /// app delegate hands it the session's events when the system wakes the app for them).
@@ -31,6 +35,7 @@ final class AppModel: ObservableObject {
     let viewModel: AppViewModel
     private var observer: Task<Void, Never>?
     private var appearanceObserver: Task<Void, Never>?
+    private var serversObserver: Task<Void, Never>?
 
     init() {
         AudioSession.configure()
@@ -48,6 +53,7 @@ final class AppModel: ObservableObject {
             previews: { [previews] in previews.make() },
             uploadTransport: AppModel.uploadTransport
         )
+        servers = ServersModel(viewModel: viewModel.servers)
         weakSelf = self
         observer = Task { [weak self, viewModel] in
             for await screen in viewModel.screen {
@@ -59,8 +65,16 @@ final class AppModel: ObservableObject {
                 self?.appearance = p
             }
         }
+        serversObserver = Task { [weak self, viewModel] in
+            for await open in viewModel.serversOpen {
+                self?.serversOpen = open.boolValue
+            }
+        }
         viewModel.start()
     }
+
+    /// Closes the Servers and accounts sheet.
+    func closeServers() { viewModel.closeServers() }
 
     private func show(_ screen: AppScreen) {
         if let f = screen as? AppScreen.Frame {
@@ -88,6 +102,7 @@ final class AppModel: ObservableObject {
     deinit {
         observer?.cancel()
         appearanceObserver?.cancel()
+        serversObserver?.cancel()
         viewModel.close()
     }
 }

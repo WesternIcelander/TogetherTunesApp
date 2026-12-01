@@ -330,11 +330,11 @@ def apk_for(build_type):
 def sign_in(screen, server, device_base):
     adb("shell", "pm", "clear", PACKAGE)
     adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.android.MainActivity")
-    screen.tap(tag="debug.address", timeout=30)
+    screen.tap(tag="servers.address", timeout=30)
     adb("shell", "input", "text", device_base.replace(":", "\\:"))
     adb("shell", "input", "keyevent", "KEYCODE_ESCAPE")
     time.sleep(0.5)
-    screen.tap(tag="debug.add")
+    screen.tap(tag="servers.add")
     screen.tap(tag="signIn.secondary", timeout=30)
     code = screen.need(tag="deviceLogin.userCode", timeout=30)
     user_code = code.get("text") or ""

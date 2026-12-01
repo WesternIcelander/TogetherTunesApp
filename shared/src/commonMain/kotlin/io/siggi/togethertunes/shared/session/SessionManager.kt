@@ -121,6 +121,12 @@ class SessionManager(
         return session(server.id, account.userId)
     }
 
+    /** Closes the sessions of a server that left the list (their HTTP clients); a server added again gets new ones. */
+    suspend fun forgetServer(serverId: String) = mutex.withLock {
+        val gone = sessions.keys.filter { it.first == serverId }
+        for (key in gone) sessions.remove(key)?.close()
+    }
+
     /** Closes every open session's HTTP client. */
     override fun close() {
         sessions.values.forEach { it.close() }

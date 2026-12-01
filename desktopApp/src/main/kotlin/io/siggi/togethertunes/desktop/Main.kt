@@ -70,6 +70,7 @@ fun main() {
         newDebug = { DebugViewModel(serverList, tokens, sessions, playback, scope, deviceName()) },
         onFullscreen = { fullscreen.value = !fullscreen.value },
         previewPlayers = { PlatformPreviewPlayer(previews, previews.dispatcher) },
+        deviceName = deviceName(),
     )
     app.start()
     desktopApp(app, players, previews, fullscreen)

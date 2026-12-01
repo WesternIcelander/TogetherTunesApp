@@ -75,11 +75,11 @@ class BaselineProfileGenerator {
     }
 
     private fun MacrobenchmarkScope.signInIfNeeded() {
-        val address = device.wait(Until.findObject(By.res("debug.address")), 5_000) ?: return
+        val address = device.wait(Until.findObject(By.res("servers.address")), 5_000) ?: return
         address.click()
         address.text = baseUrl
         device.pressBack() // the keyboard
-        tap("debug.add")
+        tap("servers.add")
         tap("signIn.secondary")
         val code = device.wait(Until.findObject(By.res("deviceLogin.userCode")), TIMEOUT)
             ?: error("no sign-in code on screen")

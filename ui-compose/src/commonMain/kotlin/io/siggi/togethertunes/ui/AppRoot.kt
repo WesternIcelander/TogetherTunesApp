@@ -36,7 +36,10 @@ import io.siggi.togethertunes.shared.auth.AppLoginLauncher
 import io.siggi.togethertunes.shared.viewmodel.AppScreen
 import io.siggi.togethertunes.shared.viewmodel.AppViewModel
 import io.siggi.togethertunes.shared.viewmodel.FrameViewModel
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import io.siggi.togethertunes.ui.debug.DebugScreen
+import io.siggi.togethertunes.ui.servers.ServersScreen
 import io.siggi.togethertunes.ui.frame.CoverImage
 import io.siggi.togethertunes.ui.frame.CoverPlaceholder
 import io.siggi.togethertunes.ui.frame.Frame
@@ -46,7 +49,7 @@ import io.siggi.togethertunes.ui.library.ItemToolsEnv
 import io.siggi.togethertunes.ui.library.ProvideItemToolsEnv
 
 /**
- * The app's window on [app]: signing in (the debug screen's server and sign-in screens for now), the frame
+ * The app's window on [app]: signing in (the servers and accounts screen), the frame
  * of the signed-in account, or the debug screen from the account menu. [video] draws the platform's player
  * picture; [itemTools] are the platform's parts of the item page's tools (its player's picture, the image picker).
  */
@@ -63,7 +66,7 @@ fun AppRoot(
         AppScreen.Loading -> Surface(modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         }
-        is AppScreen.SignIn -> DebugScreen(s.debug, launcher, video, modifier)
+        is AppScreen.SignIn -> ServersScreen(s.servers, launcher, onClose = null, modifier = modifier)
         is AppScreen.Debug -> Surface(modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                 TextButton(onClick = app::closeDebug, modifier = Modifier.padding(horizontal = 8.dp).testTag("app.closeDebug")) {
@@ -72,7 +75,18 @@ fun AppRoot(
                 DebugScreen(s.debug, launcher, video, Modifier.weight(1f))
             }
         }
-        is AppScreen.Frame -> ProvideItemToolsEnv(itemTools) { FrameScreen(s.frame, video, modifier.safeDrawingPadding()) }
+        is AppScreen.Frame -> {
+            ProvideItemToolsEnv(itemTools) { FrameScreen(s.frame, video, modifier.safeDrawingPadding()) }
+            val serversOpen by app.serversOpen.collectAsState()
+            if (serversOpen) {
+                // Over the frame (its room keeps playing until another account is chosen).
+                // Back (Android) leaves signing in first, then the screen.
+                val dismiss = { if (app.servers.state.value.signIn != null) app.servers.closeSignIn() else app.closeServers() }
+                Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+                    ServersScreen(app.servers, launcher, onClose = app::closeServers, modifier = Modifier.testTag("app.servers"))
+                }
+            }
+        }
     }
 }
 

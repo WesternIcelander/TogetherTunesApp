@@ -90,13 +90,17 @@ class FrameRulesTest {
         )
         assertTrue(canInvite(Me(kind = "user", permissions = listOf("admin.users"))))
         assertFalse(isAdmin(Me(kind = "guest", permissions = listOf("admin.users"))))
-        assertEquals(listOf("Settings", "Rooms", "Encodes", "Invites", "Administration", "Send diagnostics", "Debug", "Log out"), AccountAction.entries.map { it.label })
+        assertEquals(listOf("Settings", "Rooms", "Encodes", "Invites", "Administration", "Send diagnostics", "Servers and accounts", "Debug", "Log out"), AccountAction.entries.map { it.label })
         assertEquals(Route.Account(Route.INVITES), AccountAction.INVITES.route)
         assertEquals(listOf(AccountAction.SETTINGS, AccountAction.ROOMS, AccountAction.ENCODES, AccountAction.DEBUG, AccountAction.LOG_OUT), accountMenu(null))
         // Debug mode (the user's preference) adds Send diagnostics.
         assertEquals(
             listOf(AccountAction.SETTINGS, AccountAction.ROOMS, AccountAction.ENCODES, AccountAction.SEND_DIAGNOSTICS, AccountAction.LOG_OUT),
             accountMenu(null, debug = false, diagnostics = true),
+        )
+        assertEquals(
+            listOf(AccountAction.SETTINGS, AccountAction.ROOMS, AccountAction.ENCODES, AccountAction.SERVERS, AccountAction.DEBUG, AccountAction.LOG_OUT),
+            accountMenu(null, servers = true),
         )
     }
 

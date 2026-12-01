@@ -334,6 +334,8 @@ class FrameViewModel(
     private val onPrefs: (UserPrefs) -> Unit = {},
     /** The Encodes screen's server calls (null: the Encodes screen shows only its title). */
     jobsApi: io.siggi.togethertunes.shared.jobs.JobsApi? = null,
+    /** The servers and accounts screen (null: not in the account menu). */
+    private val onServers: (() -> Unit)? = null,
 ) {
     private val libraryApi: LibraryApi? = libraryApi
 
@@ -564,6 +566,7 @@ class FrameViewModel(
         when (action) {
             AccountAction.DEBUG -> onDebug()
             AccountAction.LOG_OUT -> onLogOut()
+            AccountAction.SERVERS -> onServers?.invoke()
             AccountAction.SEND_DIAGNOSTICS -> {
                 navigate(Route.Account())
                 settings?.sendDiagnostics()
@@ -1324,7 +1327,7 @@ class FrameViewModel(
         val roomViewState = if (r != null) roomView.build(r, s?.state, panelState?.video == true, moveHere(s)) else null
         return FrameState(
             user = user?.let { u -> u.copy(pictureUrl = u.avatarUrl?.let { api.absoluteUrl(it) }) },
-            accountMenu = accountMenu(me, debugMenu, diagnostics = debugMode && settings != null),
+            accountMenu = accountMenu(me, debugMenu, diagnostics = debugMode && settings != null, servers = onServers != null),
             sidebar = buildSidebar(route),
             panel = panelState,
             player = buildPlayer(r, s, route),

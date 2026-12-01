@@ -89,6 +89,8 @@ class MainActivity : ComponentActivity() {
             },
             onFullscreen = { toggleFullscreen() },
             previewPlayers = { PlatformPreviewPlayer(previews) },
+            deviceName = profile.name,
+            signInChoices = profile.signInChoices,
         )
         app = model
         model.start()
@@ -163,8 +165,9 @@ class MainActivity : ComponentActivity() {
                 BackHandler(enabled = nav.canGoBackHere) { screen.frame.back() }
             }
             is AppScreen.SignIn -> {
-                val state by screen.debug.state.collectAsState()
-                BackHandler(enabled = state !is DebugScreen.Servers && state !is DebugScreen.Loading) { screen.debug.back() }
+                // Signing in to a server: back to the list.
+                val state by screen.servers.state.collectAsState()
+                BackHandler(enabled = state.signIn != null) { screen.servers.closeSignIn() }
             }
             is AppScreen.Debug -> {
                 val state by screen.debug.state.collectAsState()

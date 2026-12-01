@@ -46,6 +46,12 @@ if [ "${1:-}" = "--run-device" ]; then
   body="$(/usr/bin/python3 -I -c 'import json,sys;print(json.dumps({"username":sys.argv[1],"password":sys.argv[2]}))' "$user" "$pass")"
   token="$(curl -s -X POST -H 'Content-Type: application/json' --data "$body" "$TOGETHERTUNES_TEST_BASE_URL/api/auth/token" \
     | /usr/bin/python3 -I -c 'import json,sys;print(json.load(sys.stdin)["token"])')" || { echo "no token" >&2; exit 1; }
+  # Bob's token too (ServersUITests signs in a second account with it).
+  read -r user_b pass_b <<<"$(/usr/bin/python3 -I -c 'import json,sys;u=json.load(open(sys.argv[1]))["users"]["B"];print(u["username"],u["password"])' "$m")"
+  body_b="$(/usr/bin/python3 -I -c 'import json,sys;print(json.dumps({"username":sys.argv[1],"password":sys.argv[2]}))' "$user_b" "$pass_b")"
+  token_b="$(curl -s -X POST -H 'Content-Type: application/json' --data "$body_b" "$TOGETHERTUNES_TEST_BASE_URL/api/auth/token" \
+    | /usr/bin/python3 -I -c 'import json,sys;print(json.load(sys.stdin)["token"])')" || { echo "no token" >&2; exit 1; }
+  export TEST_RUNNER_TT_UITEST_TOKEN_B="$token_b"
   item() { /usr/bin/python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["items"][sys.argv[2]]["id"])' "$m" "$1"; }
   export TEST_RUNNER_TT_UITEST_BASE_URL="$TOGETHERTUNES_TEST_BASE_URL"
   export TEST_RUNNER_TT_UITEST_TOKEN="$token"

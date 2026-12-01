@@ -137,6 +137,9 @@ enum class AccountAction(val label: String, val route: Route?) {
     /** Debug mode's Send diagnostics (the settings' Preferences, where it reports how it went). */
     SEND_DIAGNOSTICS("Send diagnostics", Route.Account()),
 
+    /** The app's servers and accounts screen (add, switch, remove; not on the web). */
+    SERVERS("Servers and accounts", null),
+
     /** The A3 debug screen (temporary scaffolding, kept in a debug menu). */
     DEBUG("Debug", null),
     LOG_OUT("Log out", null),
@@ -145,15 +148,17 @@ enum class AccountAction(val label: String, val route: Route?) {
 /**
  * The account menu (`session.ts` `renderNav`): Settings, Rooms, Encodes, Invites (`users.invite`),
  * Administration (any `admin.*` permission), Log out; the app adds Send diagnostics while the user's debug mode
- * ([diagnostics]) is on, and Debug above Log out while [debug].
+ * ([diagnostics]) is on, Servers and accounts when the app has that screen ([servers]), and Debug above Log out
+ * while [debug].
  */
-fun accountMenu(me: Me?, debug: Boolean = true, diagnostics: Boolean = false): List<AccountAction> = buildList {
+fun accountMenu(me: Me?, debug: Boolean = true, diagnostics: Boolean = false, servers: Boolean = false): List<AccountAction> = buildList {
     add(AccountAction.SETTINGS)
     add(AccountAction.ROOMS)
     add(AccountAction.ENCODES)
     if (me != null && canInvite(me)) add(AccountAction.INVITES)
     if (me != null && isAdmin(me)) add(AccountAction.ADMINISTRATION)
     if (diagnostics) add(AccountAction.SEND_DIAGNOSTICS)
+    if (servers) add(AccountAction.SERVERS)
     if (debug) add(AccountAction.DEBUG)
     add(AccountAction.LOG_OUT)
 }

@@ -121,12 +121,13 @@ class ServerList(
     }
 
     /**
-     * Adds a checked server and makes it the one in use. A server already in the list (same
-     * `publicBaseUrl`) isn't added twice: its details are refreshed and it becomes the one in use.
+     * Adds a checked server and makes it the one in use ([makeActive]; else it becomes the one in use only when
+     * there is none). A server already in the list (same `publicBaseUrl`) isn't added twice: its details are
+     * refreshed (and it becomes the one in use when [makeActive]).
      * [name]: the name to show; blank keeps an existing entry's name, or uses the address's host.
      */
     @Throws(ServerListStorageException::class, CancellationException::class)
-    suspend fun add(server: CheckedServer, name: String? = null): SavedServer = update { state ->
+    suspend fun add(server: CheckedServer, name: String? = null, makeActive: Boolean = true): SavedServer = update { state ->
         val existing = state.servers.firstOrNull { it.baseUrl == server.baseUrl }
         val chosenName = name?.trim()?.takeIf { it.isNotEmpty() }
         val saved = (existing ?: SavedServer(id = newId(), name = "", baseUrl = server.baseUrl)).copy(
@@ -137,7 +138,7 @@ class ServerList(
             appLogin = server.info.appLogin,
         )
         val servers = if (existing == null) state.servers + saved else state.servers.map { if (it.id == saved.id) saved else it }
-        ServerListState(servers, saved.id) to saved
+        ServerListState(servers, if (makeActive) saved.id else state.activeServerId).withValidActive() to saved
     }
 
     /** Renames a server; a blank name goes back to the address's host. */

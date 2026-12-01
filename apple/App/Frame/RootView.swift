@@ -1,8 +1,8 @@
 import Shared
 import SwiftUI
 
-/// The app's window: signing in (the debug screen's server and sign-in screens for now), the frame of the signed-in
-/// account, or the debug screen from the account menu (with "Close debug screen").
+/// The app's window: signing in (the servers and accounts screen), the frame of the account in use (Servers and
+/// accounts as a sheet over it), or the debug screen from the account menu (with "Close debug screen").
 struct RootView: View {
     @ObservedObject var app: AppModel
     @Environment(\.scenePhase) private var scenePhase
@@ -27,9 +27,11 @@ struct RootView: View {
         switch onEnum(of: app.screen) {
         case .loading:
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-        case .signIn(let s):
-            DebugHost(viewModel: s.debug, players: app.players)
-                .id(ObjectIdentifier(s.debug))
+        case .signIn:
+            ServersScreen(model: app.servers, onClose: nil)
+                #if DEBUG
+                .task { await TokenSignInCheck.run(on: app.servers.viewModel) }
+                #endif
         case .debug(let s):
             VStack(alignment: .leading, spacing: 0) {
                 Button(AppViewModel.companion.CLOSE_DEBUG) { app.closeDebug() }
@@ -42,6 +44,15 @@ struct RootView: View {
         case .frame:
             if let frame = app.frame {
                 FrameView(model: frame)
+                    // Servers and accounts from the account menu; the room plays on until another account is chosen.
+                    .sheet(isPresented: Binding(get: { app.serversOpen }, set: { if !$0 { app.closeServers() } })) {
+                        ServersScreen(model: app.servers, onClose: { app.closeServers() })
+                            .ttAppearance()
+                            .environment(\.ttAppearance, app.appearance)
+                    }
+                    #if DEBUG
+                    .task { await TokenSignInCheck.addAccount(on: app.servers.viewModel) }
+                    #endif
             }
         }
     }
@@ -57,9 +68,6 @@ private struct DebugHost: View {
 
     var body: some View {
         DebugScreenView(model: model)
-            #if DEBUG
-            .task { await TokenSignInCheck.run(on: model.viewModel) }
-            #endif
     }
 }
 
