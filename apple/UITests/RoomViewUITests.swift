@@ -178,14 +178,21 @@ final class RoomViewUITests: XCTestCase {
         // Scrolling the list puts the keyboard away.
         // (The list scrolls the keyboard away interactively: a drag that doesn't reach the keyboard may only start it
         // going on a busy simulator, so up to three drags.)
+        // (Once it has slid off, the accessibility tree can keep the keyboard element a while, below the screen:
+        // count it as gone when no part of it is on screen.)
+        func keyboardShown() -> Bool {
+            guard app.keyboards.count > 0 else { return false }
+            let k = app.keyboards.firstMatch.frame
+            return !k.isEmpty && k.minY < app.frame.maxY - 1
+        }
         var drags = 0
-        while app.keyboards.count > 0 && drags < 3 {
+        while keyboardShown() && drags < 3 {
             let from = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
             from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 200)))
             drags += 1
-            _ = waitFor(5) { self.app.keyboards.count == 0 }
+            _ = waitFor(5) { !keyboardShown() }
         }
-        XCTAssertEqual(app.keyboards.count, 0, "the keyboard went")
+        XCTAssertFalse(keyboardShown(), "the keyboard went")
 
         // Under it: the queue, the people and Earlier; the video area stays where it was.
         let top = stage.frame.minY
