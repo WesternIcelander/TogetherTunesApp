@@ -89,8 +89,14 @@ struct LibraryListScreen: View {
                         SongTable(list: list, frame: frame, actions: actions)
                             .editing(list.songs.selecting) { list.interactions.setSelecting(on: $0) }
                         LoadMoreView(list: list)
-                    } else {
+                    } else if list.online == nil {
                         Spacer(minLength: 0)
+                    }
+                    if let online = list.online {
+                        // The search screen: Online results under the library results.
+                        Divider()
+                        OnlineResultsPane(online: online)
+                            .frame(maxHeight: s.load == .ready && !s.isEmpty ? 340 : .infinity, alignment: .top)
                     }
                 }
             } else {
@@ -636,6 +642,10 @@ private struct SongList: View {
                 }
                 LoadMoreView(list: list)
                     .listRowSeparator(.hidden)
+            }
+            if let online = list.online {
+                // The search screen: Online results under the library results.
+                OnlineResultsSection(online: online)
             }
         }
         .listStyle(.plain)

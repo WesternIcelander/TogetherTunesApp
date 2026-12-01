@@ -14,7 +14,6 @@ private let panelWidth: CGFloat = 320
 
 struct WideFrameView: View {
     @ObservedObject var model: FrameModel
-    @State private var searchText = ""
 
     var body: some View {
         Group {
@@ -33,13 +32,9 @@ struct WideFrameView: View {
         .addLinkDialogs(model)
         .leaveDialog(model)
         .personDialogs(model)
-        .onChange(of: searchRouteQuery) { q in
-            // The field shows the search shown (and empties when another screen is chosen).
-            searchText = q
-        }
     }
 
-    /// The query of the search screen shown ("" elsewhere).
+    /// The query of the search screen shown ("" elsewhere): the field shows it (and empties on another screen).
     private var searchRouteQuery: String { (model.route as? Route.Search)?.query ?? "" }
 
     @ViewBuilder
@@ -93,8 +88,7 @@ struct WideFrameView: View {
     private var detail: some View {
         let middle = MiddleView(model: model)
             .navigationTitle(model.title(model.route))
-            .searchable(text: $searchText, placement: .toolbar, prompt: FT.SEARCH)
-            .onSubmit(of: .search) { model.viewModel.search(q: searchText) }
+            .searchField(frame: model, shown: searchRouteQuery, wide: true)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) { AccountMenuView(model: model) }
             }

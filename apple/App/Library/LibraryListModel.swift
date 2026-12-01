@@ -22,6 +22,8 @@ final class LibraryListModel: ObservableObject {
     private(set) var viewModel: LibraryListViewModel
     @Published private(set) var state: LibraryListState
     @Published private(set) var songs: SongInteractionState
+    /// The search screen's Online results (`Route.Search` with a query), else nil.
+    @Published private(set) var online: OnlineResultsModel?
     private var tasks: [Task<Void, Never>] = []
 
     /// `route` must be a library list (`isLibraryList`).
@@ -31,6 +33,7 @@ final class LibraryListModel: ObservableObject {
         self.viewModel = viewModel
         state = viewModel.state.value
         songs = viewModel.songs.state.value
+        online = viewModel.online.map { OnlineResultsModel(vm: $0) }
         observe()
     }
 
@@ -40,6 +43,7 @@ final class LibraryListModel: ObservableObject {
         viewModel = vm
         state = vm.state.value
         songs = vm.songs.state.value
+        online = vm.online.map { OnlineResultsModel(vm: $0) }
         observe()
     }
 

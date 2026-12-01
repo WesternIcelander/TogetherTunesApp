@@ -103,6 +103,8 @@ final class FrameModel: ObservableObject {
     @Published private(set) var imageHeaders: [String: String]?
     /// The Add from link dialog (nil when the frame has none).
     let addLink: AddLinkModel?
+    /// The search field's dropdown (nil when the frame has none).
+    let searchDrop: SearchDropModel?
     /// Whether the wide layout's sidebar (Library | Rooms) is hidden: the frame's own state rather than the split
     /// view's, so the sidebar button, ⌃⌘S and the Mac's View menu share it, and a wide → narrow → wide switch keeps
     /// what the user chose.
@@ -114,6 +116,7 @@ final class FrameModel: ObservableObject {
         self.players = players
         self.previews = previews
         addLink = viewModel.addLink.map { AddLinkModel(vm: $0) }
+        searchDrop = viewModel.searchDrop.map { SearchDropModel(vm: $0) }
         state = viewModel.state.value
         progress = viewModel.progress.value
         nav = viewModel.nav.state.value

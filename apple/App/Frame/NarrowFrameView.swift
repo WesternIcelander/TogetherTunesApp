@@ -140,7 +140,6 @@ private struct NarrowScreenView: View {
     @ObservedObject var model: FrameModel
     /// The ⋯ sheet (the mini player's; Now Playing's ⋯ opens it too).
     @Binding var menuShown: Bool
-    @State private var searchText = ""
 
     var body: some View {
         switch onEnum(of: entry) {
@@ -153,7 +152,13 @@ private struct NarrowScreenView: View {
                 .navigationTitle(p.pane.title)
                 .navigationBarTitleDisplayMode(.large)
         case .screen(let s):
-            if let lists = model.viewModel.library, isLibraryList(route: s.route) {
+            if let lists = model.viewModel.library, let search = s.route as? Route.Search {
+                // The Search tab: the field in the navigation bar over the results.
+                // (A new query replaces the tab's screen: its list is a new one; the field stays.)
+                LibraryListScreen(frame: model, lists: lists, route: s.route, wide: false)
+                    .id(s.route.path)
+                    .searchField(frame: model, shown: search.query, wide: false)
+            } else if let lists = model.viewModel.library, isLibraryList(route: s.route) {
                 LibraryListScreen(frame: model, lists: lists, route: s.route, wide: false)
             } else if let items = model.viewModel.items, s.route is Route.Item {
                 ItemPageScreen(frame: model, pages: items, route: s.route, wide: false)
@@ -169,10 +174,7 @@ private struct NarrowScreenView: View {
                 list { errorRow }
                     .navigationTitle(model.title(s.route))
                     .navigationBarTitleDisplayMode(.large)
-                    .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: FT.SEARCH)
-                    .onSubmit(of: .search) { model.viewModel.search(q: searchText) }
-                    .onAppear { searchText = search.query }
-                    .onChange(of: search.query) { searchText = $0 }
+                    .searchField(frame: model, shown: search.query, wide: false)
             } else if model.roomViewShown(s.route), let rv = model.state.roomView, let panel = model.state.panel {
                 // This Room, the room view: the video area stays at the top and everything scrolls under it.
                 GeometryReader { geo in
