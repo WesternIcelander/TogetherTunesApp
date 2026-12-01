@@ -711,7 +711,10 @@ Every step here ports a DOM-free web module (`../web/src/*.ts`) so the app behav
     - unstable row parameters (lists, view-model objects) preventing skipping, so use immutable/stable models;
     - covers decoded at full size (Coil `size` set to the row's size);
     - work in composition (formatting, sorting, filtering per frame) moved into the view model.
-  - **Baseline profile:** only if Siggi approves `androidx.profileinstaller`, and `androidx.benchmark` for generating it (not pre-approved; asked 2026-12-01). Without the approval, leave it out and note it.
+  - **Baseline profile** (Siggi approved 2026-12-01):
+    - `androidx.profileinstaller` in the app;
+    - a `:baselineprofile` module with `androidx.benchmark` (macrobenchmark) and the Baseline Profile Gradle plugin that generates it on the emulator. The generator covers startup, scrolling each main list and opening Now Playing.
+    - The profile is committed and shipped in the `profile` and release builds. Measure with and without it.
   - **The same check on the desktop app** (Compose Desktop, the same screens) for the recomposition causes, since they share `ui-compose`.
   - **Manual:** Siggi checks the `profile` build on the Pixel. Mark that part `[?]` if it's the only thing left.
 - [ ] Siggi's icons and missing-cover pictures in every app (Siggi, 2026-11-30; server commit `6256d54`): the graphics in `../web/static/img/icons/*.svg` and `../web/static/img/cover/*.png` replace the system symbols and the placeholder covers the apps have used so far (CLAUDE.md, Look native).
