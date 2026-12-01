@@ -1,0 +1,52 @@
+all:
+SELECT * FROM stored_playlist ORDER BY position, id;
+
+byId:
+SELECT * FROM stored_playlist WHERE id = ?;
+
+ids:
+SELECT id FROM stored_playlist;
+
+-- A playlist from the list: its fields and place; the stored entries' version, ETag and hash stay.
+upsertListed {
+    UPDATE stored_playlist SET position = :position, name = :name, description = :description, entry_count = :entryCount,
+        created_at = :createdAt, updated_at = :updatedAt, builtin = :builtin, version = :version
+    WHERE id = :id;
+    INSERT OR IGNORE INTO stored_playlist(id, position, name, description, entry_count, created_at, updated_at, builtin, version)
+    VALUES (:id, :position, :name, :description, :entryCount, :createdAt, :updatedAt, :builtin, :version);
+}
+
+setEntriesVersion:
+UPDATE stored_playlist SET entries_version = ?, entries_etag = ?, hash = ? WHERE id = ?;
+
+remove {
+    DELETE FROM playlist_entry WHERE playlist_id = :id;
+    DELETE FROM media_pin WHERE playlist_id = :id;
+    DELETE FROM offline_playlist WHERE playlist_id = :id;
+    DELETE FROM stored_playlist WHERE id = :id;
+}
+
+clearEntries:
+DELETE FROM playlist_entry WHERE playlist_id = ?;
+
+insertEntry:
+INSERT OR REPLACE INTO playlist_entry(playlist_id, entry_id, position, item_id, added_at) VALUES (?, ?, ?, ?, ?);
+
+storedPlaylistRows:
+SELECT playlist_entry.entry_id, playlist_entry.added_at AS entry_added_at, stored_item.*
+FROM playlist_entry JOIN stored_item ON stored_item.id = playlist_entry.item_id
+WHERE playlist_entry.playlist_id = ?
+ORDER BY playlist_entry.position;
+
+-- The playlists holding an item (distinct).
+holding:
+SELECT DISTINCT playlist_id FROM playlist_entry WHERE item_id = ?;
+
+setOffline:
+INSERT OR REPLACE INTO offline_playlist(playlist_id, video, since) VALUES (?, ?, ?);
+
+removeOffline:
+DELETE FROM offline_playlist WHERE playlist_id = ?;
+
+offline:
+SELECT * FROM offline_playlist ORDER BY since, playlist_id;

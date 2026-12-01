@@ -49,7 +49,7 @@ data class FlushResult(
  * plays (`source: "app"`) and plays made offline (`"offline"`). **Never room plays**: the server records
  * those for everyone present, so only [AloneSession] feeds it.
  *
- * Plays wait in a queue saved in [store] until a `200` came back for their batch; each has its own
+ * Plays wait in a queue saved in [storage] (the offline database, or the account's prefs) until a `200` came back for their batch; each has its own
  * UUIDv7, so a batch whose answer got lost is simply sent again (the server ignores what it has). Batches
  * hold at most [MAX_BATCH] plays (the server's limit). Before sending, plays the server would refuse as
  * malformed (an id that isn't a UUIDv7, a negative time, another source) and plays older than the
@@ -59,13 +59,17 @@ data class FlushResult(
  * Thread-safe: [enqueue] and [flush] may be called from any thread.
  */
 class PlayReporter(
-    private val store: KeyValueStore,
+    private val storage: PlayQueueStorage,
     private val sender: PlaysSender,
     private val wallNow: () -> Long = { wallClockMs().toLong() },
 ) {
+    /** The queue saved as JSON in [store] (the account's part of the prefs). */
+    constructor(store: KeyValueStore, sender: PlaysSender, wallNow: () -> Long = { wallClockMs().toLong() }) :
+        this(KeyValuePlayQueueStorage(store), sender, wallNow)
+
     private val mutex = Mutex()
     private val lock = SpinLock()
-    private var queue: MutableList<ReportedPlay> = load()
+    private var queue: MutableList<ReportedPlay> = storage.load().toMutableList()
 
     /** The plays waiting to be sent, oldest first. */
     val pending: List<ReportedPlay> get() = lock.locked { queue.toList() }
@@ -75,8 +79,10 @@ class PlayReporter(
         lock.locked {
             if (queue.none { it.id == play.id }) {
                 queue.add(play)
-                while (queue.size > MAX_QUEUE) queue.removeAt(0)
-                save()
+                storage.added(play, queue)
+                val dropped = HashSet<String>()
+                while (queue.size > MAX_QUEUE) dropped.add(queue.removeAt(0).id)
+                if (dropped.isNotEmpty()) storage.removed(dropped, queue)
             }
         }
     }
@@ -91,10 +97,10 @@ class PlayReporter(
         var dropped = 0
         val cutoff = wallNow() - MAX_AGE_MS
         lock.locked {
-            val before = queue.size
-            queue.removeAll { !valid(it) || it.playedAt < cutoff }
-            dropped += before - queue.size
-            if (dropped > 0) save()
+            val gone = queue.filter { !valid(it) || it.playedAt < cutoff }.map { it.id }.toSet()
+            queue.removeAll { it.id in gone }
+            dropped += gone.size
+            if (gone.isNotEmpty()) storage.removed(gone, queue)
         }
         while (true) {
             val batch = lock.locked { queue.take(MAX_BATCH) }
@@ -113,24 +119,11 @@ class PlayReporter(
             val ids = batch.map { it.id }.toSet()
             lock.locked {
                 queue.removeAll { it.id in ids }
-                save()
+                storage.removed(ids, queue)
             }
         }
         @Suppress("UNREACHABLE_CODE")
         error("unreachable")
-    }
-
-    private fun load(): MutableList<ReportedPlay> {
-        val text = store.getOrNull(KEY) ?: return mutableListOf()
-        return try {
-            ApiJson.decodeFromString(ListSerializer(ReportedPlay.serializer()), text).toMutableList()
-        } catch (e: Exception) {
-            mutableListOf()
-        }
-    }
-
-    private fun save() {
-        store.setQuietly(KEY, if (queue.isEmpty()) null else ApiJson.encodeToString(ListSerializer(ReportedPlay.serializer()), queue))
     }
 
     companion object {
@@ -150,6 +143,38 @@ class PlayReporter(
         fun valid(play: ReportedPlay): Boolean =
             UuidV7Generator.isValid(play.id) && play.itemId.isNotEmpty() && play.playedAt >= 0 && play.playedMs >= 0 &&
                 (play.source == PlaySource.APP || play.source == PlaySource.OFFLINE)
+    }
+}
+
+/**
+ * Where a [PlayReporter] keeps its queue. [load] once at the start; then each change is told with the change and the
+ * queue after it, so a store can write just the change ([added], [removed]) or the whole queue.
+ */
+interface PlayQueueStorage {
+    fun load(): List<ReportedPlay>
+
+    fun added(play: ReportedPlay, queue: List<ReportedPlay>)
+
+    fun removed(ids: Set<String>, queue: List<ReportedPlay>)
+}
+
+/** The queue as one JSON value under [PlayReporter.KEY] in [store] (before the offline database; tests). */
+class KeyValuePlayQueueStorage(private val store: KeyValueStore) : PlayQueueStorage {
+    override fun load(): List<ReportedPlay> {
+        val text = store.getOrNull(PlayReporter.KEY) ?: return emptyList()
+        return try {
+            ApiJson.decodeFromString(ListSerializer(ReportedPlay.serializer()), text)
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    override fun added(play: ReportedPlay, queue: List<ReportedPlay>) = save(queue)
+
+    override fun removed(ids: Set<String>, queue: List<ReportedPlay>) = save(queue)
+
+    private fun save(queue: List<ReportedPlay>) {
+        store.setQuietly(PlayReporter.KEY, if (queue.isEmpty()) null else ApiJson.encodeToString(ListSerializer(ReportedPlay.serializer()), queue))
     }
 }
 

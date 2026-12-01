@@ -1,0 +1,18 @@
+upsert:
+INSERT OR REPLACE INTO stored_item(id, kind, title, artist, album, duration_ms, source, youtube_id, status, present_as_audio,
+    media_type, show_name, show_season, show_episode, media_version)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+byId:
+SELECT * FROM stored_item WHERE id = ?;
+
+-- Items nothing refers to any more: not in the library, a playlist, the media index or a pin.
+pruneOrphans:
+DELETE FROM stored_item WHERE
+    id NOT IN (SELECT item_id FROM library_entry) AND
+    id NOT IN (SELECT item_id FROM playlist_entry) AND
+    id NOT IN (SELECT item_id FROM media_file) AND
+    id NOT IN (SELECT item_id FROM media_pin);
+
+count:
+SELECT count(*) FROM stored_item;

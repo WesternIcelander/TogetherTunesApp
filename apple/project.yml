@@ -26,6 +26,9 @@ settings:
       - "$(inherited)"
       - "-framework"
       - "Shared"
+      # The offline database (SQLDelight's native driver) uses the system's SQLite (on macOS with two stubs,
+      # App/Offline/SQLiteExtensionStubs.c).
+      - "-lsqlite3"
 
 targetTemplates:
   App:

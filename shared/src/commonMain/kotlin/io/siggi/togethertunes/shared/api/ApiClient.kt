@@ -183,6 +183,26 @@ class ApiClient(
         return decode(deserializer, answer.text, answer.status)
     }
 
+    /**
+     * A conditional `GET` (the offline sync, `apps.md#offline-sync`): [ifNoneMatch] (a stored `ETag`, sent as it
+     * came; null: none) → [Conditional.NotModified] on `304`, else the decoded answer with its `ETag`.
+     */
+    @Throws(ApiException::class, CancellationException::class)
+    suspend fun <T> getConditional(path: String, deserializer: DeserializationStrategy<T>, ifNoneMatch: String?): Conditional<T> {
+        val token = tokens.bearerToken()
+        val (response, text) = network {
+            val response = http.request {
+                prepare(HttpMethod.Get, path, null, token, ContentType.Application.Json)
+                if (ifNoneMatch != null) header(HttpHeaders.IfNoneMatch, ifNoneMatch)
+            }
+            response to response.bodyAsText()
+        }
+        observer?.onAnswer(response.status.value, token)
+        if (response.status == HttpStatusCode.NotModified) return Conditional.NotModified
+        if (!response.status.isSuccess()) throw failure(response, text)
+        return Conditional.Fresh(decode(deserializer, text, response.status.value), response.headers[HttpHeaders.ETag])
+    }
+
     private suspend fun requestText(method: HttpMethod, path: String, body: JsonElement?, authenticated: Boolean): String =
         requestText(method, path, body?.let { TextContent(ApiJson.encodeToString(JsonElement.serializer(), it), ContentType.Application.Json) }, authenticated)
 
@@ -380,6 +400,15 @@ class ApiClient(
         private const val PARAM_LIMIT = "limit"
         val NDJSON = ContentType("application", "x-ndjson")
     }
+}
+
+/** The answer of [ApiClient.getConditional]. */
+sealed interface Conditional<out T> {
+    /** `304`: what was stored under the `ETag` sent is still current. */
+    data object NotModified : Conditional<Nothing>
+
+    /** A new answer, with its `ETag` (null: the server sent none). */
+    data class Fresh<T>(val value: T, val etag: String?) : Conditional<T>
 }
 
 /** What `POST /api/imports/youtube` reports while it runs. */

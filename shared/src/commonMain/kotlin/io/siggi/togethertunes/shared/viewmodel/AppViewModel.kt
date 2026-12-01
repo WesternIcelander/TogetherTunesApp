@@ -6,7 +6,12 @@ import io.siggi.togethertunes.shared.colour.AppearancePrefs
 import io.siggi.togethertunes.shared.colour.AppearanceStore
 import io.siggi.togethertunes.shared.colour.SettingsSource
 import io.siggi.togethertunes.shared.alone.ApiPlaysSender
+import io.siggi.togethertunes.shared.alone.KeyValuePlayQueueStorage
 import io.siggi.togethertunes.shared.alone.PlayReporter
+import io.siggi.togethertunes.shared.offline.OfflineDatabases
+import io.siggi.togethertunes.shared.offline.OfflinePlayQueueStorage
+import io.siggi.togethertunes.shared.offline.OfflineStore
+import io.siggi.togethertunes.shared.offline.OfflineSync
 import io.siggi.togethertunes.shared.alone.UuidV7Generator
 import io.siggi.togethertunes.shared.api.model.Actor
 import io.siggi.togethertunes.shared.api.model.ActorKind
@@ -65,6 +70,8 @@ import io.siggi.togethertunes.shared.session.SessionManager
 import io.siggi.togethertunes.shared.session.SessionState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
@@ -72,6 +79,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** What the app's window shows. */
 sealed class AppScreen {
@@ -163,6 +171,8 @@ class AppViewModel(
     appLogin: () -> AppLogin = { AppLogin() },
     /** The HTTP engine of the debug token sign-in (null: the platform's). */
     apiEngine: HttpClientEngine? = null,
+    /** The offline databases, one per server and account (PLAN.md A10); null: none (the plays to report stay in the prefs). */
+    private val offlineDatabases: OfflineDatabases? = null,
 ) {
     private var ownsScope = false
 
@@ -174,6 +184,7 @@ class AppViewModel(
      * [onFullscreen] is the player bar's Fullscreen (the window on macOS). [previews] makes the item page's own
      * player (the trim preview; apart from [players], so its picture is never the room's), used on the main
      * thread; null: no page player. [uploadTransport] sends the uploads' chunks (the background session on iOS).
+     * [offlineDatabases]: the accounts' offline databases (Application Support, `NativeOfflineDriverFactory`).
      */
     constructor(
         serverListPath: String,
@@ -185,6 +196,7 @@ class AppViewModel(
         onFullscreen: () -> Unit,
         previews: (() -> PreviewPlayer)?,
         uploadTransport: UploadTransport?,
+        offlineDatabases: OfflineDatabases?,
     ) : this(
         ServerList(FileServerListStorage(serverListPath), tokens),
         tokens,
@@ -194,6 +206,7 @@ class AppViewModel(
         onFullscreen,
         previews,
         uploadTransport,
+        offlineDatabases,
     ) {
         ownsScope = true
     }
@@ -207,7 +220,8 @@ class AppViewModel(
         onFullscreen: () -> Unit,
         previews: (() -> PreviewPlayer)?,
         uploadTransport: UploadTransport?,
-    ) : this(serverList, tokens, SessionManager(serverList, tokens), playback, scope, deviceName, onFullscreen, previews, uploadTransport)
+        offlineDatabases: OfflineDatabases?,
+    ) : this(serverList, tokens, SessionManager(serverList, tokens), playback, scope, deviceName, onFullscreen, previews, uploadTransport, offlineDatabases)
 
     private constructor(
         serverList: ServerList,
@@ -219,6 +233,7 @@ class AppViewModel(
         onFullscreen: () -> Unit,
         previews: (() -> PreviewPlayer)?,
         uploadTransport: UploadTransport?,
+        offlineDatabases: OfflineDatabases?,
     ) : this(
         serverList = serverList,
         tokens = tokens,
@@ -231,6 +246,7 @@ class AppViewModel(
         previewPlayers = previews,
         uploadTransport = uploadTransport,
         deviceName = deviceName,
+        offlineDatabases = offlineDatabases,
     )
 
     private val windowId: String = windowId ?: stableWindowId()
@@ -253,6 +269,11 @@ class AppViewModel(
     private var appearanceJob: Job? = null
 
     private var watchJob: Job? = null
+
+    /** The offline databases opened (one per account, kept open while the app runs) and the sync of the account in use. */
+    private val offlineStores = HashMap<AccountKey, OfflineStore>()
+    private var offlineSync: OfflineSync? = null
+    private var offlineSyncJob: Job? = null
 
     /** Each account's place in the app (the frame's history), kept while switching between accounts. */
     private val navigators = HashMap<AccountKey, Navigator>()
@@ -460,6 +481,7 @@ class AppViewModel(
     fun onWake() = cameBack()
 
     private fun cameBack() {
+        syncOffline()
         when (val s = mutableScreen.value) {
             is AppScreen.Frame -> s.frame.onForeground()
             is AppScreen.Debug -> s.debug.onForeground()
@@ -474,6 +496,45 @@ class AppViewModel(
     fun appearanceChanged(prefs: AppearancePrefs) {
         appearanceStore?.set(prefs)
         mutableAppearance.value = prefs
+    }
+
+    /**
+     * Brings the offline database of the account in use up to date with the server ([OfflineSync]): when the frame
+     * opens, back in the foreground, on a network change, and for pull-to-refresh. A sync already running isn't
+     * started again; a failure (offline) waits for the next.
+     */
+    fun syncOffline() {
+        val sync = offlineSync ?: return
+        if (offlineSyncJob?.isActive == true) return
+        offlineSyncJob = scope.launch {
+            try {
+                sync.sync()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Offline or refused: the stored copy stays; the next sync tries again.
+            }
+        }
+    }
+
+    /** [session]'s offline database, opened on first use; null without databases or when it can't be opened. */
+    private suspend fun offlineStore(session: AccountSession): OfflineStore? {
+        val databases = offlineDatabases ?: return null
+        val key = AccountKey(session.serverId, session.userId)
+        offlineStores[key]?.let { return it }
+        val opened = try {
+            withContext(Dispatchers.IO) { databases.open(session.serverId, session.userId) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        offlineStores[key]?.let { existing ->
+            opened?.close()
+            return existing
+        }
+        if (opened != null) offlineStores[key] = opened
+        return opened
     }
 
     /** Asks the server for the appearance again (the desktop window got the focus; [onForeground] does it too). */
@@ -495,6 +556,10 @@ class AppViewModel(
     /** Stops everything (the window closes). */
     fun close() {
         watchJob?.cancel()
+        offlineSyncJob?.cancel()
+        offlineSync = null
+        offlineStores.values.forEach { runCatching { it.close() } }
+        offlineStores.clear()
         appearanceJob?.cancel()
         servers.close()
         (mutableScreen.value as? AppScreen.Frame)?.frame?.close()
@@ -516,6 +581,9 @@ class AppViewModel(
         val server = serverList.state.value.server(session.serverId)
         val account = server?.accounts?.firstOrNull { it.userId == session.userId }
         useAppearance(session)
+        val offline = offlineStore(session)
+        offlineSyncJob?.cancel()
+        offlineSync = offline?.let { OfflineSync(session.api, it) }
         val shown = AccountKey(session.serverId, session.userId)
         val nav = navigators.getOrPut(shown) { Navigator() }
         // A link's screen (openLink): the frame starts there, so a room's link joins that room.
@@ -547,7 +615,7 @@ class AppViewModel(
             manageApi = manageApi(session),
             searchApi = searchApi(session),
             uploadsApi = uploadsApi?.invoke(session) ?: SessionUploadsApi(session.api, accountStore(session), uploadTransport),
-            localRooms = localRooms(session, account?.displayName?.ifEmpty { account.username }.orEmpty(), opener),
+            localRooms = localRooms(session, account?.displayName?.ifEmpty { account.username }.orEmpty(), opener, offline),
             settingsApi = settingsApi(session),
             onPrefs = { p -> appearanceChanged(p.appearance) },
             jobsApi = jobsApi(session),
@@ -561,6 +629,7 @@ class AppViewModel(
         mutableInUse.value = shown
         mutableScreen.value = AppScreen.Frame(frame, server?.name.orEmpty())
         frame.start()
+        syncOffline()
         watchJob = scope.launch {
             session.state.collect { st ->
                 if (st is SessionState.SignedOut && (mutableScreen.value as? AppScreen.Frame)?.frame === frame) {
@@ -631,12 +700,14 @@ class AppViewModel(
 
     /**
      * Local alone mode and room switching for [session]'s account: its alone state, the room it was in and the
-     * plays still to report are kept in the prefs under the server and account; finished alone plays are sent
-     * to `POST /api/me/plays` (and whatever is left from earlier runs at once).
+     * plays still to report are kept in the prefs under the server and account (the plays in its [offline] database
+     * when there is one); finished alone plays are sent to `POST /api/me/plays` (and whatever is left from earlier
+     * runs at once).
      */
-    private fun localRooms(session: AccountSession, name: String, opener: FrameRoomOpener): LocalFrameRooms {
+    private fun localRooms(session: AccountSession, name: String, opener: FrameRoomOpener, offline: OfflineStore?): LocalFrameRooms {
         val store = accountStore(session)
-        val reporter = PlayReporter(store, ApiPlaysSender(session.api))
+        val plays = if (offline != null) OfflinePlayQueueStorage(offline, store) else KeyValuePlayQueueStorage(store)
+        val reporter = PlayReporter(plays, ApiPlaysSender(session.api))
         val flush = {
             scope.launch {
                 try {

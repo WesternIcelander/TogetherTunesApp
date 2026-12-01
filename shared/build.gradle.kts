@@ -7,6 +7,8 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.android.kotlin.multiplatform.library)
     alias(libs.plugins.skie)
+    // The offline database (A10): one SQLite file per server and account.
+    alias(libs.plugins.sqldelight)
     // testServer.useIn(task): a throwaway TogetherTunes server for the integration tests (tools/testserver.sh).
     id("togethertunes.test-server")
 }
@@ -125,6 +127,7 @@ kotlin {
             implementation(libs.ktor.client.websockets)
             implementation(libs.ktor.client.content.negotiation)
             implementation(libs.ktor.serialization.kotlinx.json)
+            implementation(libs.sqldelight.runtime)
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
@@ -134,8 +137,14 @@ kotlin {
         androidMain.dependencies {
             implementation(libs.kotlinx.coroutines.android)
             implementation(libs.ktor.client.okhttp)
+            implementation(libs.sqldelight.android.driver)
+        }
+        // The Android host tests run on the JVM, without Android's SQLite: the JDBC driver stands in.
+        named("androidHostTest").dependencies {
+            implementation(libs.sqldelight.sqlite.driver)
         }
         named("desktopMain").dependencies {
+            implementation(libs.sqldelight.sqlite.driver)
             implementation(libs.ktor.client.okhttp)
             // The OS credential stores (macOS Keychain, Windows Credential Manager, libsecret) for tokens.
             implementation(libs.jna)
@@ -148,6 +157,7 @@ kotlin {
         }
         appleMain.dependencies {
             implementation(libs.ktor.client.darwin)
+            implementation(libs.sqldelight.native.driver)
         }
         // The Discord application ID (generateMacDiscordConfig) for the Mac app's Discord status.
         macosMain {
@@ -158,6 +168,21 @@ kotlin {
             kotlin.srcDir(generateWebTraceLocation)
         }
     }
+}
+
+// The offline database (PLAN.md A10). The schema is made by the migrations alone (`src/commonMain/sqldelight/migrations/
+// <n>.sqm`, from version n to n+1), so a new install and an upgrade run the same statements; `.sq` files hold only
+// the queries. A schema change is a new `.sqm` file, never an edit of an old one.
+sqldelight {
+    databases {
+        create("OfflineDb") {
+            packageName.set("io.siggi.togethertunes.shared.offline.db")
+            srcDirs("src/commonMain/sqldelight")
+            deriveSchemaFromMigrations.set(true)
+        }
+    }
+    // Apple: the static framework doesn't carry it, so the Xcode targets link `-lsqlite3` themselves (project.yml).
+    linkSqlite.set(true)
 }
 
 // `:shared:jvmTest` (the name CLAUDE.md and PLAN.md use) runs the JVM tests, which live in the `desktop` target.

@@ -11,6 +11,22 @@ data class LibraryEntry(
     val via: String = "",
 )
 
+/**
+ * A page of the library's offline sync (`GET /api/library/changes?since=&cursor=&limit=`, `apps.md#offline-sync`):
+ * the entries added or changed after `since` ([upserted], oldest change first) and, on the first page only, the items
+ * that left the library ([removed]). Every page carries the [libraryVersion] the first page was computed at; store it
+ * only after the last page (no [nextCursor]). [full]: the server can't answer from `since`; refetch `GET /api/library`
+ * and then store this answer's [libraryVersion]. Versions and cursors are opaque.
+ */
+@Serializable
+data class LibraryChanges(
+    val libraryVersion: Long = 0,
+    val full: Boolean = false,
+    val upserted: List<LibraryEntry> = emptyList(),
+    val removed: List<String> = emptyList(),
+    val nextCursor: String? = null,
+)
+
 /** A search hit (`GET /api/search`, `/api/items/search`): `{item, inYourLibrary}`. */
 @Serializable
 data class SearchResult(

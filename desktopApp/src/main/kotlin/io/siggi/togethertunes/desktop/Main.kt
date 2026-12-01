@@ -37,6 +37,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.swing.Swing
+import io.siggi.togethertunes.shared.offline.JdbcOfflineDriverFactory
+import io.siggi.togethertunes.shared.offline.OfflineDatabases
 import java.io.File
 import java.net.InetAddress
 import java.util.Locale
@@ -77,6 +79,8 @@ fun main(args: Array<String>) {
         onFullscreen = { fullscreen.value = !fullscreen.value },
         previewPlayers = { PlatformPreviewPlayer(previews, previews.dispatcher) },
         deviceName = deviceName(),
+        // The offline databases, one per server and account (PLAN.md A10).
+        offlineDatabases = OfflineDatabases(File(dataDir, "offline").path, JdbcOfflineDriverFactory()), // not-ui
     )
     app.start()
     // A `togethertunes://` link the app was started with (the scheme is registered by the installers, A11): opened once

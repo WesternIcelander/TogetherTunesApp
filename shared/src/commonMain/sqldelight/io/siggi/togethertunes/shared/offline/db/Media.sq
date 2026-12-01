@@ -1,0 +1,52 @@
+put:
+INSERT OR REPLACE INTO media_file(item_id, media_version, file_name, store, size, complete, added_at, last_played_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+get:
+SELECT * FROM media_file WHERE item_id = ? AND media_version = ? AND file_name = ?;
+
+forItem:
+SELECT * FROM media_file WHERE item_id = ? ORDER BY media_version DESC, file_name;
+
+remove:
+DELETE FROM media_file WHERE item_id = ? AND media_version = ? AND file_name = ?;
+
+setStore:
+UPDATE media_file SET store = ? WHERE item_id = ? AND media_version = ? AND file_name = ?;
+
+setSize:
+UPDATE media_file SET size = ?, complete = ? WHERE item_id = ? AND media_version = ? AND file_name = ?;
+
+played:
+UPDATE media_file SET last_played_at = ? WHERE item_id = ? AND media_version = ? AND file_name = ?;
+
+-- A store's files, least recently played first (never played: by when they came), for eviction.
+inStoreLru:
+SELECT * FROM media_file WHERE store = ? ORDER BY coalesce(last_played_at, added_at), item_id, media_version, file_name;
+
+storeSize:
+SELECT coalesce(sum(size), 0) FROM media_file WHERE store = ?;
+
+-- Files of an older media version than the item's current one (the synced entry's `mediaVersion`).
+outdated:
+SELECT media_file.* FROM media_file JOIN stored_item ON stored_item.id = media_file.item_id
+WHERE media_file.media_version != stored_item.media_version
+ORDER BY media_file.item_id, media_file.media_version, media_file.file_name;
+
+all:
+SELECT * FROM media_file ORDER BY item_id, media_version, file_name;
+
+pin:
+INSERT OR IGNORE INTO media_pin(item_id, playlist_id) VALUES (?, ?);
+
+unpin:
+DELETE FROM media_pin WHERE item_id = ? AND playlist_id = ?;
+
+pinnedBy:
+SELECT playlist_id FROM media_pin WHERE item_id = ? ORDER BY playlist_id;
+
+pinnedItems:
+SELECT DISTINCT item_id FROM media_pin ORDER BY item_id;
+
+pinsOf:
+SELECT item_id FROM media_pin WHERE playlist_id = ? ORDER BY item_id;

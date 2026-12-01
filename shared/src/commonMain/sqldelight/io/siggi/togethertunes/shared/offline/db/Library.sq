@@ -1,0 +1,25 @@
+upsert:
+INSERT OR REPLACE INTO library_entry(item_id, added_at, via) VALUES (?, ?, ?);
+
+remove:
+DELETE FROM library_entry WHERE item_id = ?;
+
+removeAll:
+DELETE FROM library_entry;
+
+ids:
+SELECT item_id FROM library_entry;
+
+-- The library as `GET /api/library` lists it by default: most recently added first.
+storedLibraryRows:
+SELECT library_entry.added_at, library_entry.via, stored_item.*
+FROM library_entry JOIN stored_item ON stored_item.id = library_entry.item_id
+ORDER BY library_entry.added_at DESC, stored_item.id DESC;
+
+storedLibraryRow:
+SELECT library_entry.added_at, library_entry.via, stored_item.*
+FROM library_entry JOIN stored_item ON stored_item.id = library_entry.item_id
+WHERE library_entry.item_id = ?;
+
+count:
+SELECT count(*) FROM library_entry;

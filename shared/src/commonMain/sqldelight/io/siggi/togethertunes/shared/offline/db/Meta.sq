@@ -1,0 +1,8 @@
+get:
+SELECT value FROM sync_meta WHERE key = ?;
+
+put:
+INSERT OR REPLACE INTO sync_meta(key, value) VALUES (?, ?);
+
+remove:
+DELETE FROM sync_meta WHERE key = ?;

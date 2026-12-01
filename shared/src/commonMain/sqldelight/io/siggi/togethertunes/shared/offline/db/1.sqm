@@ -1,0 +1,115 @@
+-- The offline database, one per server and account (PLAN.md A10; ../plan/docs/apps.md "Offline sync").
+-- Migration 1 makes the first schema. Never edit a migration once it has shipped: a change is a new <n>.sqm.
+-- Times are epoch ms. Versions and ETags from the server are opaque: compared for equality only.
+
+-- Values the sync keeps: `libraryVersion`, the playlist list's ETag, the user settings (JSON).
+CREATE TABLE sync_meta (
+    key TEXT NOT NULL PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+-- Every item the library or a playlist shows (`ItemSummary`), with its current `mediaVersion`.
+CREATE TABLE stored_item (
+    id TEXT NOT NULL PRIMARY KEY,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    artist TEXT,
+    album TEXT,
+    duration_ms INTEGER,
+    source TEXT NOT NULL,
+    youtube_id TEXT,
+    status TEXT NOT NULL,
+    present_as_audio INTEGER NOT NULL DEFAULT 0,
+    media_type TEXT NOT NULL,
+    show_name TEXT,
+    show_season INTEGER,
+    show_episode INTEGER,
+    media_version INTEGER NOT NULL DEFAULT 0
+);
+
+-- The user's library: one entry per item.
+CREATE TABLE library_entry (
+    item_id TEXT NOT NULL PRIMARY KEY,
+    added_at INTEGER NOT NULL,
+    via TEXT NOT NULL
+);
+
+-- Every playlist of the user (Liked Songs too), in the user's order ([position]). [version] is the list's;
+-- [entries_version] the one the stored entries are from (NULL: none stored yet), [entries_etag] their ETag.
+CREATE TABLE stored_playlist (
+    id TEXT NOT NULL PRIMARY KEY,
+    position INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    description TEXT,
+    entry_count INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    builtin TEXT,
+    version INTEGER NOT NULL,
+    entries_version INTEGER,
+    entries_etag TEXT,
+    hash TEXT
+);
+
+-- A playlist's entries in order. The same item may be in a playlist more than once.
+CREATE TABLE playlist_entry (
+    playlist_id TEXT NOT NULL,
+    entry_id TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    item_id TEXT NOT NULL,
+    added_at INTEGER NOT NULL,
+    PRIMARY KEY (playlist_id, entry_id)
+);
+CREATE INDEX playlist_entry_item ON playlist_entry(item_id);
+
+-- Playlists made available offline, with their video option.
+CREATE TABLE offline_playlist (
+    playlist_id TEXT NOT NULL PRIMARY KEY,
+    video INTEGER NOT NULL DEFAULT 0,
+    since INTEGER NOT NULL
+);
+
+-- The media index: the files on the device by item, media version and file name, in which store
+-- (`pinned` or `cache`). The file system is the truth; a row only says where to look.
+CREATE TABLE media_file (
+    item_id TEXT NOT NULL,
+    media_version INTEGER NOT NULL,
+    file_name TEXT NOT NULL,
+    store TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    complete INTEGER NOT NULL DEFAULT 0,
+    added_at INTEGER NOT NULL,
+    last_played_at INTEGER,
+    PRIMARY KEY (item_id, media_version, file_name)
+);
+CREATE INDEX media_file_lru ON media_file(store, last_played_at);
+
+-- Which offline playlists pin an item (it stays pinned while any does).
+CREATE TABLE media_pin (
+    item_id TEXT NOT NULL,
+    playlist_id TEXT NOT NULL,
+    PRIMARY KEY (item_id, playlist_id)
+);
+CREATE INDEX media_pin_playlist ON media_pin(playlist_id);
+
+-- The cache settings (one row): the cache's size limit, the free-space floor, how many queue entries to
+-- pre-cache on unmetered and on metered networks, and whether offline playlists download on mobile data.
+-- No row: the defaults (`CacheSettings()` in the code; a fresh database is made without the migrations' inserts).
+CREATE TABLE cache_settings (
+    id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+    max_bytes INTEGER NOT NULL,
+    free_space_floor_bytes INTEGER NOT NULL,
+    precache_unmetered INTEGER NOT NULL,
+    precache_metered INTEGER NOT NULL,
+    download_on_mobile_data INTEGER NOT NULL
+);
+
+-- Plays the app made itself and still has to report (`POST /api/me/plays`), oldest first ([seq]).
+CREATE TABLE play_queue (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    item_id TEXT NOT NULL,
+    played_at INTEGER NOT NULL,
+    played_ms INTEGER NOT NULL,
+    source TEXT NOT NULL
+);

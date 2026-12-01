@@ -1,0 +1,7 @@
+get:
+SELECT * FROM cache_settings WHERE id = 1;
+
+set:
+INSERT OR REPLACE INTO cache_settings(id, max_bytes, free_space_floor_bytes, precache_unmetered, precache_metered,
+    download_on_mobile_data)
+VALUES (1, ?, ?, ?, ?, ?);

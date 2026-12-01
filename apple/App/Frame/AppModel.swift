@@ -63,7 +63,12 @@ final class AppModel: ObservableObject {
             deviceName: DebugModel.currentDeviceName(),
             onFullscreen: { weakSelf?.toggleFullscreen() },
             previews: { [previews] in previews.make() },
-            uploadTransport: AppModel.uploadTransport
+            uploadTransport: AppModel.uploadTransport,
+            // The offline databases, one per server and account (PLAN.md A10).
+            offlineDatabases: OfflineDatabases(
+                dir: support.appendingPathComponent("Offline", isDirectory: true).path,
+                drivers: NativeOfflineDriverFactory()
+            )
         )
         servers = ServersModel(viewModel: viewModel.servers)
         #if os(macOS)

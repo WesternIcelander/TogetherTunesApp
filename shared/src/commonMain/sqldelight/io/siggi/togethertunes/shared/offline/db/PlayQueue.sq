@@ -1,0 +1,11 @@
+add:
+INSERT OR IGNORE INTO play_queue(id, item_id, played_at, played_ms, source) VALUES (?, ?, ?, ?, ?);
+
+storedPlays:
+SELECT id, item_id, played_at, played_ms, source FROM play_queue ORDER BY seq;
+
+remove:
+DELETE FROM play_queue WHERE id = ?;
+
+count:
+SELECT count(*) FROM play_queue;

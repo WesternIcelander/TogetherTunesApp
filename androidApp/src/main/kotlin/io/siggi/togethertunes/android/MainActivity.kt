@@ -59,6 +59,8 @@ import io.siggi.togethertunes.ui.AppRoot
 import io.siggi.togethertunes.ui.AppTheme
 import kotlinx.coroutines.MainScope
 import java.io.File
+import io.siggi.togethertunes.shared.offline.AndroidOfflineDriverFactory
+import io.siggi.togethertunes.shared.offline.OfflineDatabases
 
 /**
  * The app's window: the frame (A4: wide from 800 dp, narrow below, switched by the window's width), or signing
@@ -95,6 +97,8 @@ class MainActivity : ComponentActivity() {
             previewPlayers = { PlatformPreviewPlayer(previews) },
             deviceName = profile.name,
             signInChoices = profile.signInChoices,
+            // The offline databases, one per server and account (PLAN.md A10), not backed up.
+            offlineDatabases = OfflineDatabases(File(noBackupFilesDir, "offline").path, AndroidOfflineDriverFactory(this)), // not-ui
         )
         app = model
         model.start()
