@@ -3,6 +3,9 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.compiler)
+    // The baseline profile (`:baselineprofile` generates it; `tools/android-baselineprofile.sh`), shipped in
+    // the release and profile builds from src/main/generated/baselineProfiles/.
+    alias(libs.plugins.androidx.baselineprofile)
 }
 
 android {
@@ -50,8 +53,18 @@ kotlin {
     jvmToolchain(21)
 }
 
+baselineProfile {
+    // One profile for every build type, kept in src/main/generated/baselineProfiles/ (committed).
+    mergeIntoMain = true
+    // Generated only on request (tools/android-baselineprofile.sh), never by an ordinary release build.
+    automaticGenerationDuringBuild = false
+}
+
 dependencies {
     implementation(project(":ui-compose"))
+    // Installs the baseline profile on devices that don't get it from a store (sideloaded APKs).
+    implementation(libs.androidx.profileinstaller)
+    baselineProfile(project(":baselineprofile"))
     implementation(libs.androidx.activity.compose)
     // Custom Tabs for the app login (system browser, never a web view).
     implementation(libs.androidx.browser)

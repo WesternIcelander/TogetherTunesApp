@@ -27,6 +27,10 @@ Options:
   --rooms N                    make public rooms until the room list has N (default 40)
   --flings N                   flings down, then up, per list (default 8)
   --only idle|playing          measure only without or only with something playing
+  --compile profile|none       after installing, compile the app with its baseline profile (profileinstaller,
+                               then speed-profile) or drop all ahead-of-time code (verify only), to measure
+                               with and without the profile (default: leave it as the install left it)
+  --lists-only                 only make the long lists on the server (step 1), then stop
   --out FILE                   also write the results as JSON
   --shots DIR                  a screenshot of each list before it is measured
 """
@@ -299,6 +303,21 @@ def frame_work(frames):
 
 # ---- The app ------------------------------------------------------------------------------------
 
+def compile_app(mode):
+    """With the baseline profile (as a store install would: profileinstaller writes it, then the app is
+    compiled speed-profile) or without any ahead-of-time code."""
+    if mode == "profile":
+        adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.android.MainActivity")
+        time.sleep(2)
+        out = adb("shell", "am", "broadcast", "-a", "androidx.profileinstaller.action.INSTALL_PROFILE",
+                  "-n", PACKAGE + "/androidx.profileinstaller.ProfileInstallReceiver")
+        log("profileinstaller: " + out.strip().splitlines()[-1])
+        adb("shell", "am", "force-stop", PACKAGE)
+        log(adb("shell", "cmd", "package", "compile", "-f", "-m", "speed-profile", PACKAGE).strip())
+    else:
+        log(adb("shell", "cmd", "package", "compile", "-f", "-m", "verify", PACKAGE).strip())
+
+
 def apk_for(build_type):
     d = os.path.join(APP_ROOT, "androidApp", "build", "outputs", "apk", build_type)
     if os.path.isdir(d):
@@ -391,6 +410,8 @@ def main():
     p.add_argument("--only", choices=["idle", "playing"])
     p.add_argument("--out")
     p.add_argument("--shots")
+    p.add_argument("--compile", choices=["profile", "none"])
+    p.add_argument("--lists-only", action="store_true")
     a = p.parse_args()
     FLINGS = a.flings
     global SHOTS
@@ -404,6 +425,8 @@ def main():
         server = Server(base, json.load(f))
     server.sign_in()
     server.make_lists(a.entries, a.rooms)
+    if a.lists_only:
+        return
 
     port = urllib.parse.urlparse(base).port
     adb("reverse", "tcp:%d" % port, "tcp:%d" % port)
@@ -413,10 +436,12 @@ def main():
         apk = a.apk or apk_for(a.build_type)
         log("installing " + os.path.basename(apk))
         adb("install", "-r", "-d", apk)
+    if a.compile:
+        compile_app(a.compile)
     screen = Screen()
     sign_in(screen, server, device_base)
 
-    out = {"buildType": a.build_type, "device": adb("shell", "getprop", "ro.product.model").strip(), "results": {}}
+    out = {"buildType": a.build_type, "compile": a.compile, "device": adb("shell", "getprop", "ro.product.model").strip(), "results": {}}
     if a.only != "playing":
         out["results"]["idle"] = scenarios(screen, None)
 

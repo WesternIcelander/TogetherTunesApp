@@ -33,3 +33,5 @@ include(":shared")
 include(":ui-compose")
 include(":androidApp")
 include(":desktopApp")
+// Generates the Android app's baseline profile on an emulator (`tools/android-baselineprofile.sh`).
+include(":baselineprofile")

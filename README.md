@@ -9,6 +9,7 @@ All logic lives in one Kotlin Multiplatform module, `shared/`.
 | `shared/` | Kotlin Multiplatform: API client, auth, room client, sync engine, offline storage, view models. No UI. |
 | `ui-compose/` | Compose Multiplatform screens shared by the Android and desktop apps. |
 | `androidApp/` | The Android app (Compose, Media3 / ExoPlayer). |
+| `baselineprofile/` | Generates the Android app's baseline profile on an emulator (`tools/android-baselineprofile.sh`). |
 | `desktopApp/` | The Windows / Linux desktop app (Compose Desktop, libmpv). |
 | `apple/` | The iOS and macOS apps (SwiftUI, AVFoundation); the Xcode project is generated from `apple/project.yml`. |
 | `build-logic/` | Gradle build logic (the UI strings check, the test server service). |
@@ -22,6 +23,11 @@ All from the repository root:
 
 - **Shared module tests:** `./gradlew :shared:jvmTest` (fast), `./gradlew :shared:allTests` (every target, including the iOS simulator).
 - **Android:** `./gradlew :androidApp:assembleDebug`, install with `./gradlew :androidApp:installDebug` on a running emulator.
+  The `profile` build (`./gradlew :androidApp:installProfile`, or `tools/install-device.sh android --profile`) is
+  release-like (R8, not debuggable) and is the one to judge smoothness with. Its baseline profile
+  (`androidApp/src/main/generated/baselineProfiles/`, committed) is regenerated with
+  `tools/android-baselineprofile.sh` on a running emulator; scrolling is measured with
+  `tools/testserver.sh -- /usr/bin/python3 -I tools/android-scrollperf.py [--compile profile|none]`.
 - **Desktop:** `./gradlew :desktopApp:run`; installers with `./gradlew :desktopApp:packageDistributionForCurrentOS`.
   Until A4 every app opens on the A3 debug screen (add a server, sign in, pick a room, listen with the debug overlay).
   The desktop app keeps its data in Application Support / `%APPDATA%` / `$XDG_DATA_HOME`, or in
