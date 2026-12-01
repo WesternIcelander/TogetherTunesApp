@@ -98,6 +98,8 @@ class MainActivity : ComponentActivity() {
         )
         app = model
         model.start()
+        // A link that started the app (waits for the server list; PLAN.md A9 "Links into the app").
+        if (savedInstanceState == null) openLink(intent)
         // Wi-Fi ↔ mobile data: the room checks its socket at once and measures the clock again (PLAN.md A9 "Lifecycle").
         networkChanges = io.siggi.togethertunes.android.device.NetworkChanges(
             this, android.os.Handler(mainLooper), onChange = { model.onNetworkChanged() },
@@ -144,6 +146,19 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /** A `togethertunes://` link opened in another app while the app runs. */
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        openLink(intent)
+    }
+
+    private fun openLink(intent: android.content.Intent?) {
+        if (intent?.action != android.content.Intent.ACTION_VIEW) return
+        val link = intent.dataString ?: return
+        app?.openExternalLink(link)
     }
 
     override fun onStart() {

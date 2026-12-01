@@ -261,6 +261,7 @@ private fun DropSongMenu(drop: SearchDropViewModel, row: LibraryRow, wide: Boole
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
     val uri = LocalUriHandler.current
+    val share = io.siggi.togethertunes.ui.rooms.rememberShareText()
     DropdownMenu(expanded = menu != null, onDismissRequest = songs::closeMenu, modifier = Modifier.testTag("search.drop.menu")) {
         for ((i, entry) in menu?.entries.orEmpty().withIndex()) {
             DropdownMenuItem(
@@ -276,6 +277,7 @@ private fun DropSongMenu(drop: SearchDropViewModel, row: LibraryRow, wide: Boole
                             },
                         )
                         is SongEffect.OpenUrl -> openUrl(uri, effect.url)
+                        is SongEffect.Share -> share?.invoke(effect.text)
                         null -> Unit
                     }
                 },

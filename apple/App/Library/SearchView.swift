@@ -260,6 +260,8 @@ private struct SearchSuggestions: View {
         switch onEnum(of: effect) {
         case .copy(let c):
             songs.copied(ok: copyToClipboard(c.text))
+        case .share(let s):
+            DispatchQueue.main.async { shareText(s.text) }
         case .openUrl(let o):
             if let url = URL(string: o.url) { openURL(url) }
         }

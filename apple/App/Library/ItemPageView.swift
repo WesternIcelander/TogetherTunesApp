@@ -337,7 +337,9 @@ private struct ItemReadyPage: View {
             ForEach(s.actions, id: \.self) { a in
                 Button(role: a == .purge || a == .deleteRecord ? .destructive : nil) {
                     page.run { vm in
-                        if let link = vm.act(action: a) { vm.copied(ok: copyToClipboard(link)) }
+                        if let link = vm.act(action: a) {
+                            if a == .share { shareText(link) } else { vm.copied(ok: copyToClipboard(link)) }
+                        }
                     }
                 } label: {
                     Text(s.labelOf(a: a))

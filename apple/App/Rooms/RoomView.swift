@@ -274,6 +274,12 @@ struct RequestPartsRows: View {
                             Button(q.label) { quickOutput(q) }
                                 .buttonStyle(.bordered)
                                 .accessibilityIdentifier("rv.output." + q.kind)
+                            // The app's addition: Share beside Copy link.
+                            if q.action != .turnOn, let label = q.shareLabel {
+                                Button(label) { shareText(q.url ?? "") }
+                                    .buttonStyle(.bordered)
+                                    .accessibilityIdentifier("rv.output." + q.kind + ".share")
+                            }
                         }
                     }
                     .padding(.vertical, 4)

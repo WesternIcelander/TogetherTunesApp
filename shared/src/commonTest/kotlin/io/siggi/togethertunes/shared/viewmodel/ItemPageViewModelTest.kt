@@ -222,6 +222,18 @@ class ItemPageViewModelTest {
     }
 
     @Test
+    fun shareShowsBesideCopyLinkWhereTheSystemHasAShareSheet() {
+        val scope = TestScope(UnconfinedTestDispatcher())
+        val api = FakeItems(item())
+        val vm = ItemPageViewModel("i1", api, scope, host, timeText = { "T$it" }, pollMs = 2000, canShare = true).also { it.start() }
+        assertEquals(listOf(ItemAction.ADD_TO_LIBRARY, ItemAction.COPY_LINK, ItemAction.SHARE), vm.state.value.actions)
+        assertEquals("Share…", vm.state.value.labelOf(ItemAction.SHARE))
+        assertEquals("https://tt.example/items/i1", vm.act(ItemAction.SHARE))
+        assertEquals(emptyList(), api.calls)
+        vm.close()
+    }
+
+    @Test
     fun removingAsksWhenThePlaylistsHoldItAndAddingAsksForATypeWhenNeeded() {
         val scope = TestScope(UnconfinedTestDispatcher())
         val api = FakeItems(item(you = ItemYou(inLibrary = true)))

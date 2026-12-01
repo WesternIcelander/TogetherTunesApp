@@ -64,6 +64,9 @@ enum class ItemAction(val label: String) {
     FETCH_AND_ADD("Fetch again and add to my library"),
     REMOVE_FROM_LIBRARY("Remove from my library"),
     COPY_LINK("Copy link"),
+
+    /** The system's share sheet with the page's link (where the platform has one; the app's addition). */
+    SHARE("Share…"),
     RETRY("Retry"),
     PIN("Pin"),
     UNPIN("Unpin"),
@@ -210,6 +213,8 @@ class ItemPageViewModel(
     private val undoTimeText: (Long) -> String = ::undoTimeNow,
     toolsTickMs: Long = ItemTools.TICK_MS,
     toolsSearchDelayMs: Long = ItemTools.SEARCH_DELAY_MS,
+    /** Share shows beside Copy link (the platform has a share sheet). */
+    private val canShare: Boolean = io.siggi.togethertunes.shared.getPlatform().canShare,
 ) {
     private val mutableState = MutableStateFlow(ItemPageState(id))
 
@@ -267,12 +272,15 @@ class ItemPageViewModel(
 
     // ---- Actions ----
 
-    /** An action button. Copy link returns the URL to copy (then call [copied]); the others return null. */
+    /**
+     * An action button. Copy link returns the URL to copy (then call [copied]), Share the URL for the system's share
+     * sheet; the others return null.
+     */
     fun act(action: ItemAction): String? {
         val it = item ?: return null
         if (closed || mutableState.value.working) return null
         when (action) {
-            ItemAction.COPY_LINK -> return api.absoluteUrl(route.path)
+            ItemAction.COPY_LINK, ItemAction.SHARE -> return api.absoluteUrl(route.path)
             ItemAction.ADD_TO_LIBRARY, ItemAction.FETCH_AND_ADD -> {
                 classifyFor = null
                 classifyAsked = false
@@ -695,6 +703,7 @@ class ItemPageViewModel(
             add(if (i.status == ItemStatus.PURGED && i.source == ItemSource.YOUTUBE) ItemAction.FETCH_AND_ADD else ItemAction.ADD_TO_LIBRARY)
         }
         add(ItemAction.COPY_LINK)
+        if (canShare) add(ItemAction.SHARE)
         if (i.you.canRetry) add(ItemAction.RETRY)
         if (i.you.canPin) add(if (i.pinned != null) ItemAction.UNPIN else ItemAction.PIN)
         if (i.undo != null) add(ItemAction.UNDO)

@@ -339,6 +339,11 @@ class FrameViewModel(
     jobsApi: io.siggi.togethertunes.shared.jobs.JobsApi? = null,
     /** The servers and accounts screen (null: not in the account menu). */
     private val onServers: (() -> Unit)? = null,
+    /**
+     * Opens a pasted link across the servers added here (the app's [AppViewModel.openLink]); null when it opened,
+     * else why not. Null: only links of this server ([openLink] without a base: paths).
+     */
+    private val onOpenLink: ((String) -> String?)? = null,
     /** Administration's server calls (null: Administration shows only its title). */
     adminApi: io.siggi.togethertunes.shared.admin.AdminApi? = null,
     /** Where Administration remembers an unfinished zip upload (per account). */
@@ -1148,6 +1153,10 @@ class FrameViewModel(
         override fun isThisRoom(ref: String): Boolean = this@FrameViewModel.isThisRoom(ref)
         override fun navigate(route: Route) = this@FrameViewModel.navigate(route)
         override fun created(room: Room) = newRoom(room)
+        override fun openLink(link: String): String? {
+            onOpenLink?.let { return it(link) }
+            return if (this@FrameViewModel.openLink(link)) null else AppViewModel.NOT_A_LINK
+        }
     }
 
     /** The ref the Room tab's This Room shows: the room open here or being joined (not local alone mode). */

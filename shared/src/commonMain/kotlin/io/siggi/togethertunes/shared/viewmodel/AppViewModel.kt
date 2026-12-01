@@ -56,6 +56,10 @@ import io.siggi.togethertunes.shared.auth.AppLogin
 import io.siggi.togethertunes.shared.servers.FileServerListStorage
 import io.siggi.togethertunes.shared.servers.ServerChecker
 import io.siggi.togethertunes.shared.servers.ServerList
+import io.siggi.togethertunes.shared.nav.AppLinks
+import io.siggi.togethertunes.shared.nav.LinkServer
+import io.siggi.togethertunes.shared.nav.LinkTarget
+import io.siggi.togethertunes.shared.nav.Route
 import io.siggi.togethertunes.shared.session.AccountSession
 import io.siggi.togethertunes.shared.session.SessionManager
 import io.siggi.togethertunes.shared.session.SessionState
@@ -253,6 +257,20 @@ class AppViewModel(
     /** Each account's place in the app (the frame's history), kept while switching between accounts. */
     private val navigators = HashMap<AccountKey, Navigator>()
 
+    /** The screen a link leads to on an account being switched to ([openLink]); its frame opens there. */
+    private val pendingRoutes = HashMap<AccountKey, Route>()
+
+    /** The server list was read ([start]): links can be resolved. */
+    private var listLoaded = false
+
+    /** A link the system handed over before the server list was read; opened once it is. */
+    private var pendingLink: String? = null
+
+    private val mutableLinkMessage = MutableStateFlow<String?>(null)
+
+    /** Why a link the system handed over ([openExternalLink]) couldn't be opened; an alert until [dismissLinkMessage]. */
+    val linkMessage: StateFlow<String?> = mutableLinkMessage.asStateFlow()
+
     private val mutableInUse = MutableStateFlow<AccountKey?>(null)
 
     /** The account the frame shows, or null while signing in. */
@@ -318,6 +336,61 @@ class AppViewModel(
         }
     }
 
+    /**
+     * A link the system handed over (a `togethertunes://` link opened in another app, the desktop app started with
+     * one): opened as [openLink], also when it comes before the server list was read (it waits for it); a problem
+     * shows in [linkMessage].
+     */
+    fun openExternalLink(link: String) {
+        if (!listLoaded) {
+            pendingLink = link
+            return
+        }
+        openLink(link)?.let { mutableLinkMessage.value = it }
+    }
+
+    /** The link alert's OK. */
+    fun dismissLinkMessage() {
+        mutableLinkMessage.value = null
+    }
+
+    /**
+     * Opens [link] (a `togethertunes://` link, a web URL of a server added here, or a path on the server in use;
+     * [AppLinks.resolve]): on the account in use its screen shows at once; on another server (or another account
+     * of it) the app switches to that server's account in use, whose frame opens on that screen (a room's link
+     * joins the room there). Null when it opened (or was the sign-in's redirect), else why it couldn't: not a
+     * link to a screen, a server that isn't added here, or one with no account signed in.
+     */
+    fun openLink(link: String): String? {
+        val list = serverList.state.value
+        val current = mutableInUse.value?.serverId ?: list.activeServerId
+        return when (val target = AppLinks.resolve(link, list.servers.map { LinkServer(it.id, it.baseUrl) }, current)) {
+            LinkTarget.Ignored -> null
+            LinkTarget.NotAScreen -> NOT_A_LINK
+            is LinkTarget.UnknownServer -> unknownServer(target.address)
+            is LinkTarget.Screen -> {
+                val server = list.server(target.serverId) ?: return NOT_A_LINK
+                val account = server.activeAccount?.takeIf { it.signedOut == null }
+                    ?: server.accounts.firstOrNull { it.signedOut == null }
+                    ?: return signInFirst(server.name)
+                val key = AccountKey(server.id, account.userId)
+                val frame = (mutableScreen.value as? AppScreen.Frame)?.frame
+                if (frame != null && mutableInUse.value == key) {
+                    closeServers()
+                    frame.navigate(target.route)
+                } else {
+                    pendingRoutes[key] = target.route
+                    switching = true
+                    switchTo(server.id, account.userId)
+                }
+                null
+            }
+        }
+    }
+
+    /** [openLink] started a switch to another account (the start doesn't show the active one then). */
+    private var switching = false
+
     /** The account in use is gone (its server was removed): back to the servers and accounts screen. */
     private fun leave() {
         mutableServersOpen.value = false
@@ -337,6 +410,14 @@ class AppViewModel(
                 throw e
             } catch (_: Exception) {
                 // The sign-in screen shows the list's problem.
+            }
+            listLoaded = true
+            pendingLink?.let { link ->
+                pendingLink = null
+                switching = false
+                openLink(link)?.let { mutableLinkMessage.value = it }
+                // A link to an account: that switch shows its frame.
+                if (switching) return@launch
             }
             showActive()
         }
@@ -425,6 +506,9 @@ class AppViewModel(
         useAppearance(session)
         val shown = AccountKey(session.serverId, session.userId)
         val nav = navigators.getOrPut(shown) { Navigator() }
+        // A link's screen (openLink): the frame starts there, so a room's link joins that room.
+        pendingRoutes.remove(shown)?.let { nav.navigate(it) }
+        pendingRoutes.clear()
         lateinit var frame: FrameViewModel
         val opener = FrameRoomOpener { ref -> openRoom?.invoke(session, ref) ?: defaultRoom(session, ref) }
         frame = FrameViewModel(
@@ -460,6 +544,7 @@ class AppViewModel(
             serverAdminApi = serverAdminApi?.invoke(session),
             adminJobsApi = adminJobsApi?.invoke(session),
             onServers = { if ((mutableScreen.value as? AppScreen.Frame)?.frame === frame) openServers() },
+            onOpenLink = { link -> openLink(link) },
         )
         mutableInUse.value = shown
         mutableScreen.value = AppScreen.Frame(frame, server?.name.orEmpty())
@@ -476,6 +561,7 @@ class AppViewModel(
 
     private fun showSignIn() {
         watchJob?.cancel()
+        pendingRoutes.clear()
         mutableServersOpen.value = false
         mutableInUse.value = null
         servers.reset()
@@ -629,5 +715,20 @@ class AppViewModel(
 
         /** The debug screen's way back to the app. */
         const val CLOSE_DEBUG = "Close debug screen"
+
+        /** A link that names no screen of the app. */
+        const val NOT_A_LINK = "That isn't a link to a room or an item."
+
+        /** The heading of the alert for a link the system handed over that couldn't be opened. */
+        const val LINK_TITLE = "Couldn't open the link"
+
+        const val OK = "OK"
+
+        /** A link to a server that isn't added here. */
+        fun unknownServer(address: String): String =
+            "That link is for $address, which isn't added here. Add it in Servers and accounts, then open the link again."
+
+        /** A link to a server added here where no account is signed in. */
+        fun signInFirst(server: String): String = "Sign in on $server first, then open the link again."
     }
 }

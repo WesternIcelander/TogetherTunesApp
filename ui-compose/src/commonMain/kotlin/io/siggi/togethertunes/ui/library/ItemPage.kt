@@ -193,6 +193,7 @@ private fun Actions(s: ItemPageState, vm: ItemPageViewModel) {
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
     val uri = LocalUriHandler.current
+    val share = io.siggi.togethertunes.ui.rooms.rememberShareText()
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -203,7 +204,9 @@ private fun Actions(s: ItemPageState, vm: ItemPageViewModel) {
             OutlinedButton(
                 onClick = {
                     val copy = vm.act(a)
-                    if (copy != null) {
+                    if (copy != null && a == ItemAction.SHARE) {
+                        share?.invoke(copy)
+                    } else if (copy != null) {
                         vm.copied(
                             try {
                                 clipboard.setText(AnnotatedString(copy))

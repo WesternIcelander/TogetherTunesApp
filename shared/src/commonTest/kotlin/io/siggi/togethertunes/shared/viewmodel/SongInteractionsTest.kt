@@ -360,6 +360,8 @@ class SongInteractionsTest {
         assertEquals(SongEffect.Copy("https://tunes.example/items/i2"), songs.choose(SongMenuEntry.Song(SongAction.COPY_LINK), wide = true) { })
         songs.copied(true)
         assertEquals("Copied.", songs.state.value.notice)
+        // Share: the platform's share sheet with the same link
+        assertEquals(SongEffect.Share("https://tunes.example/items/i2"), songs.chooseFor(e.row(vm, "e2"), SongMenuEntry.Song(SongAction.SHARE), wide = true) { })
         // Open
         songs.openMenu(e.row(vm, "e2"))
         runCurrent()

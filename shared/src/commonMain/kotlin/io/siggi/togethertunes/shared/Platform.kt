@@ -5,6 +5,9 @@ import io.ktor.client.HttpClient
 /** What the shared code needs to know about the platform it runs on. */
 interface Platform {
     val name: String
+
+    /** The system has a share sheet (Android, Apple): Share shows beside Copy link. Desktop has none. */
+    val canShare: Boolean get() = false
 }
 
 expect fun getPlatform(): Platform

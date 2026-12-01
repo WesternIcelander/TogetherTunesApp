@@ -103,6 +103,12 @@ class SongRulesTest {
         assertEquals(listOf(SongAction.OPEN, SongAction.COPY_LINK, SongAction.SELECT),
             songMenu(room = false, alone = false, place = SongPlace.OTHERS_PLAYLIST))
         assertEquals("Add to Queue", SongAction.REQUEST.label)
+        // The app's Share, beside Copy link where the system has a share sheet.
+        assertEquals(listOf(SongAction.REQUEST, SongAction.OPEN, SongAction.COPY_LINK, SongAction.SHARE, SongAction.REMOVE_FROM_PLAYLIST, SongAction.SELECT),
+            songMenu(room = true, alone = false, place = SongPlace.PLAYLIST, share = true))
+        assertEquals(listOf(SongAction.REQUEST), songMenu(room = true, alone = false, place = SongPlace.ITEM, share = true), "the item page has its own")
+        assertEquals(listOf("Open", "Copy link", "Share…", "Select"),
+            songMenuEntries(room = false, alone = false, place = SongPlace.SEARCH, signedIn = true, importLinks = false, links = emptyList(), share = true).map { it.label })
     }
 
     private fun mv(id: String) = ItemLink("l$id", "music_video", LinkedItem(id, "Video $id", status = "ready", mediaType = "music_video"))

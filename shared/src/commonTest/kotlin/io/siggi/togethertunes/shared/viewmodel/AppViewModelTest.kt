@@ -302,6 +302,79 @@ class AppViewModelTest {
     }
 
     @Test
+    fun linksOpenTheirScreenOnTheirServersAccountSwitchingWhereNeeded() = runTest {
+        val f = Fixture()
+        val app = f.app()
+        f.onVm { app.start() }
+        val alice = f.signIn(app).frame
+        val s1 = f.list.state.value.servers.single().id
+        f.onVm { app.openServers() }
+        val bob = f.signIn(app, "other.example", "bob").frame
+        val s2 = f.list.state.value.servers.first { it.baseUrl == "https://other.example" }.id
+        assertEquals(AccountKey(s2, "u2"), app.inUse.value)
+
+        // A link to the other server: Alice's frame opens on the item.
+        var problem: String? = "not called"
+        f.onVm { problem = app.openLink("togethertunes://tunes.example/items/i1") }
+        assertEquals(null, problem)
+        val aliceAgain = f.await<AppScreen.Frame>(app) { it.frame !== bob }.frame
+        assertEquals(AccountKey(s1, "u1"), app.inUse.value)
+        assertTrue(aliceAgain.nav === alice.nav, "her own place, with the link's screen on top")
+        assertEquals(io.siggi.togethertunes.shared.nav.Route.Item("i1"), aliceAgain.nav.state.value.route)
+
+        // A path, and the web URL of the server in use: the same frame shows it.
+        f.onVm { problem = app.openLink("/search?q=road") }
+        assertEquals(null, problem)
+        assertEquals(io.siggi.togethertunes.shared.nav.Route.Search("road"), aliceAgain.nav.state.value.route)
+        f.onVm { problem = app.openLink(" https://TUNES.example/liked ") }
+        assertEquals(io.siggi.togethertunes.shared.nav.Route.Liked, aliceAgain.nav.state.value.route)
+        assertTrue(app.screen.value.let { it is AppScreen.Frame && it.frame === aliceAgain })
+
+        // What can't be opened says why, and nothing changes.
+        f.onVm { problem = app.openLink("https://elsewhere.example/rooms/lounge") }
+        assertEquals(AppViewModel.unknownServer("elsewhere.example"), problem)
+        f.onVm { problem = app.openLink("https://tunes.example/api/me") }
+        assertEquals(AppViewModel.NOT_A_LINK, problem)
+        f.onVm { problem = app.openLink("lounge") }
+        assertEquals(AppViewModel.NOT_A_LINK, problem)
+        // The sign-in's redirect is the login launcher's: ignored.
+        f.onVm { problem = app.openLink("togethertunes://auth/callback?code=x&state=y") }
+        assertEquals(null, problem)
+        assertEquals(io.siggi.togethertunes.shared.nav.Route.Liked, aliceAgain.nav.state.value.route)
+
+        // A link handed over by the system: a problem shows as the alert's text until it is dismissed.
+        f.onVm { app.openExternalLink("togethertunes://elsewhere.example/items/i2") }
+        assertEquals(AppViewModel.unknownServer("elsewhere.example"), app.linkMessage.value)
+        f.onVm { app.dismissLinkMessage() }
+        assertEquals(null, app.linkMessage.value)
+
+        // From Alice's Rooms tab, Bob's server: his frame opens on the playlist.
+        f.onVm {
+            aliceAgain.roomsList.showOpenLink()
+            aliceAgain.roomsList.editOpenLink("https://other.example/playlists/p1")
+            aliceAgain.roomsList.submitOpenLink()
+        }
+        assertEquals(null, aliceAgain.roomsList.state.value.openLink, "the dialog closed")
+        val bobAgain = f.await<AppScreen.Frame>(app) { it.frame !== aliceAgain }.frame
+        assertEquals(AccountKey(s2, "u2"), app.inUse.value)
+        assertEquals(io.siggi.togethertunes.shared.nav.Route.Playlist("p1"), bobAgain.nav.state.value.route)
+        f.onVm { app.close() }
+
+        // A link the system hands over before the list is read (a cold start): it waits, then opens Alice's frame there.
+        val cold = f.app()
+        f.onVm {
+            cold.openExternalLink("togethertunes://tunes.example/items/i3")
+            cold.start()
+        }
+        val opened = f.await<AppScreen.Frame>(cold)
+        assertEquals(AccountKey(s1, "u1"), cold.inUse.value)
+        assertEquals(io.siggi.togethertunes.shared.nav.Route.Item("i3"), opened.frame.nav.state.value.route)
+        assertEquals(null, cold.linkMessage.value)
+        f.onVm { cold.close() }
+        f.close()
+    }
+
+    @Test
     fun aRefusedAccountShowsSignedOutAndSignsInAgain() = runTest {
         val f = Fixture()
         val app = f.app()

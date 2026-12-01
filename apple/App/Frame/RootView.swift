@@ -17,6 +17,15 @@ struct RootView: View {
             .onChange(of: scenePhase) { phase in
                 if phase == .active { app.onForeground() }
             }
+            // A link the system handed over that couldn't be opened (PLAN.md A9 "Links into the app").
+            .alert(
+                AppViewModel.companion.LINK_TITLE,
+                isPresented: Binding(get: { app.linkMessage != nil }, set: { if !$0 { app.dismissLinkMessage() } })
+            ) {
+                Button(AppViewModel.companion.OK) { app.dismissLinkMessage() }
+            } message: {
+                Text(app.linkMessage ?? "")
+            }
             #if os(iOS)
             .statusBarHidden(app.fullscreen)
             #endif
@@ -84,6 +93,13 @@ struct FrameView: View {
 
     var body: some View {
         content
+            // The Rooms tab's Open link (PLAN.md A9 "Links into the app"), whichever layout shows the list.
+            .sheet(isPresented: Binding(
+                get: { model.rooms.openLink != nil },
+                set: { if !$0 { model.roomsRun { $0.closeOpenLink() } } }
+            )) {
+                OpenLinkSheet(model: model)
+            }
             #if DEBUG
             .onAppear { TokenSignInCheck.openLink(on: model.viewModel) }
             #endif

@@ -222,6 +222,7 @@ private fun SongMenu(row: LibraryRow, songState: SongInteractionState, songs: So
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
     val uri = LocalUriHandler.current
+    val share = io.siggi.togethertunes.ui.rooms.rememberShareText()
     DropdownMenu(expanded = menu != null, onDismissRequest = { songs.closeMenu() }, offset = offset, modifier = Modifier.testTag("songmenu")) {
         for ((i, entry) in menu?.entries.orEmpty().withIndex()) {
             DropdownMenuItem(
@@ -236,6 +237,7 @@ private fun SongMenu(row: LibraryRow, songState: SongInteractionState, songs: So
                                 false
                             },
                         )
+                        is SongEffect.Share -> share?.invoke(effect.text)
                         is SongEffect.OpenUrl -> try {
                             uri.openUri(effect.url)
                         } catch (_: Exception) {

@@ -28,6 +28,7 @@ struct TogetherTunesApp: App {
         // One native window: a second one would be a second player in the same room.
         Window(FrameViewModel.companion.APP_NAME, id: "main") {
             root.frame(minWidth: 640, minHeight: 480)
+                .onOpenURL { app.openURL($0) }
                 .environment(\.discordStatus, app.discord)
                 // The Discord status's first-time question (asked once, when Discord is first seen).
                 .discordStatusPrompt(app.discord)
@@ -46,6 +47,7 @@ struct TogetherTunesApp: App {
         #else
         WindowGroup {
             root
+                .onOpenURL { app.openURL($0) }
         }
         .commands {
             SidebarToggleCommands(app: app)

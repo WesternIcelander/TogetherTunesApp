@@ -60,6 +60,7 @@ class OutputRulesTest {
         assertEquals("https://x/live/a/index.m3u8", owner[2].url)
         assertTrue(owner.all { it.label.isNotEmpty() })
         assertEquals(listOf("Copy stream link", "Turn on .ts", "Copy HLS link", "Turn on MP3"), owner.map { it.label })
+        assertEquals(listOf("Share stream link", null, "Share HLS link", null), owner.map { it.shareLabel })
         // Moderators can't switch outputs: only the links.
         assertEquals(listOf("rtmp", "hls"), quickOutputs(rows, on, false, "https://viewer.example/abc").map { it.kind })
         // RTMP on without a viewer URL: nothing to copy; RTMP missing: set up in Manage Room, no Turn on.

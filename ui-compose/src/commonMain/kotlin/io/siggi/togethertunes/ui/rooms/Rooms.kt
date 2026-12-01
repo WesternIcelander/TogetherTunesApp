@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -39,6 +40,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.siggi.togethertunes.shared.alone.LeaveChoice
@@ -47,6 +49,7 @@ import io.siggi.togethertunes.shared.nav.Route
 import io.siggi.togethertunes.shared.viewmodel.CreateRoomField
 import io.siggi.togethertunes.shared.viewmodel.FrameViewModel
 import io.siggi.togethertunes.shared.viewmodel.NewRoomForm
+import io.siggi.togethertunes.shared.viewmodel.OpenLinkForm
 import io.siggi.togethertunes.shared.viewmodel.RoomListRules
 import io.siggi.togethertunes.shared.viewmodel.RoomRow
 import io.siggi.togethertunes.shared.viewmodel.RoomsState
@@ -54,7 +57,7 @@ import io.siggi.togethertunes.shared.viewmodel.RoomsViewModel
 import io.siggi.togethertunes.shared.viewmodel.RoomsViewModel.Companion as T
 import io.siggi.togethertunes.ui.frame.FrameIcons
 
-// The room list (ui.md "Layout (desktop)": the sidebar's Rooms tab with "New Room +", a search box and the
+// The room list (ui.md "Layout (desktop)": the sidebar's Rooms tab with "New Room +" (and the app's Open link), a search box and the
 // rooms with their listener counts) and the Rooms screen (the web's rooms view: New Room's form, the search
 // and every room with its owner, visibility, control, your role and listeners, Load more), on the shared
 // RoomsViewModel. Leave's fork / restore question is a native dialog.
@@ -86,12 +89,17 @@ fun LazyListScope.roomListItems(
     tagPrefix: String,
     row: @Composable (RoomRow) -> Unit,
 ) {
-    if (state.canCreate) {
-        item(key = "rooms.new") {
-            TextButton(onClick = vm::openNewRoom, modifier = Modifier.padding(horizontal = 4.dp).testTag("$tagPrefix.newRoom")) {
-                Text(T.NEW_ROOM + " +")
+    item(key = "rooms.new") {
+        Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (state.canCreate) {
+                TextButton(onClick = vm::openNewRoom, modifier = Modifier.testTag("$tagPrefix.newRoom")) {
+                    Text(T.NEW_ROOM + " +")
+                }
             }
+            // The app's addition: a room or item URL pasted (the app has no address bar).
+            TextButton(onClick = vm::showOpenLink, modifier = Modifier.testTag("$tagPrefix.openLink")) { Text(T.OPEN_LINK) }
         }
+        OpenLinkDialog(state.openLink, vm)
     }
     item(key = "rooms.search") {
         RoomSearchField(state, vm, Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), "$tagPrefix.search")
@@ -236,6 +244,40 @@ private fun Choice(label: String, choices: List<Pair<String, String>>, value: St
         }
         error?.let { e -> Text(e, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
     }
+}
+
+/** Open link's dialog: the link field (Return opens), the hint or why it couldn't be opened, Open and Cancel. */
+@Composable
+fun OpenLinkDialog(form: OpenLinkForm?, vm: RoomsViewModel) {
+    if (form == null) return
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        try {
+            focus.requestFocus()
+        } catch (_: IllegalStateException) {
+            // Not on screen yet.
+        }
+    }
+    AlertDialog(
+        onDismissRequest = vm::closeOpenLink,
+        title = { Text(T.OPEN_LINK) },
+        text = {
+            OutlinedTextField(
+                value = form.text,
+                onValueChange = vm::editOpenLink,
+                label = { Text(T.OPEN_LINK_LABEL) },
+                singleLine = true,
+                isError = form.error != null,
+                supportingText = { Text(form.error ?: T.OPEN_LINK_HINT, modifier = Modifier.testTag("openLink.message")) },
+                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+                keyboardActions = KeyboardActions(onGo = { vm.submitOpenLink() }),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("openLink.field"),
+            )
+        },
+        confirmButton = { TextButton(onClick = vm::submitOpenLink, modifier = Modifier.testTag("openLink.open")) { Text(T.OPEN) } },
+        dismissButton = { TextButton(onClick = vm::closeOpenLink, modifier = Modifier.testTag("openLink.cancel")) { Text(T.CANCEL) } },
+        modifier = Modifier.testTag("openLink"),
+    )
 }
 
 /**

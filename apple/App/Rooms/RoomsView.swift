@@ -53,6 +53,14 @@ struct RoomListRows<Row: View>: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier(prefix + ".newRoom")
         }
+        // The app's addition: a room or item URL pasted (the app has no address bar). The sheet is the frame's.
+        Button { model.roomsRun { $0.showOpenLink() } } label: {
+            Text(RT.OPEN_LINK).foregroundColor(.accentColor).lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(prefix + ".openLink")
         RoomSearchField(model: model, id: prefix + ".search")
         ForEach(s.rows, id: \.id) { r in row(r) }
         if let status = s.status {
@@ -63,6 +71,85 @@ struct RoomListRows<Row: View>: View {
                 .disabled(s.loadingMore)
                 .accessibilityIdentifier(prefix + ".more")
         }
+    }
+}
+
+/// Open link's sheet (`RoomsState.openLink`): the link field (Return opens), the hint or why it couldn't be opened, Open
+/// and Cancel. A link elsewhere switches to that server's account (the shared `AppViewModel.openLink`).
+struct OpenLinkSheet: View {
+    @ObservedObject var model: FrameModel
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        #if os(iOS)
+        NavigationView {
+            Form { fields }
+                .navigationTitle(RT.OPEN_LINK)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(RT.CANCEL) { close() }.accessibilityIdentifier("openLink.cancel")
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(RT.OPEN) { submit() }.accessibilityIdentifier("openLink.open")
+                    }
+                }
+        }
+        .navigationViewStyle(.stack)
+        .onAppear { focusSoon() }
+        #else
+        VStack(alignment: .leading, spacing: 12) {
+            Text(RT.OPEN_LINK).font(.headline)
+            fields
+            HStack {
+                Spacer()
+                Button(RT.CANCEL) { close() }
+                    .keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("openLink.cancel")
+                Button(RT.OPEN) { submit() }
+                    .keyboardShortcut(.defaultAction)
+                    .accessibilityIdentifier("openLink.open")
+            }
+        }
+        .padding(20)
+        .frame(width: 460)
+        .onAppear { focusSoon() }
+        #endif
+    }
+
+    @ViewBuilder
+    private var fields: some View {
+        let f = model.rooms.openLink
+        VStack(alignment: .leading, spacing: 6) {
+            TextField(RT.OPEN_LINK_LABEL, text: Binding(
+                get: { model.rooms.openLink?.text ?? "" },
+                set: { t in model.roomsRun { $0.editOpenLink(text: t) } }
+            ))
+            .focused($focused)
+            .disableAutocorrection(true)
+            #if os(iOS)
+            .textInputAutocapitalization(.never)
+            .keyboardType(.URL)
+            .submitLabel(.go)
+            #else
+            .textFieldStyle(.roundedBorder)
+            #endif
+            .onSubmit { submit() }
+            .accessibilityIdentifier("openLink.field")
+            Text(f?.error ?? RT.OPEN_LINK_HINT)
+                .font(.caption)
+                .foregroundColor(f?.error != nil ? .red : .secondary)
+                .accessibilityIdentifier("openLink.message")
+        }
+    }
+
+    private func submit() { model.roomsRun { $0.submitOpenLink() } }
+
+    private func close() { model.roomsRun { $0.closeOpenLink() } }
+
+    private func focusSoon() {
+        // After the sheet is shown (a focus asked for while it slides in is lost).
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { focused = true }
     }
 }
 

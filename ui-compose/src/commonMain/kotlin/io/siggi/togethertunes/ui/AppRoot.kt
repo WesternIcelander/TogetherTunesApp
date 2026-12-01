@@ -88,6 +88,16 @@ fun AppRoot(
             }
         }
     }
+    // A link the system handed over that couldn't be opened (PLAN.md A9 "Links into the app").
+    val linkMessage by app.linkMessage.collectAsState()
+    linkMessage?.let { m ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = app::dismissLinkMessage,
+            title = { Text(AppViewModel.LINK_TITLE) },
+            text = { Text(m, modifier = Modifier.testTag("app.linkMessage")) },
+            confirmButton = { TextButton(onClick = app::dismissLinkMessage, modifier = Modifier.testTag("app.linkMessage.ok")) { Text(AppViewModel.OK) } },
+        )
+    }
 }
 
 /**

@@ -75,6 +75,9 @@ sealed class SongEffect {
 
     /** Open [url] in the system browser (an external link). */
     data class OpenUrl(val url: String) : SongEffect()
+
+    /** Show the system's share sheet with [text] (the item's link). */
+    data class Share(val text: String) : SongEffect()
 }
 
 /** What the list's interactions show. */
@@ -120,6 +123,8 @@ class SongInteractions(
     private val reload: () -> Unit = {},
     /** The menu offers Select (not in the search field's dropdown). */
     private val canSelect: Boolean = true,
+    /** The menu offers Share beside Copy link (the platform has a share sheet). */
+    private val canShare: Boolean = io.siggi.togethertunes.shared.getPlatform().canShare,
 ) {
     private val selection = RowSelection()
     private var anchor: String? = null
@@ -392,6 +397,7 @@ class SongInteractions(
                 SongAction.QUEUE -> scope.launch { addOne(item, DoubleClickAction.QUEUE, OPEN_ROOM_FIRST_DOUBLE) }
                 SongAction.OPEN -> open(row.route)
                 SongAction.COPY_LINK -> return SongEffect.Copy(api.absoluteUrl(row.route.path))
+                SongAction.SHARE -> return SongEffect.Share(api.absoluteUrl(row.route.path))
                 SongAction.REMOVE_FROM_PLAYLIST, SongAction.UNLIKE, SongAction.REMOVE_FROM_LIBRARY -> remove(row, entry.action)
                 SongAction.SELECT -> {
                     if (!wide) update { it.copy(selecting = true) }
@@ -431,6 +437,7 @@ class SongInteractions(
             signedIn = host?.signedIn == true,
             importLinks = host?.canImportLinks == true && linked != null,
             links = linked.orEmpty(),
+            share = canShare,
         ).filter { e ->
             // Remove from playlist needs the entry (a playlist's row).
             !(e is SongMenuEntry.Song && e.action == SongAction.REMOVE_FROM_PLAYLIST && row.entryId == null) &&

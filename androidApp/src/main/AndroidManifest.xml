@@ -32,13 +32,30 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.TogetherTunes">
         <!-- Handles configuration changes itself (Compose relayouts), so turning the device doesn't leave the room. -->
+        <!-- singleTask: a link opened in another app (below) comes to the one window (onNewIntent), never a second
+             one that would join a room again. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|uiMode|density|navigation">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Links into the app: togethertunes://<server>[/<prefix>]/rooms/… and …/items/… (the server's web URL with
+                 the app's scheme). Paths only, so the sign-in's togethertunes://auth/callback stays AuthRedirectActivity's.
+                 PatternMatcher doesn't backtrack: the patterns cover a one-segment prefix. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="togethertunes" />
+                <data android:host="*" />
+                <data android:pathPrefix="/rooms/" />
+                <data android:pathPrefix="/items/" />
+                <data android:pathPattern=".*/.*/rooms/.*" />
+                <data android:pathPattern=".*/.*/items/.*" />
             </intent-filter>
         </activity>
 

@@ -28,6 +28,8 @@ data class QuickOutput(
     val rowId: String? = null,
     /** Copy link: the URL to copy (a capability for private rooms: never logged). */
     val url: String? = null,
+    /** Copy link: the text of the Share button beside it, where the system has a share sheet (the app's addition). */
+    val shareLabel: String? = null,
 )
 
 /**
@@ -43,7 +45,7 @@ fun quickOutputs(rows: List<OutputRow>, serverOn: (String) -> Boolean, owner: Bo
         val name = QUICK_OUTPUT_LABELS[kind] ?: kind
         if (row != null && row.active) {
             val url = if (kind == "rtmp") rtmpPlayback else row.url
-            if (!url.isNullOrEmpty()) out += QuickOutput(kind, QuickOutputAction.COPY, "Copy $name link", url = url)
+            if (!url.isNullOrEmpty()) out += QuickOutput(kind, QuickOutputAction.COPY, "Copy $name link", url = url, shareLabel = "Share $name link")
             continue
         }
         if (!owner) continue

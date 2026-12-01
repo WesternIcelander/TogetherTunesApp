@@ -6,6 +6,7 @@ import platform.Foundation.NSProcessInfo
 
 private class ApplePlatform : Platform {
     override val name: String = NSProcessInfo.processInfo.operatingSystemVersionString
+    override val canShare: Boolean = true
 }
 
 actual fun getPlatform(): Platform = ApplePlatform()

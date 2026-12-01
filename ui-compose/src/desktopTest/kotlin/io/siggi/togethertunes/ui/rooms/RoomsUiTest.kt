@@ -76,6 +76,11 @@ class RoomsUiTest {
         override fun created(room: Room) {
             created += room
         }
+        val links = mutableListOf<String>()
+        override fun openLink(link: String): String? {
+            links += link
+            return if (link.contains("elsewhere")) "Not here" else null
+        }
     }
 
     private class Actions(val rec: WideFrameTest.Recorder, override val rooms: RoomsViewModel) : FrameActions by rec {
@@ -95,6 +100,35 @@ class RoomsUiTest {
     )
 
     private val progress = PlayerProgress()
+
+    @Test
+    fun openLinkInTheSidebarsRoomsTabTakesAPastedLink() = runDesktopComposeUiTest(width = 1280, height = 800) {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val host = Host()
+        val vm = RoomsViewModel(FakeApi(), scope, host, debounceMs = 0)
+        vm.load()
+        val actions = Actions(WideFrameTest.Recorder(), vm)
+        setContent { TogetherTunesTheme { WideFrame(state(), { progress }, Route.Songs, actions, video = {}) } }
+        onNodeWithTag("sidebar.rooms.openLink").performClick()
+        onNodeWithTag("openLink.field").assertIsDisplayed()
+        onNodeWithText(RoomsViewModel.OPEN_LINK_HINT).assertIsDisplayed()
+        // One that can't be opened: the reason under the field, the dialog stays.
+        onNodeWithTag("openLink.field").performTextInput("https://elsewhere.example/rooms/x")
+        onNodeWithTag("openLink.open").performClick()
+        onNodeWithText("Not here").assertIsDisplayed()
+        vm.editOpenLink("https://tunes.example/rooms/lounge")
+        waitForIdle()
+        onNodeWithTag("openLink.open").performClick()
+        waitForIdle()
+        assertEquals(0, onAllNodesWithTag("openLink").fetchSemanticsNodes().size, "closed once it opened")
+        assertEquals(listOf("https://elsewhere.example/rooms/x", "https://tunes.example/rooms/lounge"), host.links)
+        // Cancel
+        onNodeWithTag("sidebar.rooms.openLink").performClick()
+        onNodeWithTag("openLink.cancel").performClick()
+        waitForIdle()
+        assertEquals(null, vm.state.value.openLink)
+        scope.cancel()
+    }
 
     @Test
     fun theSidebarsRoomsTabSearchesAndNewRoomOpensTheForm() = runDesktopComposeUiTest(width = 1280, height = 800) {

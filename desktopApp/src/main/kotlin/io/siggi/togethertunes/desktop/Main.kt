@@ -34,6 +34,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.swing.Swing
 import java.io.File
@@ -41,7 +42,7 @@ import java.net.InetAddress
 import java.util.Locale
 import kotlin.system.exitProcess
 
-fun main() {
+fun main(args: Array<String>) {
     val loaded = try {
         LibMpvLocator.load()
     } catch (e: UnsatisfiedLinkError) {
@@ -78,6 +79,11 @@ fun main() {
         deviceName = deviceName(),
     )
     app.start()
+    // A `togethertunes://` link the app was started with (the scheme is registered by the installers, A11): opened once
+    // the server list is read (PLAN.md A9 "Links into the app"). A link while the app runs starts a second one for now.
+    args.firstOrNull { it.startsWith(io.siggi.togethertunes.shared.nav.APP_LINK_SCHEME + ":", ignoreCase = true) }?.let { link ->
+        scope.launch { app.openExternalLink(link) }
+    }
     // The system media controls (MPRIS / the Windows controls) and the tray, followed outside the composition.
     val mediaControls = DesktopMediaControls.start()
     mediaControls.follow(scope, app)

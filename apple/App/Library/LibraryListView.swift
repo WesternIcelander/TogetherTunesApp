@@ -198,6 +198,9 @@ struct RowActions {
         switch onEnum(of: effect) {
         case .copy(let c):
             list.interactions.copied(ok: copyToClipboard(c.text))
+        case .share(let s):
+            // After the menu has gone (a sheet asked for while it closes isn't shown).
+            DispatchQueue.main.async { shareText(s.text) }
         case .openUrl(let o):
             if let url = URL(string: o.url) { openURL(url) }
         }

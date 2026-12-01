@@ -64,6 +64,12 @@ class RoomsViewModelTest {
         override fun created(room: Room) {
             createdRooms += room
         }
+        val links = mutableListOf<String>()
+        var linkProblem: String? = null
+        override fun openLink(link: String): String? {
+            links += link
+            return linkProblem
+        }
     }
 
     private class Env(test: TestScope) {
@@ -99,6 +105,38 @@ class RoomsViewModelTest {
         env.host.open = "r2"
         env.vm.redraw()
         assertEquals(listOf(false, true), env.vm.state.value.rows.map { it.current })
+        env.scope.cancel()
+    }
+
+    @Test
+    fun openLinkOpensAPastedLinkOrSaysWhyNot() = runTest {
+        val env = Env(this)
+        assertNull(env.vm.state.value.openLink)
+        env.vm.editOpenLink("ignored while closed")
+        assertNull(env.vm.state.value.openLink)
+        env.vm.showOpenLink()
+        assertEquals(OpenLinkForm(), env.vm.state.value.openLink)
+        // Nothing pasted: asked for a link.
+        env.vm.submitOpenLink()
+        assertEquals(RoomsViewModel.LINK_REQUIRED, env.vm.state.value.openLink?.error)
+        assertTrue(env.host.links.isEmpty())
+        // A link the app can't open: the dialog stays with the reason, which goes once the link changes.
+        env.host.linkProblem = "Not a link"
+        env.vm.editOpenLink("https://elsewhere.example/rooms/x")
+        assertNull(env.vm.state.value.openLink?.error)
+        env.vm.submitOpenLink()
+        assertEquals(OpenLinkForm("https://elsewhere.example/rooms/x", "Not a link"), env.vm.state.value.openLink)
+        env.vm.editOpenLink("https://tunes.example/rooms/lounge")
+        assertEquals(OpenLinkForm("https://tunes.example/rooms/lounge"), env.vm.state.value.openLink)
+        // One that opens: the dialog closes.
+        env.host.linkProblem = null
+        env.vm.submitOpenLink()
+        assertNull(env.vm.state.value.openLink)
+        assertEquals(listOf("https://elsewhere.example/rooms/x", "https://tunes.example/rooms/lounge"), env.host.links)
+        // Cancel.
+        env.vm.showOpenLink()
+        env.vm.closeOpenLink()
+        assertNull(env.vm.state.value.openLink)
         env.scope.cancel()
     }
 

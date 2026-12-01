@@ -115,6 +115,8 @@ enum class SongAction(val label: String) {
     QUEUE("Add to Queue"),
     OPEN("Open"),
     COPY_LINK("Copy link"),
+    /** The system's share sheet with the item's link (where the platform has one). */
+    SHARE("Share…"),
     REMOVE_FROM_PLAYLIST("Remove from playlist"),
     UNLIKE("Remove from Liked Songs"),
     REMOVE_FROM_LIBRARY("Remove from library…"),
@@ -132,7 +134,7 @@ enum class SongPlace { LIBRARY, PLAYLIST, LIKED, OTHERS_PLAYLIST, SEARCH, ITEM }
  * Open, Copy link, removing it from the list it is in where the user may (their own playlist, Liked Songs,
  * their library), and Select.
  */
-fun songMenu(room: Boolean, alone: Boolean, place: SongPlace): List<SongAction> = buildList {
+fun songMenu(room: Boolean, alone: Boolean, place: SongPlace, share: Boolean = false): List<SongAction> = buildList {
     if (room) {
         if (alone) {
             add(SongAction.PLAY_NOW)
@@ -144,6 +146,8 @@ fun songMenu(room: Boolean, alone: Boolean, place: SongPlace): List<SongAction> 
     if (place == SongPlace.ITEM) return@buildList
     add(SongAction.OPEN)
     add(SongAction.COPY_LINK)
+    // The app's addition: Share beside Copy link where the system has a share sheet.
+    if (share) add(SongAction.SHARE)
     when (place) {
         SongPlace.PLAYLIST -> add(SongAction.REMOVE_FROM_PLAYLIST)
         SongPlace.LIKED -> add(SongAction.UNLIKE)
@@ -265,8 +269,9 @@ fun songMenuEntries(
     signedIn: Boolean,
     importLinks: Boolean,
     links: List<ItemLink>,
+    share: Boolean = false,
 ): List<SongMenuEntry> {
-    val own = songMenu(room, alone, place).map { SongMenuEntry.Song(it) }
+    val own = songMenu(room, alone, place, share).map { SongMenuEntry.Song(it) }
     val adds = own.takeWhile { it.action == SongAction.REQUEST || it.action == SongAction.PLAY_NOW || it.action == SongAction.QUEUE }
     val rest = own.drop(adds.size)
     val linked = linkMenuEntries(links, alone, signedIn, importLinks)

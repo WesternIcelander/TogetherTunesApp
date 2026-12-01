@@ -19,6 +19,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var appearance: AppearancePrefs = AppearancePrefs.companion.DEFAULT
     /// Servers and accounts shows as a sheet over the frame (the account menu's).
     @Published private(set) var serversOpen = false
+    /// Why a link the system handed over couldn't be opened (an alert until dismissed).
+    @Published private(set) var linkMessage: String?
     /// The servers and accounts screen (the sign-in, and the sheet).
     let servers: ServersModel
 
@@ -41,6 +43,7 @@ final class AppModel: ObservableObject {
     private var observer: Task<Void, Never>?
     private var appearanceObserver: Task<Void, Never>?
     private var serversObserver: Task<Void, Never>?
+    private var linkObserver: Task<Void, Never>?
     /// Network changes and waking from sleep (macOS): the room checks its socket and redoes the sync.
     private var lifecycle: AppLifecycle?
 
@@ -90,6 +93,11 @@ final class AppModel: ObservableObject {
                 self?.serversOpen = open.boolValue
             }
         }
+        linkObserver = Task { [weak self, viewModel] in
+            for await m in viewModel.linkMessage {
+                self?.linkMessage = m
+            }
+        }
         viewModel.start()
         lifecycle = AppLifecycle(
             onNetworkChanged: { weakSelf?.viewModel.onNetworkChanged() },
@@ -99,6 +107,13 @@ final class AppModel: ObservableObject {
 
     /// Closes the Servers and accounts sheet.
     func closeServers() { viewModel.closeServers() }
+
+    /// A `togethertunes://` link opened in another app (`onOpenURL`; PLAN.md A9 "Links into the app"). The sign-in's
+    /// redirect is ignored (ASWebAuthenticationSession has it).
+    func openURL(_ url: URL) { viewModel.openExternalLink(link: url.absoluteString) }
+
+    /// The link alert's OK.
+    func dismissLinkMessage() { viewModel.dismissLinkMessage() }
 
     private func show(_ screen: AppScreen) {
         if let f = screen as? AppScreen.Frame {
@@ -133,6 +148,7 @@ final class AppModel: ObservableObject {
         observer?.cancel()
         appearanceObserver?.cancel()
         serversObserver?.cancel()
+        linkObserver?.cancel()
         viewModel.close()
     }
 }

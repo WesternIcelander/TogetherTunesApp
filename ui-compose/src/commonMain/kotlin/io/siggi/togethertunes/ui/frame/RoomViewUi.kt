@@ -295,6 +295,7 @@ internal fun MovePlayerOverlay(label: String, onClick: () -> Unit, tag: String, 
 internal fun RequestParts(rv: RoomViewState, actions: FrameActions, modifier: Modifier = Modifier) {
     val vm = actions.roomView
     val clipboard = LocalClipboardManager.current
+    val share = io.siggi.togethertunes.ui.rooms.rememberShareText()
     Column(modifier.fillMaxWidth().testTag("rv.request"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (rv.quickOutputs.isNotEmpty() || rv.outputsStatus != null) {
             FlowRow(
@@ -314,6 +315,14 @@ internal fun RequestParts(rv: RoomViewState, actions: FrameActions, modifier: Mo
                         },
                         modifier = Modifier.testTag("rv.output." + q.kind),
                     ) { Text(q.label) }
+                    // The app's addition: Share beside Copy link where the system has a share sheet.
+                    val shareLabel = q.shareLabel
+                    if (share != null && q.action == QuickOutputAction.COPY && shareLabel != null) {
+                        OutlinedButton(
+                            onClick = { share(q.url.orEmpty()) },
+                            modifier = Modifier.testTag("rv.output." + q.kind + ".share"),
+                        ) { Text(shareLabel) }
+                    }
                 }
             }
             rv.outputsStatus?.let { s ->

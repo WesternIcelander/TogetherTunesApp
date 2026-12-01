@@ -91,3 +91,15 @@ func copyToClipboard(_ text: String) -> Bool {
     return NSPasteboard.general.setString(text, forType: .string)
     #endif
 }
+
+/// The system's share sheet with `text` (a link), from code (a menu's Share…): the activity view over the frontmost view
+/// controller on iOS, the sharing picker at the middle of the key window on the Mac.
+func shareText(_ text: String) {
+    #if os(iOS)
+    presentShareSheet(text)
+    #else
+    guard let view = (NSApp.keyWindow ?? NSApp.mainWindow)?.contentView else { return }
+    let picker = NSSharingServicePicker(items: [text])
+    picker.show(relativeTo: NSRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1), of: view, preferredEdge: .minY)
+    #endif
+}

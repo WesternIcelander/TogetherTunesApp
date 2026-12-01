@@ -68,7 +68,12 @@ data class RoomsState(
     val form: NewRoomForm = NewRoomForm(),
     /** Grows each time New Room is chosen: the screen scrolls to the form and focuses its name. */
     val focusCreate: Int = 0,
+    /** The Rooms tab's Open link dialog, while it shows. */
+    val openLink: OpenLinkForm? = null,
 )
+
+/** Open link's dialog: the link pasted and why it couldn't be opened. */
+data class OpenLinkForm(val text: String = "", val error: String? = null)
 
 /** What the room list needs from the frame. */
 interface RoomsHost {
@@ -82,6 +87,12 @@ interface RoomsHost {
 
     /** A room was created: join it and move the local alone state in. */
     fun created(room: Room)
+
+    /**
+     * Opens a pasted link (a room or item URL of a server added here, a `togethertunes://` link, a path on this
+     * server), switching servers or accounts where it leads there; null when it opened, else why it couldn't.
+     */
+    fun openLink(link: String): String?
 }
 
 /**
@@ -197,6 +208,36 @@ class RoomsViewModel(
         }
     }
 
+    /** The Rooms tab's Open link: the dialog to paste a room or item URL into. */
+    fun showOpenLink() {
+        mutableState.value = mutableState.value.copy(openLink = OpenLinkForm())
+    }
+
+    /** The link in Open link's dialog changed. */
+    fun editOpenLink(text: String) {
+        val f = mutableState.value.openLink ?: return
+        mutableState.value = mutableState.value.copy(openLink = f.copy(text = text.take(MAX_LINK), error = null))
+    }
+
+    /** Open link's Open: the dialog closes once the link opened; else it says why. */
+    fun submitOpenLink() {
+        val f = mutableState.value.openLink ?: return
+        if (f.text.isBlank()) {
+            mutableState.value = mutableState.value.copy(openLink = f.copy(error = LINK_REQUIRED))
+            return
+        }
+        // Closed first: opening may switch to another account, whose frame has its own room list.
+        mutableState.value = mutableState.value.copy(openLink = null)
+        val problem = host.openLink(f.text) ?: return
+        mutableState.value = mutableState.value.copy(openLink = f.copy(error = problem))
+    }
+
+    /** Open link's Cancel. */
+    fun closeOpenLink() {
+        if (mutableState.value.openLink == null) return
+        mutableState.value = mutableState.value.copy(openLink = null)
+    }
+
     /** Who is signed in or the room open here changed: the rows and the form follow. */
     fun redraw() {
         val q = mutableState.value.query
@@ -275,6 +316,15 @@ class RoomsViewModel(
 
         const val LOADING = "Loading…"
         const val NEW_ROOM = "New Room"
+        const val OPEN_LINK = "Open link"
+        const val OPEN_LINK_LABEL = "Room or item link"
+        const val OPEN_LINK_HINT = "Paste a link to a room or an item, from this server or another one you've added."
+        const val OPEN = "Open"
+        const val CANCEL = "Cancel"
+        const val LINK_REQUIRED = "Paste a link first."
+
+        /** Longest link Open link takes. */
+        const val MAX_LINK = 4000
         const val ROOMS = "Rooms"
         const val FIND_A_ROOM = "Find a room (or its link)"
         const val LOAD_MORE = "Load more"
