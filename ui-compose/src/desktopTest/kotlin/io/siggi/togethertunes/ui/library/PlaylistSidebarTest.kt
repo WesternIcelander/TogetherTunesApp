@@ -178,7 +178,7 @@ class PlaylistSidebarTest {
     private val server = Server()
     private val rooms = mutableListOf<FakeRoom>()
     private val scope = CoroutineScope(Dispatchers.Unconfined + Job())
-    private val cover: CoverImage = { _, size -> CoverPlaceholder(size) }
+    private val cover: CoverImage = { _, size, kind -> CoverPlaceholder(size, kind) }
 
     private fun vm(start: Route = Route.Songs) = FrameViewModel(
         api = server,

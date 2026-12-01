@@ -1,5 +1,13 @@
 package io.siggi.togethertunes.ui.frame
 
+import io.siggi.togethertunes.ui.icons.TTIcon
+import io.siggi.togethertunes.ui.icons.MissingCover
+import io.siggi.togethertunes.ui.icons.playSize
+import io.siggi.togethertunes.shared.viewmodel.CoverKind
+import io.siggi.togethertunes.shared.viewmodel.IconName
+import io.siggi.togethertunes.shared.viewmodel.heartIcon
+import io.siggi.togethertunes.shared.viewmodel.playIcon
+import io.siggi.togethertunes.shared.viewmodel.speakerIcon
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -227,21 +235,22 @@ fun frameActions(vm: FrameViewModel): FrameActions = object : FrameActions {
  */
 typealias ProgressReader = () -> PlayerProgress
 
-/** Draws a cover ([url] absolute, null: none) in a [size] square. */
-typealias CoverImage = @Composable (url: String?, size: Dp) -> Unit
+/** The player bar's icons (prev, next, heart, mute, ⋯); play / pause is [playSize] of it. */
+internal val PB_ICON = 20.dp
 
-/** The placeholder cover (no picture, or while none loads). */
+/**
+ * Draws a cover ([url] absolute, null: none) in a [size] square; [kind] is the missing-cover picture shown while
+ * there is none or it loads.
+ */
+typealias CoverImage = @Composable (url: String?, size: Dp, kind: CoverKind) -> Unit
+
+/** The placeholder cover (no picture, or while none loads): Siggi's picture for [kind], light or dark by the theme. */
 @Composable
-fun CoverPlaceholder(size: Dp) {
-    Box(
-        Modifier.size(size).clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(FrameIcons.MusicNote, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(size / 2))
-    }
+fun CoverPlaceholder(size: Dp, kind: CoverKind = CoverKind.MUSIC) {
+    MissingCover(kind, Modifier.size(size).clip(RoundedCornerShape(4.dp)).testTag("cover.none." + kind.file))
 }
 
-internal val noCover: CoverImage = { _, size -> CoverPlaceholder(size) }
+internal val noCover: CoverImage = { _, size, kind -> CoverPlaceholder(size, kind) }
 
 /**
  * The frame for [state] on the wide layout. [route] is the screen in the middle; [video] draws the
@@ -348,7 +357,7 @@ private fun SearchField(route: Route, actions: FrameActions, modifier: Modifier)
         },
         singleLine = true,
         placeholder = { Text(T.SEARCH) },
-        leadingIcon = { Icon(FrameIcons.Search, contentDescription = null) },
+        leadingIcon = { TTIcon(IconName.SEARCH, contentDescription = null, size = 20.dp) },
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { actions.search(text) }),
         shape = RoundedCornerShape(24.dp),
@@ -586,7 +595,7 @@ fun PlayerBar(
     ) {
         // The song: cover, title (a link to the item, or the room), artist.
         Row(Modifier.weight(0.3f), verticalAlignment = Alignment.CenterVertically) {
-            cover(player.coverUrl, 56.dp)
+            cover(player.coverUrl, 56.dp, player.coverKind)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -606,21 +615,22 @@ fun PlayerBar(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (player.controls == PlayerControls.CONTROLS) {
                     IconButton(onClick = actions::previous, modifier = Modifier.testTag("pb.prev")) {
-                        Icon(FrameIcons.SkipPrevious, contentDescription = T.PREVIOUS)
+                        TTIcon(IconName.PREV, contentDescription = T.PREVIOUS, size = PB_ICON)
                     }
-                    IconButton(onClick = actions::playPause, modifier = Modifier.testTag("pb.play")) {
-                        Icon(if (player.playing) FrameIcons.Pause else FrameIcons.PlayArrow, contentDescription = player.playLabel,
-                            modifier = Modifier.size(32.dp))
+                    // Siggi's play / pause is a circle: 2.56 times its neighbours (as on the web).
+                    IconButton(onClick = actions::playPause, modifier = Modifier.size(playSize(PB_ICON) + 4.dp).testTag("pb.play")) {
+                        TTIcon(playIcon(player.playing), contentDescription = player.playLabel, size = playSize(PB_ICON))
                     }
                     IconButton(onClick = actions::next, modifier = Modifier.testTag("pb.next")) {
-                        Icon(FrameIcons.SkipNext, contentDescription = T.NEXT)
+                        TTIcon(IconName.NEXT, contentDescription = T.NEXT, size = PB_ICON)
                     }
                 }
                 if (player.heart) {
                     IconButton(onClick = actions::toggleLike, modifier = Modifier.testTag("pb.heart")) {
-                        Icon(
-                            if (player.liked) FrameIcons.Favorite else FrameIcons.FavoriteBorder,
+                        TTIcon(
+                            heartIcon(player.liked),
                             contentDescription = player.heartLabel,
+                            size = PB_ICON,
                             tint = if (player.liked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -679,9 +689,10 @@ internal fun MuteButton(player: PlayerBarState, actions: FrameActions, onMenuOpe
                 .testTag("pb.mute"),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                if (player.muted) FrameIcons.VolumeOff else FrameIcons.VolumeUp,
+            TTIcon(
+                speakerIcon(player.muted),
                 contentDescription = null,
+                size = PB_ICON,
                 tint = if (player.muted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
             )
         }
@@ -706,7 +717,7 @@ private fun PlayerMenu(player: PlayerBarState, actions: FrameActions, onMenuOpen
     LaunchedEffect(open) { onMenuOpen(open) }
     Box {
         IconButton(onClick = { open = true }, modifier = Modifier.testTag("pb.menu")) {
-            Icon(FrameIcons.MoreHoriz, contentDescription = T.MORE)
+            TTIcon(IconName.MORE, contentDescription = T.MORE, size = PB_ICON)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             for (item in player.menu) {

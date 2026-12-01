@@ -93,9 +93,9 @@ class LibraryListTest {
     private val scope = CoroutineScope(Dispatchers.Unconfined + Job())
     private val navigated = mutableListOf<String>()
     private val covers = mutableListOf<String?>()
-    private val cover: CoverImage = { url, size ->
+    private val cover: CoverImage = { url, size, kind ->
         covers += url
-        CoverPlaceholder(size)
+        CoverPlaceholder(size, kind)
     }
 
     private fun item(id: String, title: String, artist: String? = null, album: String? = null, durationMs: Long? = null, status: String = "ready",

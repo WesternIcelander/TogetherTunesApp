@@ -1,5 +1,8 @@
 package io.siggi.togethertunes.ui.library
 
+import io.siggi.togethertunes.ui.icons.TTIcon
+import io.siggi.togethertunes.shared.viewmodel.CoverKind
+import io.siggi.togethertunes.shared.viewmodel.playIcon
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -144,7 +147,7 @@ fun ItemPlayer(p: ItemPlayerState, tools: ItemTools, modifier: Modifier = Modifi
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = tools::playPause, modifier = Modifier.testTag("item.player.play")) {
-                Icon(if (p.playing) FrameIcons.Pause else FrameIcons.PlayArrow, contentDescription = if (p.playing) T.PAUSE else T.PLAY)
+                TTIcon(playIcon(p.playing), contentDescription = if (p.playing) T.PAUSE else T.PLAY, size = 36.dp)
             }
             var dragging by remember { mutableStateOf<Float?>(null) }
             Slider(
@@ -459,11 +462,11 @@ fun LookupPanel(l: LookupState, tools: ItemTools, cover: CoverImage) {
             l.cover?.let { c ->
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.testTag("item.lookup.cover")) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        if (c.currentUrl != null) cover(c.currentUrl, 120.dp) else Box(Modifier.size(120.dp), contentAlignment = Alignment.Center) { Muted(T.NO_COVER_NOW, "item.lookup.noCover") }
+                        if (c.currentUrl != null) cover(c.currentUrl, 120.dp, CoverKind.MUSIC) else Box(Modifier.size(120.dp), contentAlignment = Alignment.Center) { Muted(T.NO_COVER_NOW, "item.lookup.noCover") }
                         Text(T.NOW, style = MaterialTheme.typography.bodySmall)
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        cover(c.foundUrl, 120.dp)
+                        cover(c.foundUrl, 120.dp, CoverKind.MUSIC)
                         Text(c.caption, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("item.lookup.cover.caption"))
                     }
                     Row(

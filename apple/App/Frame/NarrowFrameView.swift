@@ -30,7 +30,7 @@ struct NarrowFrameView: View {
         let view = TabView(selection: Binding(get: { model.nav.tab }, set: { model.viewModel.selectTab(tab: $0) })) {
             ForEach(MobileTab.allCases, id: \.self) { t in
                 TabStackView(tab: t, model: model, insetMiniPlayer: !Self.bottomAccessory, menuShown: $menuShown)
-                    .tabItem { Label(t.label, systemImage: Self.icon(t)) }
+                    .tabItem { Self.tabLabel(t) }
                     .tag(t)
                     .accessibilityIdentifier("narrow.tab." + t.name)
             }
@@ -51,13 +51,13 @@ struct NarrowFrameView: View {
         return false
     }
 
-    static func icon(_ tab: MobileTab) -> String {
-        switch tab {
-        case .library: return "music.note.list"
-        case .now: return "play.circle"
-        case .room: return "person.2"
-        case .search: return "magnifyingglass"
-        case .account: return "person.crop.circle"
+    /// The tab's label: Siggi's icon (the asset's own 24 pt template), the system's person symbol for Account.
+    @ViewBuilder
+    static func tabLabel(_ tab: MobileTab) -> some View {
+        if let icon = IconsKt.tabIcon(tab: tab) {
+            Label(tab.label, image: icon.asset)
+        } else {
+            Label(tab.label, systemImage: "person.crop.circle")
         }
     }
 }
@@ -359,12 +359,15 @@ private struct MiniPlayerView: View {
     @Binding var menuShown: Bool
     let accessory: Bool
 
+    /// The mini player's icons (mute, heart, ⋯); play / pause is `TTIcon.playSize` of it (smaller in the bottom accessory).
+    private var miniIcon: CGFloat { accessory ? 16 : 18 }
+
     var body: some View {
         let player = model.state.player
         HStack(spacing: 12) {
             Button { model.viewModel.openNowPlaying() } label: {
                 HStack(spacing: 10) {
-                    CoverView(url: player.coverUrl, size: accessory ? 30 : 40, headers: model.imageHeaders)
+                    CoverView(url: player.coverUrl, size: accessory ? 30 : 40, headers: model.imageHeaders, kind: player.coverKind)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(player.title).font(.subheadline.weight(.medium)).lineLimit(1)
                             .accessibilityIdentifier("mini.title")
@@ -377,14 +380,15 @@ private struct MiniPlayerView: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("mini.open")
             if player.controls == .controls {
+                // Siggi's play / pause is a circle: 2.56 times its neighbours (as on the web).
                 Button { model.viewModel.playPause() } label: {
-                    Image(systemName: player.playing ? "pause.fill" : "play.fill").font(.title3)
+                    TTIcon(TTIcon.play(player.playing), size: TTIcon.playSize(miniIcon))
                 }
                 .accessibilityLabel(player.playLabel)
                 .accessibilityIdentifier("mini.play")
             } else {
                 Button { model.viewModel.toggleMute() } label: {
-                    Image(systemName: player.muted ? "speaker.slash.fill" : "speaker.wave.2.fill").font(.title3)
+                    TTIcon(TTIcon.speaker(player.muted), size: miniIcon)
                         .foregroundColor(player.muted ? .accentColor : .primary)
                 }
                 .accessibilityLabel(player.muteLabel)
@@ -392,14 +396,14 @@ private struct MiniPlayerView: View {
             }
             if player.heart {
                 Button { model.viewModel.toggleLike() } label: {
-                    Image(systemName: player.liked ? "heart.fill" : "heart").font(.title3)
+                    TTIcon(TTIcon.heart(player.liked), size: miniIcon)
                         .foregroundColor(player.liked ? .accentColor : .secondary)
                 }
                 .accessibilityLabel(player.heartLabel)
                 .accessibilityIdentifier("mini.heart")
             }
             Button { menuShown = true } label: {
-                Image(systemName: "ellipsis").font(.title3)
+                TTIcon(.more, size: miniIcon)
             }
             .accessibilityLabel(FT.MORE)
             .accessibilityIdentifier("mini.menu")

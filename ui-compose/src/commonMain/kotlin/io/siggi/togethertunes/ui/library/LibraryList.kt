@@ -1,5 +1,6 @@
 package io.siggi.togethertunes.ui.library
 
+import io.siggi.togethertunes.shared.viewmodel.CoverKind
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -230,7 +231,7 @@ fun ListHeader(
         horizontalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         if (state.playlistHeader) {
-            Box(Modifier.testTag("list.cover")) { cover(state.coverUrl, if (wide) 144.dp else 80.dp) }
+            Box(Modifier.testTag("list.cover")) { cover(state.coverUrl, if (wide) 144.dp else 80.dp, CoverKind.MUSIC) }
         }
         Column(Modifier.weight(1f)) {
             if (state.backToShows) {
@@ -320,7 +321,7 @@ private fun WideRow(row: LibraryRow, cover: CoverImage, gestures: Modifier, titl
     ) {
         Text(row.num.toString(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.width(NUM_WIDTH))
-        cover(row.coverUrl, COVER)
+        cover(row.coverUrl, COVER, row.coverKind)
         Spacer(Modifier.width(12.dp))
         TitleArtist(row, Modifier.weight(3f).then(titleModifier))
         Text(row.album, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -349,7 +350,7 @@ private fun NarrowRow(row: LibraryRow, cover: CoverImage, gestures: Modifier, so
                 textAlign = TextAlign.End, modifier = Modifier.width(28.dp))
         }
         Spacer(Modifier.width(12.dp))
-        cover(row.coverUrl, COVER)
+        cover(row.coverUrl, COVER, row.coverKind)
         Spacer(Modifier.width(12.dp))
         TitleArtist(row, Modifier.weight(1f))
         if (!songs.selecting && interactions != null) SongMoreButton(row, onMore)

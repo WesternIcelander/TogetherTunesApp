@@ -167,6 +167,8 @@ data class PlayerBarState(
     val artist: String,
     /** The cover's absolute URL (load with [FrameViewModel.imageHeaders]); null: the placeholder. */
     val coverUrl: String? = null,
+    /** The missing-cover picture: the current item's media type, music when nothing plays. */
+    val coverKind: CoverKind = CoverKind.MUSIC,
     /** A room is open here. */
     val hasRoom: Boolean = false,
     /** Previous / play-pause / next and seeking, or the listener's mute and heart only. */
@@ -1261,6 +1263,7 @@ class FrameViewModel(
                 else -> if (st?.room?.alone == true) ON_YOUR_OWN else st?.room?.name ?: r.ref
             },
             coverUrl = c?.item?.coverUrl?.let { api.absoluteUrl(it) },
+            coverKind = coverKind(c?.item?.mediaType),
             hasRoom = r != null,
             controls = controls,
             playing = st?.timeline?.state == TimelineState.PLAYING,

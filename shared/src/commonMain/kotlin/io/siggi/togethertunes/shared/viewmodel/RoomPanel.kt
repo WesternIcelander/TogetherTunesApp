@@ -53,6 +53,8 @@ data class PanelRow(
     val title: String,
     val artist: String,
     val coverUrl: String?,
+    /** The missing-cover picture for its media type. */
+    val coverKind: CoverKind = CoverKind.MUSIC,
     /** Skipped (Recents). */
     val skipped: Boolean = false,
     /** The room entry (Now Playing, the queue, suggestions); null for plays. */
@@ -544,6 +546,7 @@ class RoomPanel(
             title = item.title.ifEmpty { FrameViewModel.UNKNOWN_ITEM },
             artist = item.artist.orEmpty(),
             coverUrl = item.coverUrl?.let { host.absoluteUrl(it) },
+            coverKind = coverKind(item.mediaType),
             skipped = skipped,
             heart = h,
             liked = h && host.liked(item.id),

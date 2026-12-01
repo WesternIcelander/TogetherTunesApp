@@ -179,7 +179,7 @@ struct EntryRowView: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            CoverView(url: row.coverUrl, size: 40, headers: model.imageHeaders)
+            CoverView(url: row.coverUrl, size: 40, headers: model.imageHeaders, kind: row.coverKind)
             VStack(alignment: .leading, spacing: 1) {
                 Button(action: open) {
                     VStack(alignment: .leading, spacing: 1) {
@@ -227,7 +227,7 @@ struct EntryRowView: View {
             buttons
             if !row.menu.isEmpty && row.menu != [EntryAction.open] {
                 Menu { menuItems } label: {
-                    Image(systemName: "ellipsis")
+                    TTIcon(.more, size: 18)
                         .foregroundColor(.secondary)
                         .frame(width: 28, height: 28)
                         .contentShape(Rectangle())
@@ -247,7 +247,7 @@ struct EntryRowView: View {
     private var buttons: some View {
         if row.heart {
             Button { model.run { $0.toggleLike(itemId: row.itemId) } } label: {
-                Image(systemName: row.liked ? "heart.fill" : "heart")
+                TTIcon(TTIcon.heart(row.liked), size: 18)
                     .foregroundColor(row.liked ? .accentColor : .secondary)
             }
             .help(row.heartLabel)
@@ -256,9 +256,11 @@ struct EntryRowView: View {
         }
         if let v = row.vote {
             Button { model.run { _ in vm.vote(row: row) } } label: {
-                Text("\(v.votes) ↑")
-                    .fontWeight(v.voted ? .bold : .regular)
-                    .foregroundColor(v.voted ? .accentColor : .primary)
+                HStack(spacing: 4) {
+                    Text("\(v.votes)").fontWeight(v.voted ? .bold : .regular)
+                    TTIcon(.upvote, size: 14)
+                }
+                .foregroundColor(v.voted ? .accentColor : .primary)
             }
             .disabled(!v.enabled)
             .help(v.label)
@@ -267,17 +269,17 @@ struct EntryRowView: View {
             .accessibilityIdentifier("entry.vote." + row.key)
         }
         if row.request {
-            iconButton("arrow.up", RP.REQUEST_IT, id: "entry.request.") { act(.request) }
+            iconButton(.upvote, RP.REQUEST_IT, id: "entry.request.") { act(.request) }
         }
         if row.accept {
             Button(RP.ACCEPT) { act(.accept) }.accessibilityIdentifier("entry.accept." + row.key)
             Button(RP.REJECT) { act(.reject) }.accessibilityIdentifier("entry.reject." + row.key)
         }
         if row.remove {
-            iconButton("xmark", row.removeLabel, id: "entry.remove.") { act(row.section == nil ? .withdraw : .remove) }
+            iconButton(.delete, row.removeLabel, id: "entry.remove.") { act(row.section == nil ? .withdraw : .remove) }
         }
         if showSkip && row.skip {
-            iconButton("xmark", RP.SKIP, id: "entry.skip.") { act(.skip) }
+            iconButton(.skip, RP.SKIP, id: "entry.skip.") { act(.skip) }
         }
     }
 
@@ -287,9 +289,9 @@ struct EntryRowView: View {
         }
     }
 
-    private func iconButton(_ symbol: String, _ label: String, id: String, _ action: @escaping () -> Void) -> some View {
+    private func iconButton(_ icon: IconName, _ label: String, id: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).foregroundColor(.secondary).frame(width: 24, height: 24).contentShape(Rectangle())
+            TTIcon(icon, size: 16).foregroundColor(.secondary).frame(width: 24, height: 24).contentShape(Rectangle())
         }
         .help(label)
         .accessibilityLabel(label)
@@ -345,7 +347,7 @@ struct PersonRowView: View {
             Spacer(minLength: 0)
             if p.moderate {
                 Button { model.run { _ in vm.openPersonMenu(key: p.key) } } label: {
-                    Image(systemName: "ellipsis").foregroundColor(.secondary).frame(width: 28, height: 28).contentShape(Rectangle())
+                    TTIcon(.more, size: 18).foregroundColor(.secondary).frame(width: 28, height: 28).contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
                 .help(p.moderateLabel)

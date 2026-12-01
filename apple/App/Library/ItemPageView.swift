@@ -264,7 +264,7 @@ private struct ItemReadyPage: View {
     private func header(_ s: ItemPageState) -> some View {
         Section {
             HStack(alignment: .top, spacing: 16) {
-                CoverView(url: s.coverUrl, size: wide ? 160 : 96, headers: frame.imageHeaders)
+                CoverView(url: s.coverUrl, size: wide ? 160 : 96, headers: frame.imageHeaders, kind: s.coverKind)
                     .accessibilityIdentifier("item.cover")
                 VStack(alignment: .leading, spacing: 6) {
                     if wide {

@@ -17,7 +17,7 @@ struct RoomSearchField: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").foregroundColor(.secondary)
+            TTIcon(.search, size: 16).foregroundColor(.secondary)
             TextField(RT.FIND_A_ROOM, text: Binding(
                 get: { model.rooms.query },
                 set: { q in model.roomsRun { $0.setQuery(q: q) } }

@@ -1,5 +1,10 @@
 package io.siggi.togethertunes.ui.frame
 
+import io.siggi.togethertunes.ui.icons.TTIcon
+import androidx.compose.material3.LocalContentColor
+import io.siggi.togethertunes.shared.viewmodel.CoverKind
+import io.siggi.togethertunes.shared.viewmodel.IconName
+import io.siggi.togethertunes.shared.viewmodel.heartIcon
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -385,7 +390,7 @@ internal fun EntryRow(row: PanelRow, cover: CoverImage, actions: FrameActions, r
             Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).then(gestures).padding(6.dp).testTag("entry." + row.key),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            cover(row.coverUrl, 40.dp)
+            cover(row.coverUrl, 40.dp, row.coverKind)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -422,7 +427,7 @@ internal fun EntryRow(row: PanelRow, cover: CoverImage, actions: FrameActions, r
             EntryButtons(row, actions)
             if (row.menu.isNotEmpty() && row.menu != listOf(EntryAction.OPEN)) {
                 IconButton(onClick = { menu = true }, modifier = Modifier.size(36.dp).testTag("entry.more." + row.key)) {
-                    Icon(FrameIcons.MoreHoriz, contentDescription = row.moreLabel)
+                    TTIcon(IconName.MORE, contentDescription = row.moreLabel, size = 20.dp)
                 }
             }
         }
@@ -446,24 +451,26 @@ private fun EntryButtons(row: PanelRow, actions: FrameActions) {
     val vm = actions.panel
     if (row.heart) {
         IconButton(onClick = { actions.toggleLikeOf(row.itemId) }, modifier = Modifier.size(36.dp).testTag("entry.heart." + row.key)) {
-            Icon(
-                if (row.liked) FrameIcons.Favorite else FrameIcons.FavoriteBorder,
+            TTIcon(
+                heartIcon(row.liked),
                 contentDescription = row.heartLabel,
+                size = 20.dp,
                 tint = if (row.liked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
             )
         }
     }
     row.vote?.let { v ->
         TextButton(onClick = { vm?.vote(row) }, enabled = v.enabled,
             modifier = Modifier.testTag("entry.vote." + row.key).semantics { contentDescription = v.label }) {
-            Text(v.votes.toString() + " ↑", fontWeight = if (v.voted) FontWeight.Bold else null,
-                color = if (v.voted) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Unspecified)
+            val color = if (v.voted) MaterialTheme.colorScheme.primary else LocalContentColor.current
+            Text(v.votes.toString(), fontWeight = if (v.voted) FontWeight.Bold else null, color = color)
+            Spacer(Modifier.width(4.dp))
+            TTIcon(IconName.UPVOTE, contentDescription = null, size = 16.dp, tint = color)
         }
     }
     if (row.request) {
         IconButton(onClick = { vm?.entryAction(row.entryId, row.itemId, EntryAction.REQUEST) }, modifier = Modifier.size(36.dp).testTag("entry.request." + row.key)) {
-            Icon(FrameIcons.ArrowUpward, contentDescription = RoomPanel.REQUEST_IT, modifier = Modifier.size(20.dp))
+            TTIcon(IconName.UPVOTE, contentDescription = RoomPanel.REQUEST_IT, size = 20.dp)
         }
     }
     if (row.accept) {
@@ -477,12 +484,12 @@ private fun EntryButtons(row: PanelRow, actions: FrameActions) {
     if (row.remove) {
         val action = if (row.section == null) EntryAction.WITHDRAW else EntryAction.REMOVE
         IconButton(onClick = { vm?.entryAction(row.entryId, row.itemId, action) }, modifier = Modifier.size(36.dp).testTag("entry.remove." + row.key)) {
-            Icon(FrameIcons.Close, contentDescription = row.removeLabel, modifier = Modifier.size(20.dp))
+            TTIcon(IconName.DELETE, contentDescription = row.removeLabel, size = 18.dp)
         }
     }
     if (row.skip) {
         IconButton(onClick = { vm?.entryAction(row.entryId, row.itemId, EntryAction.SKIP) }, modifier = Modifier.size(36.dp).testTag("entry.skip." + row.key)) {
-            Icon(FrameIcons.Close, contentDescription = RoomPanel.SKIP, modifier = Modifier.size(20.dp))
+            TTIcon(IconName.SKIP, contentDescription = RoomPanel.SKIP, size = 20.dp)
         }
     }
 }
@@ -546,7 +553,7 @@ internal fun PersonRow(p: PanelPerson, panel: PanelState, cover: CoverImage, act
             }
             if (p.moderate && vm != null) {
                 IconButton(onClick = { vm.openPersonMenu(p.key) }, modifier = Modifier.size(36.dp).testTag("person.more." + p.key)) {
-                    Icon(FrameIcons.MoreHoriz, contentDescription = p.moderateLabel)
+                    TTIcon(IconName.MORE, contentDescription = p.moderateLabel, size = 20.dp)
                 }
             }
         }
@@ -569,7 +576,7 @@ internal fun PersonRow(p: PanelPerson, panel: PanelState, cover: CoverImage, act
 fun PersonAvatar(p: PanelPerson, cover: CoverImage, size: Dp) {
     val url = p.avatarUrl
     if (url != null) {
-        Box(Modifier.size(size).clip(CircleShape).testTag("person.avatar." + p.key)) { cover(url, size) }
+        Box(Modifier.size(size).clip(CircleShape).testTag("person.avatar." + p.key)) { cover(url, size, CoverKind.MUSIC) }
         return
     }
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f

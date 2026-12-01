@@ -13,7 +13,7 @@ All logic lives in one Kotlin Multiplatform module, `shared/`.
 | `desktopApp/` | The Windows / Linux desktop app (Compose Desktop, libmpv). |
 | `apple/` | The iOS and macOS apps (SwiftUI, AVFoundation); the Xcode project is generated from `apple/project.yml`. |
 | `build-logic/` | Gradle build logic (the UI strings check, the test server service). |
-| `tools/` | `testserver.sh`, a throwaway server for tests. |
+| `tools/` | `testserver.sh`, a throwaway server for tests; `ios-uitests.sh`, the iOS test rounds; `sync-graphics.sh`, Siggi's icons and missing-cover pictures from the web. |
 
 Requires **JDK 21**. Versions of every dependency are in `gradle/libs.versions.toml`.
 
@@ -54,6 +54,16 @@ All from the repository root:
 - **Integration tests:** `./gradlew :shared:desktopIntegrationTest` (source set `shared/src/desktopIntegrationTest/`)
   runs against one test server per build (build plugin `togethertunes.test-server`, which starts
   `tools/testserver.sh`; tests read it through `TestServer`). Not part of `jvmTest` or `check`.
+- **iOS UI tests on both simulators:** `tools/ios-uitests.sh` builds once (`build-for-testing`), then runs
+  `test-without-building` on the iPhone 17 (the whole scheme) and the iPad Pro 13-inch (M5) (the UI tests) at the
+  same time, each against its own `tools/testserver.sh` server, and prints per device the passed, failed and skipped
+  tests, the idle stalls and where the logs, result bundles and attachments are. `--serial`, `--only-testing ID`,
+  `--device iphone|ipad`, `--no-build`; `--help`.
+- **Icons and missing-cover pictures:** `tools/sync-graphics.sh` copies Siggi's graphics from
+  `../web/static/img/icons/*.svg` and `../web/static/img/cover/*.png` and converts them: vector drawables and
+  light / dark PNGs in `ui-compose/src/commonMain/composeResources/drawable/`, SVG image sets (template rendering)
+  and Any / Dark cover sets in `apple/App/Assets.xcassets/`. Rerun it after the web's graphics change and commit the
+  result. Compose draws them with `TTIcon` / `CoverPlaceholder`, SwiftUI with `TTIcon` / `CoverView`.
 - **Install on your own device:** `tools/install-device.sh ios` / `tools/install-device.sh android` (`--device NAME`
   when more than one is connected; `--help`). See [Signing for your own devices](#signing-for-your-own-devices).
 - **UI strings check:** `./gradlew checkUiStrings` (also part of `check`).

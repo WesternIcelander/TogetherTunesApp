@@ -101,7 +101,7 @@ class ItemPageTest {
     }
 
     private val scope = CoroutineScope(Dispatchers.Unconfined + Job())
-    private val cover: CoverImage = { _, size -> CoverPlaceholder(size) }
+    private val cover: CoverImage = { _, size, kind -> CoverPlaceholder(size, kind) }
 
     private fun vm(server: Server, start: Route) = FrameViewModel(
         api = server,

@@ -221,7 +221,7 @@ private struct MoreMenu: View {
         Menu {
             SongMenuItems(row: row, actions: actions)
         } label: {
-            Image(systemName: "ellipsis")
+            TTIcon(.more, size: 18)
                 .frame(width: 28, height: 28)
                 .contentShape(Rectangle())
         }
@@ -263,7 +263,7 @@ private struct ListHeaderView: View {
         HStack(alignment: .bottom, spacing: 20) {
             if s.playlistHeader {
                 // A playlist's cover: its first entry's (the placeholder when there is none).
-                CoverView(url: s.coverUrl, size: wide ? 144 : 80, headers: frame.imageHeaders)
+                CoverView(url: s.coverUrl, size: wide ? 144 : 80, headers: frame.imageHeaders, kind: .music)
                     .accessibilityIdentifier("list.cover")
             }
             texts
@@ -584,7 +584,7 @@ private struct TitleCell: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            CoverView(url: row.coverUrl, size: 32, headers: frame.imageHeaders)
+            CoverView(url: row.coverUrl, size: 32, headers: frame.imageHeaders, kind: row.coverKind)
             VStack(alignment: .leading, spacing: 1) {
                 Text(row.title)
                     .lineLimit(1)
@@ -678,7 +678,7 @@ private struct SongListRow: View {
                     .foregroundColor(.secondary)
                     .frame(minWidth: 24, alignment: .trailing)
             }
-            CoverView(url: row.coverUrl, size: 40, headers: frame.imageHeaders)
+            CoverView(url: row.coverUrl, size: 40, headers: frame.imageHeaders, kind: row.coverKind)
             VStack(alignment: .leading, spacing: 1) {
                 Text(row.title)
                     .lineLimit(1)

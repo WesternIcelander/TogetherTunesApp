@@ -61,6 +61,8 @@ targetTemplates:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: TogetherTunes
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.music
+        # Assets.xcassets holds Siggi's icons and missing-cover pictures (tools/sync-graphics.sh); no app icon yet.
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
   Tests:
     type: bundle.unit-test
     configFiles:

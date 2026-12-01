@@ -32,6 +32,8 @@ data class RoomStage(
     val video: Boolean,
     /** The card's cover (absolute; null: the placeholder). */
     val cardCoverUrl: String? = null,
+    /** The card's missing-cover picture: the song's media type, music while nothing plays. */
+    val cardCoverKind: CoverKind = CoverKind.MUSIC,
     /** The song's title, or the room's name while nothing plays. */
     val cardTitle: String = "",
     /** The artist, or "Nothing is playing". */
@@ -176,6 +178,7 @@ class RoomViewModel(
         val stage = RoomStage(
             video = video,
             cardCoverUrl = c?.item?.coverUrl?.let { host.absoluteUrl(it) },
+            cardCoverKind = coverKind(c?.item?.mediaType),
             cardTitle = c?.item?.title?.ifEmpty { FrameViewModel.UNKNOWN_ITEM } ?: title,
             cardArtist = if (c != null) c.item.artist.orEmpty() else NOTHING_IS_PLAYING,
             titleLine = if (video && c != null) RoomTitleLine(c.item.id, c.item.title.ifEmpty { FrameViewModel.UNKNOWN_ITEM }, c.item.artist.orEmpty()) else null,

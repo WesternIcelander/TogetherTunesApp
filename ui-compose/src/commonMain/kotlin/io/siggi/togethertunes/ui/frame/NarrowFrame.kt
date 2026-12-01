@@ -1,5 +1,12 @@
 package io.siggi.togethertunes.ui.frame
 
+import io.siggi.togethertunes.ui.icons.TTIcon
+import io.siggi.togethertunes.ui.icons.playSize
+import io.siggi.togethertunes.shared.viewmodel.IconName
+import io.siggi.togethertunes.shared.viewmodel.heartIcon
+import io.siggi.togethertunes.shared.viewmodel.playIcon
+import io.siggi.togethertunes.shared.viewmodel.speakerIcon
+import io.siggi.togethertunes.shared.viewmodel.tabIcon
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -281,7 +288,7 @@ private fun NarrowSearchField(nav: NavState, actions: FrameActions) {
         },
         singleLine = true,
         placeholder = { Text(T.SEARCH) },
-        leadingIcon = { Icon(FrameIcons.Search, contentDescription = null) },
+        leadingIcon = { TTIcon(IconName.SEARCH, contentDescription = null, size = 20.dp) },
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { actions.search(text) }),
         shape = RoundedCornerShape(24.dp),
@@ -497,7 +504,7 @@ fun MiniPlayer(player: PlayerBarState, actions: FrameActions, cover: CoverImage,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        cover(player.coverUrl, 44.dp)
+        cover(player.coverUrl, 44.dp, player.coverKind)
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
             Text(player.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
@@ -506,26 +513,28 @@ fun MiniPlayer(player: PlayerBarState, actions: FrameActions, cover: CoverImage,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (player.controls == PlayerControls.CONTROLS) {
-            IconButton(onClick = actions::playPause, modifier = Modifier.testTag("mini.play")) {
-                Icon(if (player.playing) FrameIcons.Pause else FrameIcons.PlayArrow, contentDescription = player.playLabel)
+            // Siggi's play / pause is a circle: 2.56 times its neighbours (as on the web).
+            IconButton(onClick = actions::playPause, modifier = Modifier.size(playSize(MINI_ICON) + 4.dp).testTag("mini.play")) {
+                TTIcon(playIcon(player.playing), contentDescription = player.playLabel, size = playSize(MINI_ICON))
             }
         } else {
             IconButton(onClick = actions::toggleMute, modifier = Modifier.testTag("mini.mute")) {
-                Icon(if (player.muted) FrameIcons.VolumeOff else FrameIcons.VolumeUp, contentDescription = player.muteLabel,
+                TTIcon(speakerIcon(player.muted), contentDescription = player.muteLabel, size = MINI_ICON,
                     tint = if (player.muted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
             }
         }
         if (player.heart) {
             IconButton(onClick = actions::toggleLike, modifier = Modifier.testTag("mini.heart")) {
-                Icon(
-                    if (player.liked) FrameIcons.Favorite else FrameIcons.FavoriteBorder,
+                TTIcon(
+                    heartIcon(player.liked),
                     contentDescription = player.heartLabel,
+                    size = MINI_ICON,
                     tint = if (player.liked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
         IconButton(onClick = { sheet = true }, modifier = Modifier.testTag("mini.menu")) {
-            Icon(FrameIcons.MoreHoriz, contentDescription = T.MORE)
+            TTIcon(IconName.MORE, contentDescription = T.MORE, size = MINI_ICON)
         }
     }
     if (sheet) {
@@ -579,7 +588,10 @@ private fun BottomTabs(tab: MobileTab, actions: FrameActions) {
             NavigationBarItem(
                 selected = tab == t,
                 onClick = { actions.selectTab(t) },
-                icon = { Icon(tabIcon(t), contentDescription = null) },
+                icon = {
+                    val icon = tabIcon(t)
+                    if (icon != null) TTIcon(icon, contentDescription = null) else Icon(FrameIcons.AccountCircle, contentDescription = null)
+                },
                 label = { Text(t.label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 modifier = Modifier.testTag("narrow.tab." + t.name),
             )
@@ -587,10 +599,5 @@ private fun BottomTabs(tab: MobileTab, actions: FrameActions) {
     }
 }
 
-private fun tabIcon(tab: MobileTab): ImageVector = when (tab) {
-    MobileTab.LIBRARY -> FrameIcons.LibraryMusic
-    MobileTab.NOW -> FrameIcons.PlayCircle
-    MobileTab.ROOM -> FrameIcons.Group
-    MobileTab.SEARCH -> FrameIcons.Search
-    MobileTab.ACCOUNT -> FrameIcons.AccountCircle
-}
+/** The mini player's icons (mute, heart, ⋯); play / pause is [playSize] of it. */
+private val MINI_ICON = 20.dp

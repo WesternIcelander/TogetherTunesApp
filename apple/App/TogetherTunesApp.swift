@@ -12,6 +12,7 @@ struct TogetherTunesApp: App {
         _app = StateObject(wrappedValue: AppModel())
         #if DEBUG && os(iOS)
         AnimationDump.startIfAsked()
+        Task { @MainActor in AppearanceSwitch.startIfAsked() }
         #endif
         #if os(macOS)
         PlaybackKeys.installTextFieldPassThrough()

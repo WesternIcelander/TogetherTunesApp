@@ -1,0 +1,22 @@
+{
+  "images": [
+    {
+      "filename": "music-light.png",
+      "idiom": "universal"
+    },
+    {
+      "filename": "music-dark.png",
+      "idiom": "universal",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ]
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}

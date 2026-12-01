@@ -139,6 +139,8 @@ data class ItemPageState(
     val badge: String? = null,
     /** The cover's absolute URL (load with the frame's image headers); null: the placeholder. */
     val coverUrl: String? = null,
+    /** The missing-cover picture for the item's media type. */
+    val coverKind: CoverKind = CoverKind.MUSIC,
     val fields: List<ItemField> = emptyList(),
     /** The source's page ("Open in browser"), for an item fetched from a link. */
     val sourceUrl: String? = null,
@@ -582,6 +584,7 @@ class ItemPageViewModel(
             artist = i.artist.orEmpty(),
             badge = ingestBadge(i.status, j),
             coverUrl = if (i.hasCover) api.absoluteUrl(mediaUrl(i.id, i.mediaVersion, "cover.jpg")) else null,
+            coverKind = coverKind(i.mediaType),
             fields = fields(i),
             sourceUrl = sourcePageUrl(i.source, i.youtubeId),
             warnings = warnings(i),

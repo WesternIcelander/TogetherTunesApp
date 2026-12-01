@@ -135,7 +135,7 @@ private fun ReadyPage(
         return
     }
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Box(Modifier.semantics { contentDescription = I.COVER }.testTag("item.cover")) { cover(s.coverUrl, if (wide) 160.dp else 96.dp) }
+        Box(Modifier.semantics { contentDescription = I.COVER }.testTag("item.cover")) { cover(s.coverUrl, if (wide) 160.dp else 96.dp, s.coverKind) }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (showTitle) {
                 Text(

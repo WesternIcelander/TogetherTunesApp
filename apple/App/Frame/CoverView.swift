@@ -1,4 +1,5 @@
 import SwiftUI
+import Shared
 #if os(iOS)
 import UIKit
 typealias PlatformImage = UIImage
@@ -39,17 +40,18 @@ final class CoverLoader {
     }
 }
 
-/// A cover in a `size` square, the placeholder (a music note) while there is none or it loads.
+/// A cover in a `size` square, Siggi's missing-cover picture for `kind` (light or dark by the colour scheme) while
+/// there is none or it loads.
 struct CoverView: View {
     let url: String?
     let size: CGFloat
     let headers: [String: String]?
+    var kind: CoverKind = .music
 
     @State private var image: PlatformImage?
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 4).fill(Color.secondary.opacity(0.18))
             if let image {
                 #if os(iOS)
                 Image(uiImage: image).resizable().scaledToFill()
@@ -57,7 +59,7 @@ struct CoverView: View {
                 Image(nsImage: image).resizable().scaledToFill()
                 #endif
             } else {
-                Image(systemName: "music.note").font(.system(size: size * 0.4)).foregroundColor(.secondary)
+                MissingCoverImage(kind: kind)
             }
         }
         .frame(width: size, height: size)

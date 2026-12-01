@@ -248,7 +248,7 @@ internal fun RoomStageView(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
-                        cover(stage.cardCoverUrl, min(h * 0.55f, 280.dp))
+                        cover(stage.cardCoverUrl, min(h * 0.55f, 280.dp), stage.cardCoverKind)
                         Spacer(Modifier.height(10.dp))
                         Text(stage.cardTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                             maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.testTag("rv.card.title"))

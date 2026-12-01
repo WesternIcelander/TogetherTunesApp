@@ -19,6 +19,10 @@ kotlin {
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_11)
         }
+        // Siggi's icons and missing-cover pictures (Compose resources, from tools/sync-graphics.sh).
+        androidResources {
+            enable = true
+        }
     }
 
     jvm("desktop")
@@ -33,6 +37,8 @@ kotlin {
             // Covers (`cover.jpg`, with the account's bearer header) through Coil on the Ktor client.
             implementation(libs.coil.compose)
             implementation(libs.coil.network.ktor3)
+            // Siggi's icons (vector drawables) and missing-cover pictures, copied by tools/sync-graphics.sh.
+            implementation(libs.compose.components.resources)
         }
         named("desktopTest").dependencies {
             implementation(libs.kotlin.test)
@@ -42,4 +48,10 @@ kotlin {
             implementation(compose.desktop.currentOs)
         }
     }
+}
+
+compose.resources {
+    packageOfResClass = "io.siggi.togethertunes.ui.resources"
+    publicResClass = false
+    generateResClass = always
 }

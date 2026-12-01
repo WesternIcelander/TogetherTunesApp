@@ -150,7 +150,7 @@ private struct NowCardView: View {
     var body: some View {
         GeometryReader { g in
             VStack(spacing: 16) {
-                CoverView(url: stage.cardCoverUrl, size: max(24, min(g.size.height * 0.55, g.size.width * 0.45)), headers: headers)
+                CoverView(url: stage.cardCoverUrl, size: max(24, min(g.size.height * 0.55, g.size.width * 0.45)), headers: headers, kind: stage.cardCoverKind)
                 VStack(spacing: 4) {
                     Text(stage.cardTitle)
                         .font(.largeTitle.weight(.semibold))
@@ -260,7 +260,7 @@ struct NowPlayerScreen: View {
                                 .accessibilityLabel(FT.VIDEO)
                                 .accessibilityIdentifier("narrow.video")
                         } else {
-                            CoverView(url: player.coverUrl, size: CGFloat(size.artwork), headers: model.imageHeaders)
+                            CoverView(url: player.coverUrl, size: CGFloat(size.artwork), headers: model.imageHeaders, kind: player.coverKind)
                                 .accessibilityElement()
                                 .accessibilityIdentifier("narrow.np.artwork")
                                 .overlay {
@@ -309,14 +309,14 @@ private struct NowControlsView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if player.heart {
                     Button { vm.toggleLike() } label: {
-                        Image(systemName: player.liked ? "heart.fill" : "heart").font(.title2)
+                        TTIcon(TTIcon.heart(player.liked), size: 24)
                             .foregroundColor(player.liked ? .accentColor : .secondary)
                     }
                     .accessibilityLabel(player.heartLabel)
                     .accessibilityIdentifier("narrow.np.heart")
                 }
                 Button { menuShown = true } label: {
-                    Image(systemName: "ellipsis.circle").font(.title2)
+                    TTIcon(.more, size: 24).frame(width: 32, height: 32)
                 }
                 .accessibilityLabel(FT.MORE)
                 .accessibilityIdentifier("narrow.np.more")
@@ -347,25 +347,22 @@ private struct NowControlsView: View {
             .foregroundColor(.secondary)
             HStack(spacing: 36) {
                 Button { vm.previous() } label: {
-                    Image(systemName: "backward.fill").font(.title).frame(width: 56, height: 56)
+                    TTIcon(.prev, size: npIcon).frame(width: 56, height: 56)
                 }
                 .disabled(!controls)
                 .accessibilityLabel(FT.PREVIOUS)
                 .accessibilityIdentifier("narrow.np.prev")
                 if controls {
+                    // Siggi's play / pause is a circle: 2.56 times its neighbours (as on the web).
                     Button { vm.playPause() } label: {
-                        Image(systemName: player.playing ? "pause.fill" : "play.fill")
-                            .font(.title)
-                            .foregroundColor(.white)
-                            .frame(width: 64, height: 64)
-                            .background(Circle().fill(Color.accentColor))
+                        TTIcon(TTIcon.play(player.playing), size: TTIcon.playSize(npIcon))
+                            .foregroundColor(.primary)
                     }
                     .accessibilityLabel(player.playLabel)
                     .accessibilityIdentifier("narrow.np.play")
                 } else {
                     Button { vm.toggleMute() } label: {
-                        Image(systemName: player.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                            .font(.title2)
+                        TTIcon(TTIcon.speaker(player.muted), size: 30)
                             .foregroundColor(.white)
                             .frame(width: 64, height: 64)
                             .background(Circle().fill(Color.accentColor))
@@ -374,7 +371,7 @@ private struct NowControlsView: View {
                     .accessibilityIdentifier("narrow.np.mute")
                 }
                 Button { vm.next() } label: {
-                    Image(systemName: "forward.fill").font(.title).frame(width: 56, height: 56)
+                    TTIcon(.next, size: npIcon).frame(width: 56, height: 56)
                 }
                 .disabled(!controls)
                 .accessibilityLabel(FT.NEXT)
@@ -392,3 +389,6 @@ private struct NowControlsView: View {
     }
 }
 #endif
+
+/// The narrow Now Playing screen's previous / next icons; play / pause is `TTIcon.playSize` of it.
+private let npIcon: CGFloat = 28

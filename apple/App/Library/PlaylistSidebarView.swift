@@ -123,7 +123,7 @@ struct PlaylistRowView: View {
             Menu {
                 PlaylistMenuItems(id: p.id, manager: manager)
             } label: {
-                Image(systemName: "ellipsis")
+                TTIcon(.more, size: 18)
                     .foregroundColor(.secondary)
                     .frame(width: 32, height: 32)
                     .contentShape(Rectangle())
@@ -157,17 +157,13 @@ struct PlaylistMenuItems: View {
 
 private let dotWidth: CGFloat = 28
 
-/// The dot: ● selected for autoplay in the room open here, ○ not.
+/// The dot: Siggi's autoplay on (filled) when selected for autoplay in the room open here, off (a ring) when not.
 struct DotView: View {
     let on: Bool
 
     var body: some View {
         ZStack {
-            if on {
-                Circle().fill(Color.accentColor).frame(width: 10, height: 10)
-            } else {
-                Circle().strokeBorder(Color.accentColor, lineWidth: 1.5).frame(width: 10, height: 10)
-            }
+            TTIcon(TTIcon.autoplay(on), size: 12).foregroundColor(.accentColor)
         }
         .frame(width: dotWidth, height: dotWidth)
         .contentShape(Rectangle())

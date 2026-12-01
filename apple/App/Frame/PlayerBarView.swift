@@ -43,7 +43,7 @@ private struct SongView: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            CoverView(url: player.coverUrl, size: 52, headers: model.imageHeaders)
+            CoverView(url: player.coverUrl, size: 52, headers: model.imageHeaders, kind: player.coverKind)
             VStack(alignment: .leading, spacing: 2) {
                 Button { model.viewModel.navigate(route: player.titleRoute) } label: {
                     Text(player.title).font(.body.weight(.medium)).lineLimit(1)
@@ -64,24 +64,25 @@ private struct ControlsView: View {
     var body: some View {
         HStack(spacing: 18) {
             if player.controls == .controls {
-                Button { vm.previous() } label: { Image(systemName: "backward.fill") }
+                Button { vm.previous() } label: { TTIcon(.prev, size: pbIcon) }
                     .help(FT.PREVIOUS)
                     .accessibilityLabel(FT.PREVIOUS)
                     .accessibilityIdentifier("pb.prev")
+                // Siggi's play / pause is a circle: 2.56 times its neighbours (as on the web).
                 Button { vm.playPause() } label: {
-                    Image(systemName: player.playing ? "pause.fill" : "play.fill").font(.title2)
+                    TTIcon(TTIcon.play(player.playing), size: TTIcon.playSize(pbIcon))
                 }
                 .help(player.playLabel)
                 .accessibilityLabel(player.playLabel)
                 .accessibilityIdentifier("pb.play")
-                Button { vm.next() } label: { Image(systemName: "forward.fill") }
+                Button { vm.next() } label: { TTIcon(.next, size: pbIcon) }
                     .help(FT.NEXT)
                     .accessibilityLabel(FT.NEXT)
                     .accessibilityIdentifier("pb.next")
             }
             if player.heart {
                 Button { vm.toggleLike() } label: {
-                    Image(systemName: player.liked ? "heart.fill" : "heart")
+                    TTIcon(TTIcon.heart(player.liked), size: pbIcon)
                         .foregroundColor(player.liked ? .accentColor : .secondary)
                 }
                 .help(player.heartLabel)
@@ -90,6 +91,8 @@ private struct ControlsView: View {
             }
         }
         .buttonStyle(.borderless)
+        // Siggi's icons in the text colour, as on the web (the heart sets its own).
+        .foregroundColor(.primary)
         .frame(minHeight: 28)
     }
 }
@@ -137,7 +140,7 @@ private struct VolumeView: View {
         HStack(spacing: 8) {
             // A click mutes or unmutes; the context menu (right-click, long press) has the two mute choices.
             Button { vm.toggleMute() } label: {
-                Image(systemName: player.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                TTIcon(TTIcon.speaker(player.muted), size: pbIcon)
                     .foregroundColor(player.muted ? .accentColor : .primary)
                     .frame(width: 22)
             }
@@ -182,7 +185,7 @@ struct PlayerMenuView: View {
                 }
             }
         } label: {
-            Image(systemName: "ellipsis.circle")
+            TTIcon(.more, size: pbIcon).foregroundColor(.primary)
         }
         .menuStyle(.borderlessButton)
         #if os(macOS)
@@ -194,3 +197,6 @@ struct PlayerMenuView: View {
         .accessibilityIdentifier("pb.menu")
     }
 }
+
+/// The player bar's icons (previous, next, heart, mute, ⋯); play / pause is `TTIcon.playSize` of it.
+let pbIcon: CGFloat = 18

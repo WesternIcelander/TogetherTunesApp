@@ -139,7 +139,7 @@ class SongRowsTest {
     }
     private val scope = CoroutineScope(Dispatchers.Unconfined + Job())
     private val navigated: MutableList<String> = Collections.synchronizedList(mutableListOf())
-    private val cover: CoverImage = { _, size -> CoverPlaceholder(size) }
+    private val cover: CoverImage = { _, size, kind -> CoverPlaceholder(size, kind) }
 
     private fun vm(route: Route) = LibraryListViewModel(route, api, scope, host = host, dateText = { "Nov 30, 2026" }).also { it.start() }
 

@@ -200,7 +200,7 @@ class ItemToolsUiTest {
     }
 
     private val scope = CoroutineScope(Dispatchers.Unconfined + Job())
-    private val cover: CoverImage = { _, size -> CoverPlaceholder(size) }
+    private val cover: CoverImage = { _, size, kind -> CoverPlaceholder(size, kind) }
     private val thumbs: MutableList<String> = Collections.synchronizedList(mutableListOf())
 
     private fun vm(server: Server, player: FakePlayer) = FrameViewModel(

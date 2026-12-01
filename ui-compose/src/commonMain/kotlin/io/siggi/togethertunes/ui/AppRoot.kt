@@ -1,5 +1,6 @@
 package io.siggi.togethertunes.ui
 
+import io.siggi.togethertunes.shared.viewmodel.CoverKind
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -99,12 +100,12 @@ fun FrameViewModel.progressReader(): ProgressReader {
 }
 
 /** Covers through Coil with [headers] (the account's bearer header); the placeholder without a picture. */
-fun coverImage(headers: Map<String, String>): CoverImage = { url, size -> Cover(url, size, headers) }
+fun coverImage(headers: Map<String, String>): CoverImage = { url, size, kind -> Cover(url, size, kind, headers) }
 
 @Composable
-private fun Cover(url: String?, size: Dp, headers: Map<String, String>) {
+private fun Cover(url: String?, size: Dp, kind: CoverKind, headers: Map<String, String>) {
     if (url == null) {
-        CoverPlaceholder(size)
+        CoverPlaceholder(size, kind)
         return
     }
     val context = LocalPlatformContext.current
@@ -115,7 +116,7 @@ private fun Cover(url: String?, size: Dp, headers: Map<String, String>) {
         ImageRequest.Builder(context).data(url).httpHeaders(h).size(px, px).build()
     }
     Box(Modifier.size(size).clip(RoundedCornerShape(4.dp))) {
-        CoverPlaceholder(size)
+        CoverPlaceholder(size, kind)
         AsyncImage(model = request, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(size))
     }
 }

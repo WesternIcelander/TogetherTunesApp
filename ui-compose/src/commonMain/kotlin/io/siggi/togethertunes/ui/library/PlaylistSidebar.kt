@@ -1,5 +1,8 @@
 package io.siggi.togethertunes.ui.library
 
+import io.siggi.togethertunes.ui.icons.TTIcon
+import io.siggi.togethertunes.shared.viewmodel.IconName
+import io.siggi.togethertunes.shared.viewmodel.autoplayIcon
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -164,14 +167,12 @@ private fun SideRow(narrow: Boolean, selected: Boolean, modifier: Modifier, cont
     )
 }
 
-/** The dot: ● selected for autoplay, ○ not; nothing without a room open here ([on] null). */
+/** The dot: Siggi's autoplay on (filled) for autoplay, off (a ring) not; nothing without a room open here ([on] null). */
 @Composable
 private fun Dot(on: Boolean?) {
     Box(Modifier.size(DOT), contentAlignment = Alignment.Center) {
         if (on == null) return@Box
-        val color = MaterialTheme.colorScheme.primary
-        val m = Modifier.size(10.dp).clip(CircleShape)
-        Box(if (on) m.background(color) else m.border(1.5.dp, color, CircleShape))
+        TTIcon(autoplayIcon(on), contentDescription = null, size = 12.dp, tint = MaterialTheme.colorScheme.primary)
     }
 }
 
@@ -306,7 +307,7 @@ private fun PlaylistRow(
                 },
                 modifier = Modifier.size(if (narrow) 40.dp else 32.dp).semantics { contentDescription = p.moreLabel }.testTag("sidebar.more." + p.id),
             ) {
-                Icon(FrameIcons.MoreHoriz, contentDescription = null, modifier = Modifier.size(18.dp))
+                TTIcon(IconName.MORE, contentDescription = null, size = 18.dp)
             }
         }
         val menu = sidebar.playlistMenu?.takeIf { it.id == p.id }

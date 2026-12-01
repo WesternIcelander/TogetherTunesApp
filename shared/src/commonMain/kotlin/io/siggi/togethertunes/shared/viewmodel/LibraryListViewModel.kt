@@ -63,6 +63,8 @@ data class LibraryRow(
     val entryId: String? = null,
     /** The item as the server listed it (what the interactions add). */
     val summary: ItemSummary,
+    /** The missing-cover picture for its media type (shown while [coverUrl] is null or loads). */
+    val coverKind: CoverKind = CoverKind.MUSIC,
 ) {
     /** The item's page. */
     val route: Route.Item get() = Route.Item(itemId)
@@ -454,6 +456,7 @@ class LibraryListViewModel(
         added = addedAt?.takeIf { it > 0 }?.let(dateText).orEmpty(),
         time = formatDuration(item.durationMs?.toDouble()),
         coverUrl = coverUrl(item),
+        coverKind = coverKind(item.mediaType),
         status = when (item.status) {
             ItemStatus.READY -> null
             ItemStatus.FAILED -> FAILED

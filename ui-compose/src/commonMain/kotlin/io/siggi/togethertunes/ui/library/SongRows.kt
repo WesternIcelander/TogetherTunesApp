@@ -1,5 +1,7 @@
 package io.siggi.togethertunes.ui.library
 
+import io.siggi.togethertunes.ui.icons.TTIcon
+import io.siggi.togethertunes.shared.viewmodel.IconName
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -240,7 +242,7 @@ private fun SongMenu(row: LibraryRow, songState: SongInteractionState, songs: So
 @Composable
 internal fun SongMoreButton(row: LibraryRow, onMore: () -> Unit) {
     IconButton(onClick = onMore, modifier = Modifier.semantics { contentDescription = S.moreFor(row.title) }.testTag("list.more." + row.key)) {
-        Icon(FrameIcons.MoreHoriz, contentDescription = null)
+        TTIcon(IconName.MORE, contentDescription = null, size = 20.dp)
     }
 }
 

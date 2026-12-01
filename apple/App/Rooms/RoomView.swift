@@ -238,7 +238,7 @@ struct RoomStageView: View {
     /// The card, like the stream's item card.
     private func card(_ stage: RoomStage, height: CGFloat) -> some View {
         VStack(spacing: 6) {
-            CoverView(url: stage.cardCoverUrl, size: max(24, min(height * 0.55, 280)), headers: model.imageHeaders)
+            CoverView(url: stage.cardCoverUrl, size: max(24, min(height * 0.55, 280)), headers: model.imageHeaders, kind: stage.cardCoverKind)
             Text(stage.cardTitle)
                 .font(.headline)
                 .multilineTextAlignment(.center)

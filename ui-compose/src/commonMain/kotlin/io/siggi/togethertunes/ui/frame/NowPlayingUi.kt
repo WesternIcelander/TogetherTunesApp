@@ -1,5 +1,11 @@
 package io.siggi.togethertunes.ui.frame
 
+import io.siggi.togethertunes.ui.icons.TTIcon
+import io.siggi.togethertunes.ui.icons.playSize
+import io.siggi.togethertunes.shared.viewmodel.IconName
+import io.siggi.togethertunes.shared.viewmodel.heartIcon
+import io.siggi.togethertunes.shared.viewmodel.playIcon
+import io.siggi.togethertunes.shared.viewmodel.speakerIcon
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -223,7 +229,7 @@ private fun NowCard(now: NowViewState, cover: CoverImage, modifier: Modifier) {
         BoxWithConstraints(modifier.background(Color(0xFF121212)).testTag("now.card"), contentAlignment = Alignment.Center) {
             val side = min(maxHeight * 0.55f, maxWidth * 0.45f)
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center, modifier = Modifier.padding(24.dp)) {
-                cover(stage.cardCoverUrl, side)
+                cover(stage.cardCoverUrl, side, stage.cardCoverKind)
                 Spacer(Modifier.height(16.dp))
                 Text(stage.cardTitle, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold, color = Color.White,
                     maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.testTag("now.card.title"))
@@ -317,7 +323,7 @@ internal fun NowPlayingScreen(
                     ) { video(Modifier.fillMaxSize()) }
                 } else {
                     Box(Modifier.testTag("narrow.np.artwork"), contentAlignment = Alignment.Center) {
-                        cover(player.coverUrl, size.artwork.dp)
+                        cover(player.coverUrl, size.artwork.dp, player.coverKind)
                         if (player.moveHere) {
                             MovePlayerOverlay(player.moveHereLabel, actions::moveSoundHere, "narrow.np.moveHere", Modifier.matchParentSize())
                         }
@@ -355,35 +361,36 @@ private fun NowControls(
             }
             if (player.heart) {
                 IconButton(onClick = actions::toggleLike, modifier = Modifier.testTag("narrow.np.heart")) {
-                    Icon(
-                        if (player.liked) FrameIcons.Favorite else FrameIcons.FavoriteBorder,
+                    TTIcon(
+                        heartIcon(player.liked),
                         contentDescription = player.heartLabel,
                         tint = if (player.liked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
             IconButton(onClick = onMore, modifier = Modifier.testTag("narrow.np.more")) {
-                Icon(FrameIcons.MoreHoriz, contentDescription = T.MORE)
+                TTIcon(IconName.MORE, contentDescription = T.MORE)
             }
         }
         NowSeek(player, progress, actions)
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = actions::previous, enabled = controls, modifier = Modifier.size(56.dp).testTag("narrow.np.prev")) {
-                Icon(FrameIcons.SkipPrevious, contentDescription = T.PREVIOUS, modifier = Modifier.size(36.dp))
+                TTIcon(IconName.PREV, contentDescription = T.PREVIOUS, size = NP_ICON)
             }
             Spacer(Modifier.width(24.dp))
             if (controls) {
-                FilledIconButton(onClick = actions::playPause, modifier = Modifier.size(64.dp).testTag("narrow.np.play")) {
-                    Icon(if (player.playing) FrameIcons.Pause else FrameIcons.PlayArrow, contentDescription = player.playLabel, modifier = Modifier.size(36.dp))
+                // Siggi's play / pause is a circle: 2.56 times its neighbours (as on the web).
+                IconButton(onClick = actions::playPause, modifier = Modifier.size(playSize(NP_ICON) + 4.dp).testTag("narrow.np.play")) {
+                    TTIcon(playIcon(player.playing), contentDescription = player.playLabel, size = playSize(NP_ICON))
                 }
             } else {
                 FilledIconButton(onClick = actions::toggleMute, modifier = Modifier.size(64.dp).testTag("narrow.np.mute")) {
-                    Icon(if (player.muted) FrameIcons.VolumeOff else FrameIcons.VolumeUp, contentDescription = player.muteLabel, modifier = Modifier.size(32.dp))
+                    TTIcon(speakerIcon(player.muted), contentDescription = player.muteLabel, size = 32.dp)
                 }
             }
             Spacer(Modifier.width(24.dp))
             IconButton(onClick = actions::next, enabled = controls, modifier = Modifier.size(56.dp).testTag("narrow.np.next")) {
-                Icon(FrameIcons.SkipNext, contentDescription = T.NEXT, modifier = Modifier.size(36.dp))
+                TTIcon(IconName.NEXT, contentDescription = T.NEXT, size = NP_ICON)
             }
         }
         state.error?.let { e ->
@@ -417,3 +424,6 @@ private fun NowSeek(player: PlayerBarState, progressOf: ProgressReader, actions:
             modifier = Modifier.testTag("narrow.np.dur"))
     }
 }
+
+/** The narrow Now Playing screen's previous / next icons; play / pause is [playSize] of it. */
+private val NP_ICON = 28.dp

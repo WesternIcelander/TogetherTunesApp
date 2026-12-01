@@ -1,5 +1,7 @@
 package io.siggi.togethertunes.ui.rooms
 
+import io.siggi.togethertunes.ui.icons.TTIcon
+import io.siggi.togethertunes.shared.viewmodel.IconName
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -66,7 +68,7 @@ fun RoomSearchField(state: RoomsState, vm: RoomsViewModel, modifier: Modifier = 
         modifier = modifier.testTag(tag),
         singleLine = true,
         placeholder = { Text(T.FIND_A_ROOM, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        leadingIcon = { Icon(FrameIcons.Search, contentDescription = null) },
+        leadingIcon = { TTIcon(IconName.SEARCH, contentDescription = null, size = 20.dp) },
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { vm.load() }),
         shape = RoundedCornerShape(24.dp),
