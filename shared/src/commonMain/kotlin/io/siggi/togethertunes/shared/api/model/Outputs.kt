@@ -45,7 +45,10 @@ data class PushStatus(
     val retryAt: Long? = null,
 )
 
-/** Why the auto turn-off turned an output off (`idle`, `no_listeners`). */
+/**
+ * Why the auto turn-off turned an output off: `not_playing` (the room hasn't been playing, paused or idle, for
+ * [idleMinutes]); `idle` and `no_listeners` only on rows stopped by older servers.
+ */
 @Serializable
 data class OutputStopped(val reason: String, val at: Long = 0, val idleMinutes: Int = 0)
 

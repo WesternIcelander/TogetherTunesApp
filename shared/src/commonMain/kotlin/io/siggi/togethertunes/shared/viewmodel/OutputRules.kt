@@ -90,6 +90,7 @@ fun autoOffLine(row: OutputRow): String? {
     val n = stopped.idleMinutes
     val minutes = n.toString() + if (n == 1) " minute" else " minutes"
     return when (stopped.reason) {
+        "not_playing" -> "Off: not playing for $minutes. Turn on to start again."
         "idle" -> "Off: queue empty for $minutes. Turn on to start again."
         "no_listeners" -> "Off: no listeners for $minutes. Turn on to start again."
         else -> null

@@ -140,6 +140,11 @@ class OutputRulesTest {
         assertEquals("Off: queue empty for 1 minute. Turn on to start again.", autoOffLine(row(enabled = false, active = false, stopped = OutputStopped("idle", 1, 1))))
         assertEquals("Off: no listeners for 10 minutes. Turn on to start again.",
             autoOffLine(row(kind = "ts", enabled = false, active = false, stopped = OutputStopped("no_listeners", 1, 10))))
+        assertEquals("Off: not playing for 10 minutes. Turn on to start again.",
+            pushLine(null, row(enabled = false, active = false, stopped = OutputStopped("not_playing", 1, 10)), 0))
+        assertEquals("Off: not playing for 1 minute. Turn on to start again.",
+            autoOffLine(row(kind = "mp3", enabled = false, active = false, stopped = OutputStopped("not_playing", 1, 1))))
+        assertNull(autoOffLine(row(stopped = OutputStopped("not_playing", 1, 10)))) // on again
         assertNull(autoOffLine(row(enabled = false, active = false, stopped = OutputStopped("later", 1, 10))))
         assertNull(autoOffLine(row(stopped = OutputStopped("idle", 1, 10)))) // on again
         assertEquals("Off (disabled by the server admin)",
