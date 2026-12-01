@@ -1250,6 +1250,12 @@ The design:
 
 Steps:
 
+- [ ] Playlist edits show at once, checked against the order hash (server main `44dca01`, 2026-12-01; `../plan/docs/api.md#playlist-order-hash`; the web's `playlistedit.ts` and its use in `libview.ts`). Port the web's behaviour into `shared/` (the library list view models, both platforms through them):
+  - **Hash:** SHA-256, lower-case hex, over the playlist's item ids in order joined with `\n` (UTF-8; empty = hash of ""). Test vector `["item-1","item-2","item-1"]` → `13a46c2adb3aefaa82db13c20adaf1a6b74dbf2400a22cc49b67aefd47dd177a`. `hash` comes in `GET /api/playlists/{id}`, `GET /api/me/likes` and the move answer.
+  - **Edits** (add, several adds via `itemIds`, move, remove, like / unlike in Liked Songs) change the shown list at once and send `expectHash` (the hash the list should have afterwards: body of `POST …/entries` and `…/entries/move`, query of `DELETE …/entries/{entryId}`, `PUT` / `DELETE /api/me/likes/{itemId}`). `match: true` → keep the list, take `entryIds` for new entries; `match: false` → show the `playlist` the answer carries; an error → put the list back and show the server's message, as the web does. A `DELETE` with `expectHash` answers 200 with a body, not 204.
+  - Use `itemIds` for Add All / multi-select adds (one change instead of a call per item; checked up front, so a 404 / 409 changes nothing).
+  - Port `playlistedit.ts`'s `node:test` cases (record a web trace if the module is traced) plus view-model tests for match, mismatch and error; check the order hash against the test vector on every target (`:shared:allTests` for the hash). Builds as usual for a `shared/` change.
+
 - [ ] Check the server's offline pieces (requested on 2026-11-29 with exact shapes, see the notes log; the server builds them during A1–A9): what's live, and any differences from the request. Adjust the steps below to what the server built, and record it here:
   - **Incremental sync** for the library and playlists: a version per playlist, or a "changed since" query (`apps.md` "What the server must keep providing").
   - **Reporting plays made offline** later, with the time they happened (like `POST /api/items/{id}/view`, but batched and with a time), so that history and play counts stay right.
