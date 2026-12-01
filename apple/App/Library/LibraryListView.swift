@@ -15,6 +15,9 @@ import UniformTypeIdentifiers
 // requests it. The song menu is the system's: `contextMenu` (right-click, long press) and a ⋯ `Menu` on each row,
 // built from the shared `menuFor` (the linked media's entries once they have loaded: a menu that shows asks for
 // them); swipe actions on iPhone rows for the menu's add and its removal.
+//
+// Wide, rows drag their songs (the selection with them) onto playlists, the queue and other apps, and the list is a drop
+// target for songs, files and links (AppDrag.swift, on the shared `DragDrop`).
 
 /// The library list of `route` (one of `isLibraryList`'s) for the frame `frame`, from its `lists`.
 struct LibraryListScreen: View {
@@ -31,6 +34,9 @@ struct LibraryListScreen: View {
 
     var body: some View {
         content
+            // Wide: the list is a drop target (an own playlist: songs, files and links; a library view: files and
+            // links); an own playlist's rows take drops at a place (the table's `onInsert`).
+            .frameDrop(frame, DropTarget.List(route: list.route), enabled: wide)
             .onAppear { list.appear() }
             .navigationTitle(list.state.title)
             #if os(iOS)
@@ -156,14 +162,35 @@ struct RowActions {
         list.viewModel.moveEntries(keys: dragged, before: dropTarget(keys, moving: all, to: to))
     }
 
-    /// Rows `moved` (their keys, from the table's drag) dropped before the row at `index` of `keys`.
-    func insert(_ keys: [String], _ moved: [String], at index: Int) {
-        let known = moved.filter { keys.contains($0) }
-        guard let first = known.first, list.state.canReorder else { return }
-        let dragged = known.count == 1 ? list.viewModel.dragKeys(key: first) : known
-        var all = IndexSet()
-        for (i, k) in keys.enumerated() where dragged.contains(k) { all.insert(i) }
-        list.viewModel.moveEntries(keys: dragged, before: dropTarget(keys, moving: all, to: index))
+    /// What a drag starting on the row `key` carries (wide only: the narrow layout only reorders): its song, or the
+    /// selection with it, and their links and titles.
+    func drag(_ key: String) -> (payload: DragPayload, links: [String], titles: [String])? {
+        guard wide, let p = list.viewModel.dragPayload(key: key) else { return nil }
+        return (p, list.viewModel.dragLinks(key: key), list.viewModel.dragTitles(key: key))
+    }
+
+    /// The item provider of a drag starting on the row `key` (a table's or a reordered list's row).
+    func dragProvider(_ key: String) -> NSItemProvider? {
+        drag(key).map { AppDrag.provider($0.payload, links: $0.links, titles: $0.titles) }
+    }
+
+    /// Something dropped on the rows `keys` at `index` (`onInsert`): the shared drop on the list, before that row.
+    func insert(_ keys: [String], at index: Int, _ providers: [NSItemProvider]) {
+        insertDrop(frame.viewModel.dragDrop, DropTarget.List(route: list.route), keys: keys, index: index, providers: providers)
+    }
+
+    /// What a drag starting on the row `key` carries as a `Transferable` (iOS 17 / macOS 14 tables); empty: nothing
+    /// (the narrow Select mode).
+    @available(iOS 16, macOS 13, *)
+    func songDrag(_ key: String) -> SongDrag {
+        guard let d = drag(key) else { return SongDrag(json: "", links: []) }
+        return SongDrag.start(d.payload, links: d.links, titles: d.titles)
+    }
+
+    /// The same for what a `Transferable` drop brought.
+    @available(iOS 16, macOS 13, *)
+    func insert(_ keys: [String], at index: Int, _ items: [DropItem]) {
+        insertDrop(frame.viewModel.dragDrop, DropTarget.List(route: list.route), keys: keys, index: index, items: items)
     }
 
     func choose(_ row: LibraryRow, _ entry: SongMenuEntry) {
@@ -442,34 +469,28 @@ private struct SongTable: View {
     var body: some View {
         let items = list.state.rows.map { SongItem(row: $0) }
         let keys = items.map(\.id)
-        let reorder = list.state.canReorder && !list.songs.selecting
-        // An own playlist in its own order: its rows drag up and down (the drag carries the entries' keys).
+        // The rows drag their songs (the selection with them): onto playlists, the queue and other apps; an own
+        // playlist in its own order takes them back at a place (they move), as it takes songs, files and links.
+        // iOS 17 / macOS 14: the drops come through `Transferable` (`DropItem`; the iPad's table doesn't call
+        // `onInsert`); before, through the item providers.
         Group {
             if #available(iOS 17, macOS 14, *) {
                 Table(of: SongItem.self, selection: selection, sortOrder: sortOrder) {
                     columns(last: items.last?.id)
                 } rows: {
                     ForEach(items) { item in
-                        TableRow(item).draggable(entryDragPrefix + item.id)
+                        TableRow(item).draggable(actions.songDrag(item.id))
                     }
-                    .dropDestination(for: String.self) { index, texts in
-                        guard reorder else { return }
-                        let moved = texts.filter { $0.hasPrefix(entryDragPrefix) }.map { String($0.dropFirst(entryDragPrefix.count)) }
-                        actions.insert(keys, moved, at: index)
-                    }
+                    .dropDestination(for: DropItem.self) { index, dropped in actions.insert(keys, at: index, dropped) }
                 }
             } else {
                 Table(of: SongItem.self, selection: selection, sortOrder: sortOrder) {
                     columns(last: items.last?.id)
                 } rows: {
                     ForEach(items) { item in
-                        TableRow(item)
-                            .itemProvider { reorder ? NSItemProvider(object: (entryDragPrefix + item.id) as NSString) : nil }
+                        TableRow(item).itemProvider { actions.dragProvider(item.id) }
                     }
-                    .onInsert(of: [.plainText]) { index, providers in
-                        guard reorder else { return }
-                        loadDraggedKeys(providers) { moved in actions.insert(keys, moved, at: index) }
-                    }
+                    .onInsert(of: dropTypes) { index, providers in actions.insert(keys, at: index, providers) }
                 }
             }
         }
@@ -567,28 +588,6 @@ private struct SongTable: View {
     }
 }
 
-/// What a dragged table row carries: this prefix and its entry's key (other text dropped on the table is ignored).
-private let entryDragPrefix = "togethertunes-entry:"
-
-/// The entry keys the drag `providers` carry (on the main thread; text that isn't a dragged row is left out).
-private func loadDraggedKeys(_ providers: [NSItemProvider], _ done: @escaping @MainActor ([String]) -> Void) {
-    let group = DispatchGroup()
-    var keys = [String?](repeating: nil, count: providers.count)
-    for (i, p) in providers.enumerated() where p.canLoadObject(ofClass: NSString.self) {
-        group.enter()
-        _ = p.loadObject(ofClass: NSString.self) { obj, _ in
-            DispatchQueue.main.async {
-                if let text = obj as? String, text.hasPrefix(entryDragPrefix) { keys[i] = String(text.dropFirst(entryDragPrefix.count)) }
-                group.leave()
-            }
-        }
-    }
-    group.notify(queue: .main) {
-        let found = keys.compactMap { $0 }
-        if !found.isEmpty { Task { @MainActor in done(found) } }
-    }
-}
-
 /// The title cell: the cover, the title and, for an item that isn't ready, its status. On the Mac a click on the
 /// title goes to the shared click (it opens the item after the wait, Shift / Cmd-click multi-selects); a click
 /// elsewhere on the row is the table's own (it selects).
@@ -641,6 +640,7 @@ private struct SongList: View {
                         ForEach(section.rows, id: \.key) { row in
                             SongListRow(row: row, list: list, frame: frame, actions: actions)
                                 .onAppear { if row.key == last { loadMore() } }
+                                .songDrag(enabled: actions.wide && !s.canReorder) { actions.drag(row.key) }
                         }
                         .onMove(perform: s.canReorder ? { from, to in actions.move(section.rows.map(\.key), from, to) } : nil)
                     } header: {

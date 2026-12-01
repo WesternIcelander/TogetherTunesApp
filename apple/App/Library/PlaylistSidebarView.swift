@@ -7,7 +7,8 @@ import SwiftUI
 // right-click, so Cmd), a second click within 300 ms makes it the only one (told apart in shared code), and the
 // system's context menu (right-click, long press) and the ⋯ button (iOS) give its menu: Use / Stop using / Use only
 // this one for autoplay, Open, Rename…, Delete…. The user's own playlists are dragged into a new order with
-// `onMove` (the Mac's and the iPad's list drag; iPhone: the long press's lift, then a move). + New Playlist, the
+// `onMove` (the Mac's and the iPad's list drag; iPhone: the long press's lift, then a move); in the wide sidebar each
+// row is a drop target too (songs, files and links; AppDrag.swift). + New Playlist, the
 // error line, the others' autoplay playlists and the questions (alerts with a name field) are here too. The wide
 // sidebar and the narrow Library pane both use these.
 
@@ -135,6 +136,8 @@ struct PlaylistRowView: View {
         }
         .help(p.hint ?? "")
         .contextMenu { PlaylistMenuItems(id: p.id, manager: manager) }
+        // Wide: songs, files and links dropped on it go into it (the shared rules say what it takes).
+        .frameDrop(model, DropTarget.SidebarPlaylist(id: p.id, name: p.name), enabled: !narrow)
         .tag(p.route.path)
     }
 }

@@ -224,7 +224,9 @@ private struct SidebarView: View {
                             // Liked Songs: a playlist row (its dot and menu), never dragged.
                             PlaylistRowView(playlist: p, model: model, narrow: false)
                         } else {
+                            // A library view: files and links dropped on it go in with its type.
                             row(e.label, tag: e.route.path, badge: e.count?.intValue)
+                                .frameDrop(model, libraryTargetOf(route: e.route).map { DropTarget.SidebarLibrary(target: $0) })
                         }
                     }
                     PlaylistSections(model: model, narrow: false)
@@ -365,10 +367,14 @@ struct RightPanelView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             List {
-                PanelRowsView(panel: panel, tab: panel.tab, model: model)
+                PanelRowsView(panel: panel, tab: panel.tab, model: model, drags: true)
             }
             .listStyle(.plain)
             .accessibilityIdentifier("frame.panel")
+            #if os(macOS)
+            // Escape ends the multi-select of the queue's or Recents' rows.
+            .onExitCommand { model.viewModel.panel.clearSelection() }
+            #endif
             if let error {
                 Text(error)
                     .font(.caption)

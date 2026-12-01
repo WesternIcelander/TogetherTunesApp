@@ -6,7 +6,8 @@ import SwiftUI
 // "Autoplay stopped…" notice), Recents (Now Playing, Earlier) and Room (Manage Room, the presence line, the people
 // with their avatars and moderation menus), for the wide right panel and the narrow Now Playing and This Room
 // screens. Requests and From Playlist are reordered with `onMove` where the control mode allows (the Mac's and
-// the iPad's list drag; iPhone: the long press's lift, then a move). Everything shown and every rule is the shared
+// the iPad's list drag; iPhone: the long press's lift, then a move). In the wide right panel the rows drag their
+// songs and the queue's sections are drop targets (AppDrag.swift). Everything shown and every rule is the shared
 // `RoomPanel`'s (`FrameViewModel.panel`).
 
 /// The panel's texts (shared).
@@ -23,6 +24,9 @@ struct PanelRowsView: View {
     var nowButtons = true
     /// Recents starts with Now Playing (false: Earlier only, the room view's people column).
     var recentsNow = true
+    /// Drag and drop (the wide right panel): the rows drag their songs (to playlists, the queue, other apps), the
+    /// queue's sections take songs, files and links, and Shift / Cmd-click selects several rows of the queue or Recents.
+    var drags = false
 
     var body: some View {
         if header, let status = panel.status {
@@ -49,9 +53,10 @@ struct PanelRowsView: View {
         Section(FT.REQUESTS) {
             if panel.requests.isEmpty {
                 muted(RP.NO_REQUESTS, id: "panel.requests.empty")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frameDrop(model, DropTarget.Queue(section: QueueSection.shared.MANUAL), enabled: drags)
             } else {
-                ForEach(panel.requests, id: \.key) { EntryRowView(row: $0, model: model) }
-                    .onMove(perform: panel.canMoveQueue ? { move(panel.requests, QueueSection.shared.MANUAL, $0, $1) } : nil)
+                queueRows(panel.requests, QueueSection.shared.MANUAL)
             }
         }
         Section(FT.FROM_PLAYLIST) {
@@ -69,9 +74,10 @@ struct PanelRowsView: View {
             }
             if panel.fromPlaylist.isEmpty {
                 muted(RP.NOTHING_FROM_PLAYLISTS, id: "panel.fromPlaylist.empty")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frameDrop(model, DropTarget.Queue(section: QueueSection.shared.AUTOPLAY), enabled: drags)
             } else {
-                ForEach(panel.fromPlaylist, id: \.key) { EntryRowView(row: $0, model: model) }
-                    .onMove(perform: panel.canMoveQueue ? { move(panel.fromPlaylist, QueueSection.shared.AUTOPLAY, $0, $1) } : nil)
+                queueRows(panel.fromPlaylist, QueueSection.shared.AUTOPLAY)
             }
         }
         if panel.suggestionsPlace == .below { suggestions }
@@ -79,7 +85,7 @@ struct PanelRowsView: View {
 
     private var suggestions: some View {
         Section(panel.suggestionsTitle) {
-            ForEach(panel.suggestions, id: \.key) { EntryRowView(row: $0, model: model) }
+            ForEach(panel.suggestions, id: \.key) { EntryRowView(row: $0, model: model, drags: drags) }
         }
     }
 
@@ -87,7 +93,7 @@ struct PanelRowsView: View {
     private func nowPlaying(skip: Bool, buttons: Bool) -> some View {
         Section(FT.NOW_PLAYING) {
             if let now = panel.nowPlaying {
-                EntryRowView(row: now, model: model, showSkip: skip)
+                EntryRowView(row: now, model: model, showSkip: skip, drags: drags)
             } else {
                 muted(RP.NOTHING_IS_PLAYING, id: "panel.now.empty")
             }
@@ -104,7 +110,7 @@ struct PanelRowsView: View {
             } else if panel.earlier.isEmpty {
                 muted(RP.NOTHING_PLAYED_YET, id: "panel.earlier.empty")
             } else {
-                ForEach(panel.earlier, id: \.key) { EntryRowView(row: $0, model: model) }
+                ForEach(panel.earlier, id: \.key) { EntryRowView(row: $0, model: model, drags: drags) }
             }
         }
     }
@@ -118,6 +124,23 @@ struct PanelRowsView: View {
         if !panel.presence.isEmpty { muted(panel.presence, id: "panel.presence") }
         ForEach(panel.people, id: \.key) { p in
             PersonRowView(person: p, panel: panel, model: model)
+        }
+    }
+
+    /// A queue section's rows: moved within it with `onMove` where the control mode allows; with drag and drop, songs,
+    /// files, links and the other section's rows dropped between them (`onInsert`, at that place).
+    @ViewBuilder
+    private func queueRows(_ rows: [PanelRow], _ section: String) -> some View {
+        let mover: ((IndexSet, Int) -> Void)? = panel.canMoveQueue ? { move(rows, section, $0, $1) } : nil
+        if drags {
+            ForEach(rows, id: \.key) { EntryRowView(row: $0, model: model, drags: true, listDrag: panel.canMoveQueue) }
+                .onMove(perform: mover)
+                .onInsert(of: dropTypes) { index, providers in
+                    insertDrop(model.viewModel.dragDrop, DropTarget.Queue(section: section), keys: rows.map { $0.entryId ?? "" }, index: index, providers: providers)
+                }
+        } else {
+            ForEach(rows, id: \.key) { EntryRowView(row: $0, model: model) }
+                .onMove(perform: mover)
         }
     }
 
@@ -175,6 +198,10 @@ struct EntryRowView: View {
     @Environment(\.ttColours) private var colours
     /// Now Playing's × Skip shows (not on Recents).
     var showSkip = true
+    /// The row drags its song (the wide right panel); `listDrag`: its list moves it with `onMove`, whose drag carries
+    /// the song (`itemProvider`) rather than one of its own.
+    var drags = false
+    var listDrag = false
 
     private var vm: RoomPanel { model.viewModel.panel }
 
@@ -182,7 +209,7 @@ struct EntryRowView: View {
         HStack(spacing: 10) {
             CoverView(url: row.coverUrl, size: 40, headers: model.imageHeaders, kind: row.coverKind)
             VStack(alignment: .leading, spacing: 1) {
-                Button(action: open) {
+                Button(action: click) {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(row.title).lineLimit(1).foregroundColor(colours.songTitle(model.state.playing, item: row.itemId, entry: row.entryId, text: row.skipped ? .secondary : .primary))
                         if !row.artist.isEmpty {
@@ -242,6 +269,8 @@ struct EntryRowView: View {
         .buttonStyle(.borderless)
         // No identifier on the row itself: a container's identifier replaces its children's.
         .contextMenu { if !row.menu.isEmpty { menuItems } }
+        .modifier(EntryDrag(row: row, panel: vm, on: drags, list: listDrag))
+        .listRowBackground(row.selected ? Color.accentColor.opacity(0.18) : nil)
     }
 
     @ViewBuilder
@@ -300,6 +329,13 @@ struct EntryRowView: View {
 
     private func open() { model.viewModel.navigate(route: Route.Item(id: row.itemId)) }
 
+    /// A click on the song: Shift / Cmd-click selects rows of the queue or Recents (the Mac); a plain one ends the
+    /// selection and opens the item.
+    private func click() {
+        if drags && vm.click(key: row.key, mods: currentMods()) { return }
+        open()
+    }
+
     private func act(_ action: EntryAction) {
         if action == .open {
             open()
@@ -310,6 +346,27 @@ struct EntryRowView: View {
 
     private func small(_ text: String) -> some View {
         Text(text).font(.caption).foregroundColor(.secondary).lineLimit(1)
+    }
+}
+
+/// A panel row's drag: its song, or the selected rows of its list with it (`RoomPanel.dragPayload`).
+private struct EntryDrag: ViewModifier {
+    let row: PanelRow
+    let panel: RoomPanel
+    let on: Bool
+    let list: Bool
+
+    func body(content: Content) -> some View {
+        if on && list {
+            content.itemProvider { make().map { AppDrag.provider($0.payload, links: $0.links, titles: $0.titles) } }
+        } else {
+            content.songDrag(enabled: on) { make() }
+        }
+    }
+
+    private func make() -> (payload: DragPayload, links: [String], titles: [String])? {
+        guard let p = panel.dragPayload(key: row.key) else { return nil }
+        return (p, panel.dragLinks(key: row.key), panel.dragTitles(key: row.key))
     }
 }
 

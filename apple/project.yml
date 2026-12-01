@@ -50,6 +50,12 @@ targetTemplates:
             CFBundleTypeRole: Viewer
             CFBundleURLSchemes:
               - togethertunes
+        # A drag that starts in the app (songs, as the shared payload's JSON; apple/App/DnD/AppDrag.swift). It stays in
+        # the app's process; other apps get the songs' links.
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: io.siggi.togethertunes.drag
+            UTTypeDescription: Songs
+            UTTypeConformsTo: [public.data]
     preBuildScripts:
       - name: Build shared (Gradle)
         script: '"$SRCROOT/scripts/build-shared.sh"'
