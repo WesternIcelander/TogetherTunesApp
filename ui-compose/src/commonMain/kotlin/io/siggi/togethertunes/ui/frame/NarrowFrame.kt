@@ -467,6 +467,11 @@ private fun LazyListScope.routeScreen(route: Route, state: FrameState, actions: 
         item(key = "settings") { io.siggi.togethertunes.ui.settings.SettingsContent(settings, cover, wide = false) }
         return
     }
+    val encodes = actions.encodes
+    if (route is Route.Encodes && encodes != null) {
+        item(key = "encodes") { io.siggi.togethertunes.ui.encodes.EncodesContent(encodes, actions::navigate, wide = false) }
+        return
+    }
     when (route) {
         is Route.Rooms -> roomList(state, actions)
         is Route.Room -> {

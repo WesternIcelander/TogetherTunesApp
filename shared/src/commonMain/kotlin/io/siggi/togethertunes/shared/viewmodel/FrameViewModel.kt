@@ -332,6 +332,8 @@ class FrameViewModel(
     settingsApi: io.siggi.togethertunes.shared.settings.SettingsApi? = null,
     /** The user's preferences changed (loaded or chosen in the settings): the app applies the appearance. */
     private val onPrefs: (UserPrefs) -> Unit = {},
+    /** The Encodes screen's server calls (null: the Encodes screen shows only its title). */
+    jobsApi: io.siggi.togethertunes.shared.jobs.JobsApi? = null,
 ) {
     private val libraryApi: LibraryApi? = libraryApi
 
@@ -353,6 +355,9 @@ class FrameViewModel(
 
     /** The user settings (Preferences, Account, Sessions, Invites), or null without a [SettingsApi]. */
     val settings: SettingsViewModel? = settingsApi?.let { SettingsViewModel(it, scope, settingsHost()) }
+
+    /** The Encodes screen (the encode jobs of the user's library items), or null without a [JobsApi]. */
+    val encodes: EncodesViewModel? = jobsApi?.let { EncodesViewModel(it, scope) }
 
     /** The settings section last opened (the route's), so a return to the settings reopens the right tab. */
     private var openedSettings: Route.Account? = null
@@ -479,6 +484,7 @@ class FrameViewModel(
         library?.close()
         items?.close()
         manage?.close()
+        encodes?.close()
     }
 
     // ---- Navigation ----

@@ -134,6 +134,8 @@ class AppViewModel(
     private val uploadTransport: UploadTransport? = null,
     /** The user settings' server calls (tests pass fakes). */
     private val settingsApi: (AccountSession) -> io.siggi.togethertunes.shared.settings.SettingsApi = { io.siggi.togethertunes.shared.settings.SessionSettingsApi(it) },
+    /** The Encodes screen's server calls (tests pass fakes). */
+    private val jobsApi: (AccountSession) -> io.siggi.togethertunes.shared.jobs.JobsApi = { io.siggi.togethertunes.shared.jobs.SessionJobsApi(it) },
 ) {
     private var ownsScope = false
 
@@ -329,6 +331,7 @@ class AppViewModel(
             localRooms = localRooms(session, account?.displayName?.ifEmpty { account.username }.orEmpty(), opener),
             settingsApi = settingsApi(session),
             onPrefs = { p -> appearanceChanged(p.appearance) },
+            jobsApi = jobsApi(session),
         )
         mutableScreen.value = AppScreen.Frame(frame, server?.name.orEmpty())
         frame.start()
