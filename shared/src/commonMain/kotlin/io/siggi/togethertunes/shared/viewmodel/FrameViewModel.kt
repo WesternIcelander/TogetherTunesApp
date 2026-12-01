@@ -1141,6 +1141,9 @@ class FrameViewModel(
             }
         }
 
+        override suspend fun addItemsToPlaylist(playlistId: String, itemIds: List<String>, beforeEntryId: String?) =
+            (dropAddApi ?: throw UnsupportedOperationException("itemIds")).addItemsToPlaylist(playlistId, itemIds, beforeEntryId)
+
         override suspend fun askClassify(title: String?, suggested: io.siggi.togethertunes.shared.api.model.ClassificationSuggestion?): MediaTypeChoice? =
             uploads?.askClassify(title.orEmpty(), suggested)
 

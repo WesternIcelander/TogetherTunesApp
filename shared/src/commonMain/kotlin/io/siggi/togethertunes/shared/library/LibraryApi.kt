@@ -2,6 +2,7 @@ package io.siggi.togethertunes.shared.library
 
 import io.ktor.http.HttpMethod
 import io.ktor.http.URLBuilder
+import io.ktor.http.encodeURLParameter
 import io.ktor.http.encodeURLPathPart
 import io.siggi.togethertunes.shared.api.ApiClient
 import io.siggi.togethertunes.shared.api.model.AutoplayPlaylist
@@ -14,6 +15,7 @@ import io.siggi.togethertunes.shared.api.model.ShowsResponse
 import io.siggi.togethertunes.shared.session.AccountSession
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -68,6 +70,22 @@ interface LibraryApi {
      * [before] (null: to the end) → the playlist with its entries.
      */
     suspend fun moveEntries(playlistId: String, entryIds: List<String>, before: String?): PlaylistWithEntries
+
+    /**
+     * Sends an edit of the playlist [playlistId] (Liked Songs: [likes]) with its `expectHash` (PlaylistEdits): an add
+     * (`POST …/entries {itemIds, beforeEntryId?, expectHash}`), a move (`POST …/entries/move`) or a remove (`DELETE
+     * …/entries/{entryId}?expectHash=`, Liked Songs `DELETE /api/me/likes/{itemId}?expectHash=`) → the order-hash
+     * answer. The default (fakes) sends a move or a remove without the hash and answers with the playlist as it is
+     * then (`match: false`); adds need the real call.
+     */
+    suspend fun playlistEdit(playlistId: String, likes: Boolean, request: EditRequest<*>): OrderHashAnswer = when (request) {
+        is EditRequest.Move -> OrderHashAnswer(match = false, playlist = moveEntries(playlistId, request.entryIds, request.beforeEntryId))
+        is EditRequest.Remove -> {
+            if (likes) unlike(request.itemId) else removePlaylistEntry(playlistId, request.entryId)
+            OrderHashAnswer(match = false, playlist = if (likes) likes() else playlist(playlistId))
+        }
+        is EditRequest.Add -> throw UnsupportedOperationException("add")
+    }
 }
 
 /** [LibraryApi] over an account's API client ([AccountSession.api]). */
@@ -125,6 +143,42 @@ class SessionLibraryApi(private val api: ApiClient) : LibraryApi {
             ),
         ),
     )
+
+    override suspend fun playlistEdit(playlistId: String, likes: Boolean, request: EditRequest<*>): OrderHashAnswer {
+        val base = "/api/playlists/" + playlistId.encodeURLPathPart() + "/entries"
+        val q = "?expectHash=" + request.expectHash.encodeURLParameter()
+        return when (request) {
+            is EditRequest.Add -> api.request(
+                HttpMethod.Post,
+                base,
+                OrderHashAnswer.serializer(),
+                JsonObject(
+                    buildMap<String, JsonElement> {
+                        put("itemIds", JsonArray(request.itemIds.map { JsonPrimitive(it) }))
+                        request.beforeEntryId?.let { put("beforeEntryId", JsonPrimitive(it)) }
+                        put("expectHash", JsonPrimitive(request.expectHash))
+                    },
+                ),
+            )
+            is EditRequest.Move -> api.request(
+                HttpMethod.Post,
+                "$base/move",
+                OrderHashAnswer.serializer(),
+                JsonObject(
+                    mapOf(
+                        "entryIds" to JsonArray(request.entryIds.map { JsonPrimitive(it) }),
+                        "beforeEntryId" to (request.beforeEntryId?.let { JsonPrimitive(it) } ?: JsonNull),
+                        "expectHash" to JsonPrimitive(request.expectHash),
+                    ),
+                ),
+            )
+            is EditRequest.Remove -> api.request(
+                HttpMethod.Delete,
+                if (likes) LIKES_PATH + "/" + request.itemId.encodeURLPathPart() + q else base + "/" + request.entryId.encodeURLPathPart() + q,
+                OrderHashAnswer.serializer(),
+            )
+        }
+    }
 
     @Serializable
     private data class ItemLinks(val links: List<ItemLink> = emptyList())

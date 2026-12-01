@@ -42,7 +42,9 @@ import io.siggi.togethertunes.shared.api.model.Timeline
 import io.siggi.togethertunes.shared.api.model.WaitingEntry
 import io.siggi.togethertunes.shared.frame.FrameApi
 import io.siggi.togethertunes.shared.frame.FrameRoom
+import io.siggi.togethertunes.shared.library.EditRequest
 import io.siggi.togethertunes.shared.library.LibraryApi
+import io.siggi.togethertunes.shared.library.OrderHashAnswer
 import io.siggi.togethertunes.shared.library.PlaylistApi
 import io.siggi.togethertunes.shared.nav.Route
 import io.siggi.togethertunes.shared.room.RoomMode
@@ -122,6 +124,11 @@ class DragDropUiTest {
         override suspend fun playlistsHolding(itemId: String): List<String> = emptyList()
         override suspend fun removeFromLibrary(itemId: String) = Unit
         override suspend fun moveEntries(playlistId: String, entryIds: List<String>, before: String?): PlaylistWithEntries = playlist(playlistId)
+        override suspend fun playlistEdit(playlistId: String, likes: Boolean, request: EditRequest<*>): OrderHashAnswer {
+            if (request !is EditRequest.Add) return super.playlistEdit(playlistId, likes, request)
+            calls += "add $playlistId ${request.itemIds} before=${request.beforeEntryId}"
+            return OrderHashAnswer(request.expectHash, match = true, entryIds = request.itemIds.map { "n$it" })
+        }
 
         override suspend fun create(name: String): Playlist = Playlist("p9", name)
         override suspend fun rename(id: String, name: String) = Unit
@@ -331,8 +338,10 @@ class DragDropUiTest {
         dragTo("entry.q:e1", bounds("list.row.e1").topCenter + Offset(0f, 4f)) {
             assertTrue(drag!!.overPositioned)
         }
-        waitUntil(timeoutMillis = 3000) { uploads.adds.isNotEmpty() }
-        assertEquals(listOf("p1 q1 before=e1"), uploads.adds)
+        // shown at once and sent as one add with the order hash
+        waitUntil(timeoutMillis = 3000) { server.calls.any { it.startsWith("add") } }
+        assertEquals("add p1 [q1] before=e1", server.calls.first { it.startsWith("add") })
+        assertTrue(uploads.adds.isEmpty())
         // the sidebar's playlists still drag among themselves
         dragTo("sidebar.playlist.p2", bounds("sidebar.playlist.p1").topCenter + Offset(0f, 4f))
         waitUntil(timeoutMillis = 3000) { server.calls.any { it.startsWith("order") } }

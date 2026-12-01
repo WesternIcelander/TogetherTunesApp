@@ -2,14 +2,20 @@ package io.siggi.togethertunes.shared.viewmodel
 
 import io.siggi.togethertunes.shared.alone.mediaUrl
 import io.siggi.togethertunes.shared.api.ApiException
+import io.siggi.togethertunes.shared.api.NeedsClassificationException
 import io.siggi.togethertunes.shared.api.model.ItemStatus
 import io.siggi.togethertunes.shared.api.model.ItemSummary
 import io.siggi.togethertunes.shared.api.model.LibraryEntry
 import io.siggi.togethertunes.shared.api.model.MediaType
 import io.siggi.togethertunes.shared.api.model.PlaylistBuiltin
+import io.siggi.togethertunes.shared.api.model.PlaylistEntry
 import io.siggi.togethertunes.shared.api.model.PlaylistWithEntries
 import io.siggi.togethertunes.shared.api.model.ShowGroup
+import io.siggi.togethertunes.shared.library.EditEntry
+import io.siggi.togethertunes.shared.library.EditOp
+import io.siggi.togethertunes.shared.library.EditRequest
 import io.siggi.togethertunes.shared.library.LibraryApi
+import io.siggi.togethertunes.shared.library.PlaylistEdits
 import io.siggi.togethertunes.shared.library.SearchApi
 import io.siggi.togethertunes.shared.nav.Route
 import io.siggi.togethertunes.shared.prefs.KeyValueStore
@@ -28,6 +34,7 @@ import kotlinx.datetime.toLocalDateTime
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.roundToLong
+import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
 
@@ -40,6 +47,11 @@ import kotlin.time.Instant
 // (SongInteractions); an own playlist's rows move in its own order ([LibraryListViewModel.moveEntries]); the
 // sidebar's playlist management is PlaylistManager. "+ Add from link" ([LibraryListState.addLink]) opens the frame's
 // AddFromLinkViewModel.
+// Edits of an own playlist (and Liked Songs) show at once (the web's `playlistedit.ts`, library/PlaylistEdits.kt): an
+// add ([LibraryListViewModel.addEntries], one change for several songs), a move or a remove changes the rows straight
+// away and is sent with the hash the list should have afterwards; on a match nothing more happens, otherwise the
+// server's list replaces the rows; a refused change puts the list back, shows the server's message and loads the
+// list again quietly.
 // UI-free: every platform draws [LibraryListState].
 
 /** A row of a list: an item (a library entry, a playlist entry, an episode). */
@@ -201,6 +213,8 @@ class LibraryListViewModel(
     nowMs: () -> Double = MonotonicClock::nowMs,
     /** The search's server calls (Route.Search's results and its Online results section). */
     private val search: SearchApi? = null,
+    /** The wall clock (epoch ms): "Date added" of a row added here until the server's list shows. */
+    private val wallNowMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
     private val list: String = listName(route)
     private val columns: List<SortColumn> = if (route is Route.Shows || route is Route.Show) emptyList() else sortableColumns(list)
@@ -214,7 +228,9 @@ class LibraryListViewModel(
     val state: StateFlow<LibraryListState> = mutableState.asStateFlow()
 
     /** The song interactions on the rows (clicks, multi-select, the song menu, Add All). */
-    val songs: SongInteractions = SongInteractions(route, api, scope, host, { mutableState.value.rows }, nowMs, reload = { reload() })
+    val songs: SongInteractions = SongInteractions(
+        route, api, scope, host, { mutableState.value.rows }, nowMs, reload = { reload() }, removeEntry = { removeEntry(it) },
+    )
 
     /**
      * The search screen's **Online results** section (Route.Search with a query, for people who may search online):
@@ -239,6 +255,21 @@ class LibraryListViewModel(
     /** The loaded playlist (sorted here, not by the server). */
     private var playlist: PlaylistWithEntries? = null
 
+    /** The own playlist's (or Liked Songs') edits shown at once (null: not an own playlist). */
+    private var edits: PlaylistEdits<PlaylistEntry>? = null
+
+    /** The queue of edits is being sent. */
+    private var pumping = false
+
+    /** A reload asked for while edits were being sent: done (quietly) once they are. */
+    private var restartWaiting = false
+
+    /** Rows were added for items the list knew nothing about: the list loads again once the edits are sent. */
+    private var unknownAdded = false
+
+    /** What an add does when the server needs a media type for one of its items (the songs one at a time, asking). */
+    private val classifyFallbacks = HashMap<EditOp<PlaylistEntry>, suspend (List<String>, String?) -> Unit>()
+
     /** Loads the list (once; later calls do nothing). */
     fun start() {
         if (started || closed) return
@@ -250,8 +281,17 @@ class LibraryListViewModel(
     /** Try again after the list couldn't be loaded. */
     fun retry() = load()
 
-    /** Loads the list again from the top (after an add, a removal elsewhere). */
-    fun reload() = load()
+    /**
+     * Loads the list again from the top (after an add, a removal elsewhere). While an own playlist's edits are being
+     * sent, it loads again (quietly) once they are.
+     */
+    fun reload() {
+        if (edits != null && (pumping || (edits?.pending ?: 0) > 0)) {
+            restartWaiting = true
+            return
+        }
+        load()
+    }
 
     /**
      * A click on [column]'s heading: sort by it (or flip it), remember that, and show the list again (a paged
@@ -264,9 +304,8 @@ class LibraryListViewModel(
             chosen[key] = s
             prefs?.setQuietly(key, s.serialize())
         }
-        val p = playlist
-        if (p != null && mutableState.value.load == ListLoad.READY) {
-            mutableState.value = mutableState.value.copy(sort = s, sections = listOf(LibrarySection(null, playlistRows(p, s))))
+        if (playlist != null && mutableState.value.load == ListLoad.READY) {
+            mutableState.value = mutableState.value.copy(sort = s, sections = listOf(LibrarySection(null, playlistRows(s))))
             return
         }
         mutableState.value = mutableState.value.copy(sort = s)
@@ -301,35 +340,184 @@ class LibraryListViewModel(
 
     /**
      * The rows [keys] (playlist entries, in that order) dropped before the row [before] (null: at the end): shown
-     * there at once and saved (`POST /api/playlists/{id}/entries/move`); the server's answer is then shown. A
-     * refusal shows (the songs' error line) and the list loads again. Only while [LibraryListState.canReorder].
+     * there at once and sent with the order hash (`POST /api/playlists/{id}/entries/move`). A mismatch shows the
+     * server's list; a refusal shows (the songs' error line), the rows go back and the list loads again. Only while
+     * [LibraryListState.canReorder].
      */
     fun moveEntries(keys: List<String>, before: String?) {
-        val p = playlist ?: return
+        val ed = edits ?: return
         val s = mutableState.value
         if (closed || !s.canReorder || keys.isEmpty()) return
-        val order = p.entries.map { it.id }
+        val order = entryOrder()
         if (keys.any { it !in order } || (before != null && before !in order)) return
         if (moveIsNoop(order, keys, before)) return
-        val byId = p.entries.associateBy { it.id }
-        val moved = p.copy(entries = applyMove(order, keys, before).map { byId.getValue(it) })
-        playlist = moved
-        mutableState.value = s.copy(sections = listOf(LibrarySection(null, playlistRows(moved, s.sort))), coverUrl = coverOf(moved))
-        val id = p.id
-        scope.launch {
-            try {
-                val answer = api.moveEntries(id, keys, before)
-                if (playlist !== moved) return@launch
-                playlist = answer
-                val cur = mutableState.value
-                mutableState.value = cur.copy(sections = listOf(LibrarySection(null, playlistRows(answer, cur.sort))), coverUrl = coverOf(answer))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                songs.showError(message(e))
-                if (playlist === moved) load()
+        if (ed.apply(EditOp.Move(keys, before))) {
+            redraw()
+            pump()
+        }
+    }
+
+    /**
+     * Songs [itemIds] (named [titles]) dropped on this own playlist (or Liked Songs) before the row [before] (null: at
+     * the end): shown there at once and sent as one add (`POST …/entries {itemIds, expectHash}`). Liked Songs holds
+     * each song once (the ones already there stay where they are). When the server needs a media type for one of
+     * them, the rows go back and [classify] adds them one at a time, asking. False when this list takes no adds.
+     */
+    fun addEntries(
+        itemIds: List<String>,
+        titles: List<String> = emptyList(),
+        before: String? = null,
+        classify: (suspend (List<String>, String?) -> Unit)? = null,
+    ): Boolean {
+        val ed = edits ?: return false
+        if (closed || mutableState.value.load != ListLoad.READY) return false
+        var ids = itemIds
+        val titleOf = itemIds.zip(titles).toMap()
+        if (playlist?.builtin == PlaylistBuiltin.LIKES) {
+            ids = ids.filterIndexed { i, id -> ids.indexOf(id) == i && ed.shown.none { it.itemId == id } }
+            if (ids.isEmpty()) {
+                songs.showNotice(ALREADY_LIKED)
+                return true
             }
         }
+        if (ids.isEmpty()) return true
+        val now = wallNowMs()
+        val entries = ids.map { id ->
+            val key = ed.localKey()
+            EditEntry(key, null, id, PlaylistEntry(key, itemFor(ed, id, titleOf[id]), now))
+        }
+        val op = EditOp.Add(entries, before)
+        if (ed.apply(op)) {
+            classify?.let { classifyFallbacks[op] = it }
+            songs.showNotice(songCount(entries.size) + " added.")
+            redraw()
+            pump()
+        }
+        return true
+    }
+
+    /** Remove from playlist / Remove from Liked Songs of the row [key]: shown at once, then sent. False: no edits here. */
+    fun removeEntry(key: String): Boolean {
+        val ed = edits ?: return false
+        if (closed) return true
+        if (ed.apply(EditOp.Remove(key))) {
+            redraw()
+            pump()
+        }
+        return true
+    }
+
+    /** An item to show for an added id: a row's here, or a stand-in named [title] (the list loads again afterwards). */
+    private fun itemFor(ed: PlaylistEdits<PlaylistEntry>, id: String, title: String?): ItemSummary {
+        ed.shown.firstOrNull { it.itemId == id }?.let { return it.value.item }
+        unknownAdded = true
+        return ItemSummary(
+            id = id, kind = "audio", title = title ?: "…", source = "upload", status = ItemStatus.READY,
+            mediaType = MediaType.AUDIO,
+        )
+    }
+
+    /** Sends the queued edits one after another (`libview.ts` `pump`). */
+    private fun pump() {
+        val ed = edits ?: return
+        val p = playlist ?: return
+        if (pumping || closed) return
+        pumping = true
+        val likes = p.builtin == PlaylistBuiltin.LIKES
+        scope.launch {
+            var changedLibrary = false
+            try {
+                while (true) {
+                    if (edits !== ed || closed) return@launch
+                    val req = ed.next() ?: break
+                    val answer = try {
+                        api.playlistEdit(p.id, likes, req)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (edits !== ed) return@launch
+                        val classify = (req.op as? EditOp.Add)?.let { classifyFallbacks[it] }
+                        ed.failed()
+                        classifyFallbacks.clear()
+                        redraw()
+                        restartWaiting = true
+                        if (req is EditRequest.Add && e is NeedsClassificationException && classify != null) {
+                            classify(req.itemIds, req.beforeEntryId)
+                            changedLibrary = true
+                        } else {
+                            songs.showError(message(e))
+                        }
+                        break
+                    }
+                    if (edits !== ed) return@launch
+                    classifyFallbacks.remove(req.op)
+                    if (req !is EditRequest.Move) changedLibrary = true
+                    if (likes && req is EditRequest.Remove) host?.unliked(req.itemId)
+                    val server = answer.playlist
+                    when {
+                        answer.match -> ed.matched(answer.entryIds)
+                        server != null -> {
+                            playlist = server
+                            ed.replaced(entriesOf(server))
+                            redraw()
+                        }
+                        else -> {
+                            ed.failed()
+                            redraw()
+                            restartWaiting = true
+                            break
+                        }
+                    }
+                }
+            } finally {
+                pumping = false
+                if (changedLibrary) host?.libraryChanged()
+            }
+            if (edits !== ed || closed) return@launch
+            // Changes made meanwhile (say, while an add asked for a media type) are sent before any reload.
+            if (ed.pending > 0) {
+                pump()
+                return@launch
+            }
+            if (unknownAdded) {
+                unknownAdded = false
+                restartWaiting = true
+            }
+            if (restartWaiting) {
+                restartWaiting = false
+                refreshPlaylist()
+            }
+        }
+    }
+
+    /** Loads the own playlist (or Liked Songs) again in place: the rows stay until the new ones are there. */
+    private fun refreshPlaylist() {
+        if (closed) return
+        job?.cancel()
+        job = scope.launch {
+            try {
+                showPlaylist(if (route is Route.Liked) api.likes() else api.playlist((route as Route.Playlist).id), own = true, owner = null)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // The rows shown are what the server was known to have; Try again isn't needed.
+            }
+        }
+    }
+
+    /** The own playlist's rows shown again from its edits (in place; the selection keeps the rows still there). */
+    private fun redraw() {
+        val p = playlist ?: return
+        if (closed) return
+        val shown = shownEntries()
+        val s = mutableState.value
+        mutableState.value = s.copy(
+            summary = playlistSummary(shown.map { it.value }, null),
+            coverUrl = shown.firstOrNull()?.value?.item?.let { coverUrl(it) },
+            sections = listOf(LibrarySection(null, playlistRows(s.sort))),
+        )
+        songs.playlistLoaded(p.id, own = true, likes = p.builtin == PlaylistBuiltin.LIKES, entries = shown.size)
+        songs.rowsChanged()
     }
 
     /** "+ Add from link": opens the frame's Add from link dialog for this list. */
@@ -418,8 +606,11 @@ class LibraryListViewModel(
         return ListDropTarget.Library(t, (route as? Route.Show)?.name)
     }
 
-    /** The open playlist's entry ids in its own order (a move that changes nothing isn't sent). */
-    fun entryOrder(): List<String> = playlist?.entries?.map { it.id }.orEmpty()
+    /** The open playlist's entry keys in its own order, as shown (a move that changes nothing isn't sent). */
+    fun entryOrder(): List<String> = shownEntries().map { it.key }
+
+    /** Edits of the own playlist shown are still being sent. */
+    val editsPending: Boolean get() = pumping || (edits?.pending ?: 0) > 0
 
     /** Stops the list's requests. */
     fun close() {
@@ -463,6 +654,10 @@ class LibraryListViewModel(
         job?.cancel()
         cursor = null
         playlist = null
+        edits = null
+        restartWaiting = false
+        unknownAdded = false
+        classifyFallbacks.clear()
         songs.reset()
         val s = mutableState.value
         mutableState.value = s.copy(
@@ -587,17 +782,17 @@ class LibraryListViewModel(
 
     private fun showPlaylist(p: PlaylistWithEntries, own: Boolean, owner: String?) {
         playlist = p
+        edits = if (own) PlaylistEdits(entriesOf(p), unique = p.builtin == PlaylistBuiltin.LIKES) else null
         addLinkTarget = if (own) AddLinkOptions(playlistId = p.id) else null
         uploadTarget = if (own) UploadTarget.Playlist(p.id, p.name) else null
         songs.playlistLoaded(p.id, own, likes = p.builtin == PlaylistBuiltin.LIKES, entries = p.entries.size)
         mutableState.value = mutableState.value.copy(
             load = ListLoad.READY,
             title = p.name,
-            summary = songCount(p.entries.size) + " · " + formatTotal(totalDuration(p.entries.map { it.item })) +
-                (owner?.let { " · $it's playlist" } ?: ""),
+            summary = playlistSummary(p.entries, owner),
             playlistHeader = true,
             coverUrl = coverOf(p),
-            sections = listOf(LibrarySection(null, playlistRows(p, mutableState.value.sort))),
+            sections = listOf(LibrarySection(null, playlistRows(mutableState.value.sort))),
             emptyText = if (own) EMPTY_OWN_PLAYLIST else EMPTY_PLAYLIST,
             othersPlaylist = !own,
             ownPlaylist = own,
@@ -608,11 +803,22 @@ class LibraryListViewModel(
 
     private fun coverOf(p: PlaylistWithEntries): String? = p.entries.firstOrNull()?.item?.let { coverUrl(it) }
 
-    private fun playlistRows(p: PlaylistWithEntries, s: SortState): List<LibraryRow> {
-        val rows = p.entries.mapIndexed { i, e -> row(e.item, i + 1, e.addedAt, key = e.id, entryId = e.id) }
-        val byKey = p.entries.associateBy { it.id }
+    private fun playlistSummary(entries: List<PlaylistEntry>, owner: String?): String =
+        songCount(entries.size) + " · " + formatTotal(totalDuration(entries.map { it.item })) + (owner?.let { " · $it's playlist" } ?: "")
+
+    /** A playlist's entries as rows of the edit model (keyed by entry id). */
+    private fun entriesOf(p: PlaylistWithEntries): List<EditEntry<PlaylistEntry>> = p.entries.map { EditEntry(it.id, it.id, it.item.id, it) }
+
+    /** The playlist's entries shown: an own playlist's edits, else as loaded. */
+    private fun shownEntries(): List<EditEntry<PlaylistEntry>> = edits?.shown ?: playlist?.let { entriesOf(it) }.orEmpty()
+
+    /** The playlist's rows shown, in the sort [s] (keyed by the entry's key: its id, or a local key until an add is answered). */
+    private fun playlistRows(s: SortState): List<LibraryRow> {
+        val shown = shownEntries()
+        val rows = shown.mapIndexed { i, e -> row(e.value.item, i + 1, e.value.addedAt, key = e.key, entryId = e.key) }
+        val byKey = shown.associateBy { it.key }
         return sortRows(rows, s) { r ->
-            val e = byKey.getValue(r.key)
+            val e = byKey.getValue(r.key).value
             SortFields(e.item.title, e.item.artist, e.item.album, e.item.durationMs, e.addedAt)
         }
     }
@@ -659,6 +865,7 @@ class LibraryListViewModel(
         const val NO_EPISODES = "No episodes of this show in your library."
         const val EMPTY_OWN_PLAYLIST = "This playlist is empty. Add songs from a link."
         const val EMPTY_PLAYLIST = "This playlist is empty."
+        const val ALREADY_LIKED = "Already in Liked Songs."
 
         /** The web's list name of [route] (the sort's key). */
         fun listName(route: Route): String = when (route) {

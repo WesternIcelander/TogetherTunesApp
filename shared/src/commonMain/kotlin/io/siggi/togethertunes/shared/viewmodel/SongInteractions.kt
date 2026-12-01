@@ -125,6 +125,11 @@ class SongInteractions(
     private val canSelect: Boolean = true,
     /** The menu offers Share beside Copy link (the platform has a share sheet). */
     private val canShare: Boolean = io.siggi.togethertunes.shared.getPlatform().canShare,
+    /**
+     * Remove from playlist / Remove from Liked Songs of the row with this entry key, by the list's edits shown at once
+     * (LibraryListViewModel); false: removed here with a reload.
+     */
+    private val removeEntry: (String) -> Boolean = { false },
 ) {
     private val selection = RowSelection()
     private var anchor: String? = null
@@ -157,6 +162,17 @@ class SongInteractions(
             else -> SongPlace.PLAYLIST
         }
         update { it.copy(addAll = own && entries > 0) }
+    }
+
+    /**
+     * The rows changed in place (a playlist edit): the selection goes (as on the web; the Select mode stays), the menu
+     * of a row no longer there closes.
+     */
+    fun rowsChanged() {
+        val keys = rows().map { it.key }.toSet()
+        selection.clear()
+        anchor = null
+        update { s -> (if (s.menu != null && s.menu.key !in keys) s.copy(menu = null) else s).withSelection() }
     }
 
     /** The list shows again from the top: the selection, the Select mode and the open menu go. */
@@ -520,14 +536,18 @@ class SongInteractions(
         update { it.copy(error = null, notice = null) }
         when (action) {
             SongAction.REMOVE_FROM_PLAYLIST -> {
+                if (row.entryId != null && removeEntry(row.entryId)) return
                 val id = playlistId ?: return
                 val entryId = row.entryId ?: return
                 scope.launch { removing { api.removePlaylistEntry(id, entryId) } }
             }
-            SongAction.UNLIKE -> scope.launch {
-                removing {
-                    api.unlike(row.itemId)
-                    host?.unliked(row.itemId)
+            SongAction.UNLIKE -> {
+                if (row.entryId != null && removeEntry(row.entryId)) return
+                scope.launch {
+                    removing {
+                        api.unlike(row.itemId)
+                        host?.unliked(row.itemId)
+                    }
                 }
             }
             else -> scope.launch {

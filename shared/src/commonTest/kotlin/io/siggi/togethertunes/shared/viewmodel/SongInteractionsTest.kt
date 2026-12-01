@@ -385,7 +385,8 @@ class SongInteractionsTest {
         runCurrent()
         assertEquals(listOf("removeEntry p1 e2", "playlist p1"), e.api.calls)
         assertEquals(listOf("libraryChanged"), e.host.events)
-        assertEquals(false, songs.state.value.selecting, "the list shows again from the top")
+        assertEquals(listOf("e1", "e2"), vm.state.value.rows.map { it.key }, "then the server's list (this fake keeps it)")
+        assertEquals(emptySet(), songs.state.value.selected, "the rows changed in place: the selection goes")
     }
 
     @Test

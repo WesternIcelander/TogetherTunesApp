@@ -136,6 +136,13 @@ interface UploadsApi {
 
     /** `PUT /api/library/{itemId} {mediaType, show?}`. */
     suspend fun addToLibrary(itemId: String, choice: MediaTypeChoice)
+
+    /**
+     * `POST /api/playlists/{id}/entries {itemIds, beforeEntryId?}`: several songs in one change, checked up front (a 404 /
+     * 409 changes nothing). Fakes without it throw [UnsupportedOperationException] (the songs go one at a time).
+     */
+    suspend fun addItemsToPlaylist(playlistId: String, itemIds: List<String>, beforeEntryId: String?): Unit =
+        throw UnsupportedOperationException("itemIds")
 }
 
 /** [UploadsApi] on an account's [api], the upload ids kept in [store] (the account's), chunks sent by [transport] if any. */
@@ -156,6 +163,13 @@ class SessionUploadsApi(
             "/api/playlists/" + playlistId.encodeURLPathPart() + "/entries",
             SessionItemApi.typeBody(base, choice?.mediaType, choice?.show),
         )
+    }
+
+    override suspend fun addItemsToPlaylist(playlistId: String, itemIds: List<String>, beforeEntryId: String?) {
+        val body = LinkedHashMap<String, JsonElement>()
+        body["itemIds"] = kotlinx.serialization.json.JsonArray(itemIds.map { JsonPrimitive(it) })
+        if (beforeEntryId != null) body["beforeEntryId"] = JsonPrimitive(beforeEntryId)
+        api.send(HttpMethod.Post, "/api/playlists/" + playlistId.encodeURLPathPart() + "/entries", kotlinx.serialization.json.JsonObject(body))
     }
 
     override suspend fun addToLibrary(itemId: String, choice: MediaTypeChoice) = api.send(

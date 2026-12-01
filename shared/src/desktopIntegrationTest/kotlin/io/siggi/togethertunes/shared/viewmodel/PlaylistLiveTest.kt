@@ -6,6 +6,7 @@ import io.siggi.togethertunes.shared.api.ApiClient
 import io.siggi.togethertunes.shared.api.ApiException
 import io.siggi.togethertunes.shared.api.model.Playlist
 import io.siggi.togethertunes.shared.library.SessionLibraryApi
+import io.siggi.togethertunes.shared.library.orderHash
 import io.siggi.togethertunes.shared.library.SessionPlaylistApi
 import io.siggi.togethertunes.shared.nav.Route
 import io.siggi.togethertunes.shared.testserver.TestServer
@@ -87,6 +88,24 @@ class PlaylistLiveTest {
                 val answer = library.moveEntries(created.id, listOf(keys[0]), null)
                 assertEquals(listOf(keys[2], keys[1], keys[0]), answer.entries.map { it.id }, "the server moved both")
                 assertEquals(listOf(id("video"), id("mvPortrait"), id("audioNoCover")), library.playlist(created.id).entries.map { it.item.id })
+
+                // the order hash: ours is the server's
+                val served = library.playlist(created.id)
+                assertEquals(orderHash(served.entries.map { it.item.id }), served.hash)
+                // edits shown at once and checked against it: two songs as one add before the first row, then a remove
+                vm.reload()
+                val again = withTimeout(20_000) { vm.state.first { it.load == ListLoad.READY } }
+                val firstKey = again.rows[0].key
+                assertTrue(vm.addEntries(listOf(id("audioNoCover"), id("video")), before = firstKey))
+                assertEquals(5, vm.state.value.rows.size, "shown at once")
+                withTimeout(20_000) { while (vm.editsPending) delay(50) }
+                val wanted = listOf(id("audioNoCover"), id("video"), id("video"), id("mvPortrait"), id("audioNoCover"))
+                assertEquals(wanted, library.playlist(created.id).entries.map { it.item.id })
+                assertEquals(wanted, vm.state.value.rows.map { it.itemId })
+                vm.removeEntry(vm.state.value.rows[1].key)
+                withTimeout(20_000) { while (vm.editsPending) delay(50) }
+                assertEquals(wanted.take(1) + wanted.drop(2), library.playlist(created.id).entries.map { it.item.id })
+                assertEquals(null, vm.songs.state.value.error)
                 vm.close()
 
                 // autoplay in the fixture room: on, only this one, off

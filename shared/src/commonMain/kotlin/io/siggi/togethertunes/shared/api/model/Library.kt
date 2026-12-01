@@ -45,6 +45,8 @@ data class PlaylistWithEntries(
     val builtin: String? = null,
     val version: Long = 0,
     val entries: List<PlaylistEntry> = emptyList(),
+    /** The order hash over the entries' item ids (`library/PlaylistEdits.kt` `orderHash`); null from older servers. */
+    val hash: String? = null,
 ) {
     /** The playlist without its entries. */
     val playlist: Playlist

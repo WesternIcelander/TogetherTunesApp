@@ -19,7 +19,9 @@ import io.siggi.togethertunes.shared.api.model.ShowsResponse
 import io.siggi.togethertunes.shared.api.model.Timeline
 import io.siggi.togethertunes.shared.api.model.WaitingEntry
 import io.siggi.togethertunes.shared.api.model.RoomItem
+import io.siggi.togethertunes.shared.library.EditRequest
 import io.siggi.togethertunes.shared.library.LibraryApi
+import io.siggi.togethertunes.shared.library.OrderHashAnswer
 import io.siggi.togethertunes.shared.nav.Route
 import io.siggi.togethertunes.shared.upload.ByteArrayUploadSource
 import io.siggi.togethertunes.shared.upload.UploadSource
@@ -63,6 +65,17 @@ class DragDropTest {
             moves += "move $playlistId $entryIds before=$before"
             return playlist
         }
+        /** Adds sent with the order hash (`POST …/entries {itemIds, expectHash}`). */
+        val adds = mutableListOf<String>()
+        var needsType = setOf<String>()
+        override suspend fun playlistEdit(playlistId: String, likes: Boolean, request: EditRequest<*>): OrderHashAnswer {
+            if (request !is EditRequest.Add) return super.playlistEdit(playlistId, likes, request)
+            request.itemIds.firstOrNull { it in needsType }?.let {
+                throw NeedsClassificationException(409, "Needs a type", ApiError("needs_classification", suggested = ClassificationSuggestion("music_video")), it)
+            }
+            adds += "add $playlistId ${request.itemIds} before=${request.beforeEntryId}"
+            return OrderHashAnswer(request.expectHash, match = true, entryIds = request.itemIds.indices.map { "n$it" })
+        }
     }
 
     private class Host(val scope: TestScope) : DragDropHost {
@@ -76,6 +89,17 @@ class DragDropTest {
         var classify: MediaTypeChoice? = MediaTypeChoice("music_video")
         var needsType = setOf<String>()
         var refuse: Exception? = null
+        /** Offers `POST …/entries {itemIds}` (several songs in one change). */
+        var multi = false
+
+        override suspend fun addItemsToPlaylist(playlistId: String, itemIds: List<String>, beforeEntryId: String?) {
+            if (!multi) throw UnsupportedOperationException("itemIds")
+            itemIds.firstOrNull { it in needsType }?.let {
+                throw NeedsClassificationException(409, "Needs a type", ApiError("needs_classification", suggested = ClassificationSuggestion("music_video")), it)
+            }
+            refuse?.let { throw it }
+            calls += "addItems $playlistId $itemIds before=$beforeEntryId"
+        }
 
         override fun list(route: Route): LibraryListViewModel? = shown?.takeIf { it.route == route }
 
@@ -223,9 +247,11 @@ class DragDropTest {
         assertEquals(emptyList(), host.library.moves)
         dd.drop(t, Dropped.Internal(ownRows), null)
         assertEquals(listOf("move p1 [e1] before=null"), host.library.moves)
-        // songs from elsewhere are added before the row
+        // songs from elsewhere are shown before the row at once and sent as one add with the order hash
         dd.drop(t, Dropped.Internal(songs, listOf("A", "B")), "e2")
-        assertEquals(listOf("add p1 a before=e2", "add p1 b before=e2", "changed p1", "notice 2 songs added."), host.calls)
+        assertEquals(listOf("add p1 [a, b] before=e2"), host.library.adds)
+        assertEquals(emptyList(), host.calls)
+        assertEquals("2 songs added.", vm.songs.state.value.notice)
         host.calls.clear()
         dd.drop(t, Dropped.Files(listOf(file("v.mp4"))), "e3")
         dd.drop(t, Dropped.Link("https://example.com/v"), "e3")
@@ -239,7 +265,46 @@ class DragDropTest {
         assertFalse(dd.positioned(t, DropContent.INTERNAL, songs))
         assertFalse(dd.accepts(t, DropContent.INTERNAL, ownRows))
         dd.drop(t, Dropped.Internal(songs, listOf("A", "B")), "e2")
-        assertEquals("add p1 a before=null", host.calls.first())
+        assertEquals("add p1 [a, b] before=null", host.library.adds.last())
+    }
+
+    @Test
+    fun theOpenPlaylistShowsADropAtOnceAndAsksForTypesOneByOneWhenTheServerNeedsThem() {
+        val vm = host.show(Route.Playlist("p1"))
+        val t = DropTarget.List(Route.Playlist("p1"))
+        host.library.needsType = setOf("b")
+        host.needsType = setOf("b")
+        dd.drop(t, Dropped.Internal(songs, listOf("Alpha", "Bravo")), "e2")
+        // the add was refused as a whole (needs a type): the rows went back, the songs go one at a time, asking
+        assertEquals(emptyList(), host.library.adds)
+        assertEquals(listOf("add p1 a before=e2", "ask Bravo music_video", "add p1 b before=e2 music_video", "changed p1",
+            "notice 2 songs added."), host.calls)
+        assertEquals(listOf("e1", "e2", "e3"), vm.state.value.rows.map { it.key }, "the list as the server has it")
+    }
+
+    @Test
+    fun aSidebarPlaylistTakesSeveralSongsAsOneChange() {
+        val t = DropTarget.SidebarPlaylist("p2", "Focus")
+        host.multi = true
+        dd.drop(t, Dropped.Internal(songs, listOf("Alpha", "Bravo")), null)
+        assertEquals(listOf("addItems p2 [a, b] before=null", "changed p2", "notice 2 songs added to Focus."), host.calls)
+        host.calls.clear()
+        // one needs a type: nothing changed, so they go one at a time, asking
+        host.needsType = setOf("b")
+        dd.drop(t, Dropped.Internal(songs, listOf("Alpha", "Bravo")), null)
+        assertEquals(listOf("add p2 a before=null", "ask Bravo music_video", "add p2 b before=null music_video", "changed p2",
+            "notice 2 songs added to Focus."), host.calls)
+        host.calls.clear()
+        host.needsType = emptySet()
+        // a refusal changes nothing: its message
+        host.refuse = ApiException(404, "item_not_found", "That song is gone.")
+        dd.drop(t, Dropped.Internal(songs, listOf("Alpha", "Bravo")), null)
+        assertEquals(listOf("changed p2", "error That song is gone."), host.calls)
+        host.refuse = null
+        host.calls.clear()
+        // a single song is one call as before
+        dd.drop(t, Dropped.Internal(DragPayload.Items(DragSource.LIBRARY, listOf("x")), listOf("X")), null)
+        assertEquals(listOf("add p2 x before=null", "changed p2", "notice 1 song added to Focus."), host.calls)
     }
 
     @Test

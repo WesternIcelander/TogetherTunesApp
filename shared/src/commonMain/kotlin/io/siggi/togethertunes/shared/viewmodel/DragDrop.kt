@@ -88,6 +88,13 @@ interface DragDropHost {
     /** `POST /api/playlists/{id}/entries {itemId, beforeEntryId?, mediaType?, show?}`. */
     suspend fun addToPlaylist(playlistId: String, itemId: String, beforeEntryId: String?, choice: MediaTypeChoice?)
 
+    /**
+     * `POST /api/playlists/{id}/entries {itemIds, beforeEntryId?}`: several songs in one change (checked up front).
+     * [UnsupportedOperationException]: not offered, the songs go one at a time.
+     */
+    suspend fun addItemsToPlaylist(playlistId: String, itemIds: kotlin.collections.List<String>, beforeEntryId: String?): Unit =
+        throw UnsupportedOperationException("itemIds")
+
     /** The server's classify question for an item going into a playlist: the chosen type, or null (Cancel). */
     suspend fun askClassify(title: String?, suggested: ClassificationSuggestion?): MediaTypeChoice?
 
@@ -178,6 +185,14 @@ class DragDrop(private val host: DragDropHost, private val scope: CoroutineScope
                         val what = d?.let { playlistDrop(PlaylistTarget(t.id, inView = true, ordered = t.ordered), it.payload) }
                         if (what is PlaylistDrop.Move) {
                             if (!moveIsNoop(vm.entryOrder(), what.entryIds, at)) vm.moveEntries(what.entryIds, at)
+                        } else if (what is PlaylistDrop.Add && d != null) {
+                            // Shown at once and sent as one change with the order hash (the list's edits); songs the
+                            // server needs a type for go one at a time, asking.
+                            val titleOf = what.itemIds.zip(d.titles).toMap()
+                            val shown = vm.addEntries(what.itemIds, d.titles, at) { ids, before ->
+                                addOneByOne(t.id, t.name, ids, ids.map { titleOf[it].orEmpty() }, before, inView = true)
+                            }
+                            if (!shown) toPlaylist(t.id, t.name, inView = true, ordered = t.ordered, dropped, at)
                         } else {
                             toPlaylist(t.id, t.name, inView = true, ordered = t.ordered, dropped, at)
                         }
@@ -210,8 +225,36 @@ class DragDrop(private val host: DragDropHost, private val scope: CoroutineScope
         }
     }
 
-    /** Adds songs to a playlist in order (`POST …/entries`, before [before]); the server's classify question is asked. */
+    /**
+     * Adds songs to a playlist in order before [before]: several as one change (`POST …/entries {itemIds}`, checked up
+     * front, so a refusal changes nothing); one, or when the server needs a type for one of them, one at a time with
+     * the server's classify question.
+     */
     private suspend fun addAll(id: String, name: String, itemIds: kotlin.collections.List<String>, titles: kotlin.collections.List<String>, before: String?, inView: Boolean) {
+        if (itemIds.size > 1) {
+            try {
+                host.addItemsToPlaylist(id, itemIds, before)
+                host.playlistChanged(id)
+                host.report(songCount(itemIds.size) + (if (inView) " added." else " added to $name."), false)
+                return
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: UnsupportedOperationException) {
+                // one at a time
+            } catch (_: NeedsClassificationException) {
+                // one at a time, asking
+            } catch (e: Exception) {
+                // A refetch failing or the playlist filling up can stop it part-way: the counts load again.
+                host.playlistChanged(id)
+                host.report(message(e), true)
+                return
+            }
+        }
+        addOneByOne(id, name, itemIds, titles, before, inView)
+    }
+
+    /** Adds songs to a playlist one at a time, in order (`POST …/entries`, before [before]); the server's classify question is asked. */
+    private suspend fun addOneByOne(id: String, name: String, itemIds: kotlin.collections.List<String>, titles: kotlin.collections.List<String>, before: String?, inView: Boolean) {
         var added = 0
         val failed = mutableListOf<String>()
         for ((i, itemId) in itemIds.withIndex()) {
