@@ -13,7 +13,10 @@ import UIKit
 /// room's name) and artwork through `MPNowPlayingInfoCenter` while this device's player is heard, shown as paused
 /// while the listener is muted. Their buttons go through `MPRemoteCommandCenter` to the frame: Play / Pause are the
 /// listener's own unmute / mute, Next skips only for people who may skip; previous and seeking are always off.
-/// Everything is cleared when another device has the sound, in requests-only mode and when nothing plays.
+/// While another device of the person has the sound they mirror the room (PLAN.md A9, `SessionPlan.soundElsewhere`):
+/// its state, Play / Pause pausing the room for people who may. macOS shows that without audio; iOS needs an audio
+/// session that plays, so `SilentKeeper` loops silence while the room plays elsewhere. Everything is cleared in
+/// requests-only mode and when nothing plays.
 ///
 /// One per app, used on the main thread (`AppModel` follows the frame shown).
 final class SystemMediaControls: MediaSessionTarget {
@@ -30,6 +33,10 @@ final class SystemMediaControls: MediaSessionTarget {
     private var artwork: MPMediaItemArtwork?
     private var artworkTask: Task<Void, Never>?
     private var commandsInstalled = false
+    private let keeper = SilentKeeper()
+
+    /// Whether the silent keeper runs (iOS, the sound elsewhere and the room playing); for tests.
+    var silentKeeperRunning: Bool { keeper.running }
 
     private init() {}
 
@@ -44,16 +51,29 @@ final class SystemMediaControls: MediaSessionTarget {
         let sync = MediaSessionSync(target: self)
         self.sync = sync
         guard let frame else {
-            sync.apply(plan: SessionPlan.companion.EMPTY)
+            apply(SessionPlan.companion.EMPTY)
             return
         }
-        sync.apply(plan: frame.mediaSession.value)
+        apply(frame.mediaSession.value)
         observer = Task { @MainActor [weak self] in
             for await plan in frame.mediaSession {
                 guard let self, self.frame === frame else { return }
-                self.sync?.apply(plan: plan)
+                self.apply(plan)
             }
         }
+    }
+
+    /// Shows `plan` and runs the silent keeper as it needs (only while the room plays on another device).
+    func apply(_ plan: SessionPlan) {
+        if sync == nil { sync = MediaSessionSync(target: self) }
+        sync?.apply(plan: plan)
+        #if os(iOS)
+        if plan.soundElsewhere && plan.active && plan.playbackState == .playing {
+            keeper.start()
+        } else {
+            keeper.stop()
+        }
+        #endif
     }
 
     // ---- MediaSessionTarget ----

@@ -710,11 +710,22 @@ class FrameViewModel(
 
     /**
      * A system media control's button (lock screen, notification, headphones): Play / Pause are the listener's own
-     * unmute / mute (the room keeps playing), Next skips through the room, only while it is offered.
+     * unmute / mute (the room keeps playing), Next skips through the room, only while it is offered. While the sound is
+     * elsewhere ([SessionPlan.soundElsewhere]) Play / Pause play and pause the room itself (offered only to people who
+     * may).
      */
     fun sessionAction(action: SessionAction) {
         val plan = mutableMediaSession.value
         if (!plan.offers(action)) return
+        if (plan.soundElsewhere) {
+            val roomPlays = snap?.state?.timeline?.state == TimelineState.PLAYING
+            when (action) {
+                SessionAction.PLAY -> if (!roomPlays) sendControl(PLAY_MSG)
+                SessionAction.PAUSE -> if (roomPlays) sendControl(PAUSE_MSG)
+                SessionAction.NEXT -> next()
+            }
+            return
+        }
         when (action) {
             SessionAction.PLAY -> if (mute.muted) {
                 mute.unmute()
@@ -862,6 +873,8 @@ class FrameViewModel(
         val s = snap
         val heard = r != null && s != null && s.stopped == null && s.mode == RoomMode.LISTEN && s.loadsMedia &&
             s.holder == SoundHolder.HERE
+        // Another window of the person plays this room: the controls mirror it (PLAN.md A9).
+        val elsewhere = r != null && s != null && s.stopped == null && s.holder == SoundHolder.ELSEWHERE
         val plan = MediaSessionRules.sessionPlan(
             SessionInput(
                 state = if (r != null) s?.state else null,
@@ -869,6 +882,7 @@ class FrameViewModel(
                 muted = mute.muted,
                 serverNow = r?.serverNow() ?: 0.0,
                 absoluteUrl = { api.absoluteUrl(it) },
+                soundElsewhere = elsewhere,
             ),
         )
         if (plan.withoutPosition() != mutableMediaSession.value.withoutPosition()) mutableMediaSession.value = plan

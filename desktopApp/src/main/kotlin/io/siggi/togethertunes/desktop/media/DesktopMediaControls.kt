@@ -28,8 +28,9 @@ import javax.swing.SwingUtilities
  * The desktop's system media controls (open question 6), by `mediasession.ts`'s rules through the frame's
  * [FrameViewModel.mediaSession] like the Apple and Android apps: MPRIS on Linux, the System Media Transport Controls
  * (the native helper) on Windows, and a tray icon with Play / Pause and Next on both. Play / Pause are the listener's
- * own mute, Next skips only for people who may skip, no previous or seeking; everything is empty or off while this
- * device's player isn't heard.
+ * own mute, Next skips only for people who may skip, no previous or seeking. While another device of the person has
+ * the sound they mirror the room with no audio here (PLAN.md A9, [SessionPlan.soundElsewhere]): its state, Play / Pause
+ * pausing the room for people who may. Empty otherwise (requests-only mode, nothing plays).
  *
  * The buttons reach [FrameViewModel.sessionAction] on the Swing thread, which checks the plan again.
  */

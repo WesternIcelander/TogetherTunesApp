@@ -446,12 +446,16 @@ class FrameViewModelTest {
         assertEquals(listOf(SessionAction.PLAY, SessionAction.PAUSE), vm.mediaSession.value.actions)
         vm.sessionAction(SessionAction.NEXT)
         assertEquals(listOf("next"), room.types())
-        // Another device holds the sound, or requests-only mode, or kicked: empty.
+        // Another device holds the sound without the right to pause: the room's entry, no buttons (PLAN.md A9).
         room.soundHolder.value = SoundHolder.ELSEWHERE
         room.loadsMedia.value = false
-        assertEquals(SessionPlan.EMPTY, vm.mediaSession.value)
+        assertNotNull(vm.mediaSession.value.metadata)
+        assertTrue(vm.mediaSession.value.soundElsewhere)
+        assertEquals(emptyList(), vm.mediaSession.value.actions)
         vm.sessionAction(SessionAction.PAUSE)
         assertFalse(vm.state.value.player.muted, "nothing offered: nothing done")
+        assertEquals(listOf("next"), room.types())
+        // Requests-only mode with the sound here, or kicked: empty.
         room.moveSoundHere()
         assertNotNull(vm.mediaSession.value.metadata)
         room.mode.value = RoomMode.REMOTE
@@ -462,6 +466,60 @@ class FrameViewModelTest {
         assertEquals(SessionPlan.EMPTY, vm.mediaSession.value)
         vm.close()
         assertEquals(SessionPlan.EMPTY, vm.mediaSession.value)
+        env.scope.cancel()
+    }
+
+    @Test
+    fun theSystemMediaControlsMirrorTheRoomWhileTheSoundIsElsewhere() = runTest {
+        val env = Env(this)
+        val vm = env.vm(start = Route.Room("lounge"))
+        vm.start()
+        val room = env.opened[0]
+        room.now = 3_000.0
+        room.soundHolder.value = SoundHolder.ELSEWHERE
+        room.loadsMedia.value = false
+        room.state.value = state()
+        var plan = vm.mediaSession.value
+        assertEquals(SessionMetadata("Song i1", "Band", "Lounge", "https://tunes.example/media/i1/v/1/cover.jpg"), plan.metadata)
+        assertTrue(plan.soundElsewhere)
+        assertEquals(SessionPlaybackState.PLAYING, plan.playbackState)
+        assertEquals(listOf(SessionAction.PLAY, SessionAction.PAUSE, SessionAction.NEXT), plan.actions)
+        assertEquals(12_000.0, plan.position?.positionMs)
+        // Pause pauses the room (not this window's mute); Play while it plays sends nothing.
+        vm.sessionAction(SessionAction.PLAY)
+        assertTrue(room.sent.isEmpty(), "already playing")
+        vm.sessionAction(SessionAction.PAUSE)
+        assertEquals(listOf("pause"), room.types())
+        assertFalse(vm.state.value.player.muted)
+        // The server's answer: paused, and shown as such.
+        room.state.value = state(timeline = Timeline(TimelineState.PAUSED, "e1", anchorServerMs = 3_000, anchorPositionMs = 12_000))
+        plan = vm.mediaSession.value
+        assertEquals(SessionPlaybackState.PAUSED, plan.playbackState)
+        assertEquals(12_000.0, plan.position?.positionMs)
+        vm.sessionAction(SessionAction.PAUSE)
+        assertEquals(listOf("pause"), room.types(), "already paused")
+        vm.sessionAction(SessionAction.PLAY)
+        assertEquals(listOf("pause", "play"), room.types())
+        vm.sessionAction(SessionAction.NEXT)
+        assertEquals(listOf("pause", "play", "next"), room.types())
+        // The sound comes here: the heard player's rules again (Pause = this window's mute).
+        room.state.value = state()
+        room.moveSoundHere()
+        assertFalse(vm.mediaSession.value.soundElsewhere)
+        vm.sessionAction(SessionAction.PAUSE)
+        assertTrue(vm.state.value.player.muted)
+        assertEquals(listOf("pause", "play", "next"), room.types())
+        vm.sessionAction(SessionAction.PLAY)
+        // Elsewhere again, then the room is left: cleared.
+        room.soundHolder.value = SoundHolder.ELSEWHERE
+        assertTrue(vm.mediaSession.value.soundElsewhere)
+        room.soundHolder.value = SoundHolder.UNKNOWN
+        assertEquals(SessionPlan.EMPTY, vm.mediaSession.value, "unknown: empty")
+        room.soundHolder.value = SoundHolder.ELSEWHERE
+        assertNotNull(vm.mediaSession.value.metadata)
+        room.stopped.value = "kicked"
+        assertEquals(SessionPlan.EMPTY, vm.mediaSession.value)
+        vm.close()
         env.scope.cancel()
     }
 

@@ -26,15 +26,63 @@ final class SystemMediaControlsTests: XCTestCase {
         actions: [SessionAction] = [.play, .pause, .next],
         artwork: String? = nil,
         album: String = "Lounge",
-        key: String = "e1|playing"
+        key: String = "e1|playing",
+        elsewhere: Bool = false
     ) -> SessionPlan {
         SessionPlan(
             metadata: SessionMetadata(title: "Song", artist: "Band", album: album, artworkUrl: artwork),
             playbackState: state,
             actions: actions,
             position: SessionPosition(durationMs: 200_000, positionMs: 7_000, playbackRate: 1),
-            positionKey: key
+            positionKey: key,
+            soundElsewhere: elsewhere
         )
+    }
+
+    /// The sound elsewhere (PLAN.md A9): the room's song shows with its buttons, and on iOS the silent keeper runs
+    /// while the room plays there; it stops when the room pauses, when the sound comes here and when the room is left.
+    func testTheSoundElsewhereShowsTheRoomAndKeepsTheSessionWithSilence() {
+        controls.follow(nil)
+        controls.apply(plan(key: "e1|playing|e", elsewhere: true))
+        let info = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
+        XCTAssertEqual(info[MPMediaItemPropertyTitle] as? String, "Song")
+        XCTAssertEqual(info[MPNowPlayingInfoPropertyPlaybackRate] as? Double, 1)
+        let c = MPRemoteCommandCenter.shared()
+        XCTAssertTrue(c.togglePlayPauseCommand.isEnabled)
+        XCTAssertTrue(c.nextTrackCommand.isEnabled)
+        #if os(iOS)
+        XCTAssertTrue(controls.silentKeeperRunning, "silence keeps the audio session playing")
+        #else
+        XCTAssertFalse(controls.silentKeeperRunning, "macOS shows Now Playing without audio")
+        XCTAssertEqual(MPNowPlayingInfoCenter.default().playbackState, .playing)
+        #endif
+
+        // The room paused: shown paused, no silence.
+        controls.apply(plan(state: .paused, key: "e1|paused|e", elsewhere: true))
+        XCTAssertEqual(MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPNowPlayingInfoPropertyPlaybackRate] as? Double, 0)
+        XCTAssertFalse(controls.silentKeeperRunning)
+
+        // Without the right to pause: the song, no buttons; the keeper still runs while the room plays.
+        controls.apply(plan(actions: [], key: "e1|playing|e", elsewhere: true))
+        XCTAssertFalse(c.togglePlayPauseCommand.isEnabled)
+        XCTAssertFalse(c.nextTrackCommand.isEnabled)
+        #if os(iOS)
+        XCTAssertTrue(controls.silentKeeperRunning)
+        #endif
+
+        // The sound comes here: the real player takes over, the controls stay, the silence stops.
+        controls.apply(plan(key: "e1|playing|h"))
+        XCTAssertEqual(MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyTitle] as? String, "Song")
+        XCTAssertFalse(controls.silentKeeperRunning)
+
+        // Elsewhere again, then the room is left: cleared, no silence.
+        controls.apply(plan(key: "e1|playing|e", elsewhere: true))
+        #if os(iOS)
+        XCTAssertTrue(controls.silentKeeperRunning)
+        #endif
+        controls.apply(SessionPlan.companion.EMPTY)
+        XCTAssertNil(MPNowPlayingInfoCenter.default().nowPlayingInfo)
+        XCTAssertFalse(controls.silentKeeperRunning)
     }
 
     func testAPlayingSongMuteVoterAndNotHeard() {

@@ -89,4 +89,41 @@ class DesktopMediaControlsTest {
         assertEquals("Song", noSkip.tooltip)
         assertNull(TrayMenuState.of(playing.copy(actions = emptyList())).playPauseAction)
     }
+
+    /**
+     * The sound elsewhere (PLAN.md A9): the room's song shows on MPRIS, the Windows controls and the tray without any
+     * audio here; Play / Pause (pausing the room) with the permission, only the song without it.
+     */
+    @Test
+    fun theSoundElsewhereShowsTheRoomWithoutAudio() {
+        val elsewhere = playing.copy(soundElsewhere = true, position = SessionPosition(200_000.0, 7_000.0), positionKey = "e1|e")
+        val mpris = MprisModel { 0L }
+        val sync = io.siggi.togethertunes.shared.viewmodel.MediaSessionSync(object : MediaSessionTarget {
+            override fun showMetadata(metadata: SessionMetadata?) { mpris.setMetadata(metadata) }
+            override fun showPlaybackState(state: SessionPlaybackState) { mpris.setPlaybackState(state) }
+            override fun showActions(actions: List<SessionAction>) { mpris.setActions(actions) }
+            override fun showPosition(position: SessionPosition?) { mpris.setPosition(position) }
+        })
+        sync.apply(elsewhere)
+        assertEquals("Playing", mpris.playbackStatus())
+        assertEquals("Song", mpris.metadataMap()["xesam:title"]!!.value)
+        assertEquals(true, mpris.playerProperty("CanPause")!!.value)
+        assertEquals(true, mpris.playerProperty("CanGoNext")!!.value)
+        assertEquals(TrayMenuState("Pause", SessionAction.PAUSE, true, "Song – Artist"), TrayMenuState.of(elsewhere))
+        // The room paused there.
+        sync.apply(elsewhere.copy(playbackState = SessionPlaybackState.PAUSED, positionKey = "e1|s|e"))
+        assertEquals("Paused", mpris.playbackStatus())
+        // Without the right to pause: the song shows, no buttons.
+        val noRight = elsewhere.copy(actions = emptyList())
+        sync.apply(noRight)
+        assertEquals("Song", mpris.metadataMap()["xesam:title"]!!.value)
+        assertEquals(false, mpris.playerProperty("CanPlay")!!.value)
+        assertEquals(false, mpris.playerProperty("CanPause")!!.value)
+        assertEquals(false, mpris.playerProperty("CanGoNext")!!.value)
+        assertNull(TrayMenuState.of(noRight).playPauseAction)
+        assertEquals(false, TrayMenuState.of(noRight).nextEnabled)
+        // Left: cleared.
+        sync.apply(SessionPlan.EMPTY)
+        assertEquals("Stopped", mpris.playbackStatus())
+    }
 }

@@ -14,8 +14,15 @@ import kotlin.math.min
 // - Next: a skip through the normal room path, only for people who may skip (`canSkip`, never a vote-skip, not while
 //   restricted); the server still enforces it.
 // - Previous and seeking: never offered.
-// - Only the player that is heard fills them (listen mode, this device holds the person's sound, the room running);
-//   otherwise they are empty.
+// - The player that is heard fills them (listen mode, this device holds the person's sound, the room running).
+// - **The sound elsewhere** (PLAN.md A9, Siggi, 2026-12-01; this deviates from `mediasession.ts`, where only the heard
+//   player fills them): in a room whose sound another window of the person holds (`sound` `elsewhere`), the controls
+//   still show the room's current entry, like a remote-control app does for a speaker it controls. The state shown is
+//   the room's (PLAYING while it plays, PAUSED while it's paused); Play / Pause pause and resume **the room** for people
+//   who may (`canSkip` covers play and pause, rooms.md; not while restricted), and aren't offered to anybody else
+//   (their remote mute is a later step); Next as above. [SessionPlan.soundElsewhere] tells the platforms that nothing
+//   plays on this device (iOS keeps a silent player for it, Android mirrors the room in its session).
+// - Otherwise (`unknown` sound, nothing plays, no room) they are empty. Alone mode always has the sound here.
 //
 // Deviations from the web module: the artwork is one absolute URL (the platforms load it themselves; no `sizes`,
 // which only the browser needs), positions are in ms, and [MediaSessionSync] calls a [MediaSessionTarget] instead of
@@ -53,6 +60,11 @@ data class SessionPlan(
     val position: SessionPosition? = null,
     /** Changes when the position must be sent again (track change, pause, mute, resync), not every tick. */
     val positionKey: String = "",
+    /**
+     * The room plays on another device of the person (this one plays nothing): the controls mirror the room, and
+     * Play / Pause act on the room itself.
+     */
+    val soundElsewhere: Boolean = false,
 ) {
     /** Something shows (the controls are filled). */
     val active: Boolean get() = metadata != null
@@ -80,6 +92,8 @@ data class SessionInput(
     val serverNow: Double,
     /** Makes the cover's URL absolute (the server's base URL). */
     val absoluteUrl: (String) -> String = { it },
+    /** Not [heard]: another window of the person holds the sound in this room (`sound` `elsewhere`). */
+    val soundElsewhere: Boolean = false,
 )
 
 object MediaSessionRules {
@@ -119,6 +133,12 @@ object MediaSessionRules {
         return you.canSkip && you.restriction == null
     }
 
+    /**
+     * Whether Play / Pause may pause and resume the room (the sound elsewhere): "who can skip" also covers `play` and
+     * `pause` (rooms.md), so the same rule as [offersNext]; the server still enforces it.
+     */
+    fun mayPauseRoom(state: RoomState): Boolean = offersNext(state)
+
     /** The timeline position (ms) at [now], clamped to the duration when known. */
     private fun positionMs(state: RoomState, now: Double): Double {
         val t = state.timeline
@@ -131,13 +151,19 @@ object MediaSessionRules {
 
     /** What the system controls should hold now. */
     fun sessionPlan(input: SessionInput): SessionPlan {
-        val s = input.state
-        if (!input.heard || s == null || !somethingPlays(s)) return SessionPlan.EMPTY
+        val s = input.state ?: return SessionPlan.EMPTY
+        if (!somethingPlays(s)) return SessionPlan.EMPTY
+        val elsewhere = !input.heard && input.soundElsewhere && !s.room.alone
+        if (!input.heard && !elsewhere) return SessionPlan.EMPTY
         val metadata = metadataFor(s, input.absoluteUrl) ?: return SessionPlan.EMPTY
-        val playing = s.timeline.state == TimelineState.PLAYING && !input.muted
+        val roomPlays = s.timeline.state == TimelineState.PLAYING
+        // Heard: the listener's own mute shows as paused. Elsewhere: the room's state (the holder's mute isn't known here).
+        val playing = roomPlays && (elsewhere || !input.muted)
         val actions = buildList {
-            add(SessionAction.PLAY)
-            add(SessionAction.PAUSE)
+            if (!elsewhere || mayPauseRoom(s)) {
+                add(SessionAction.PLAY)
+                add(SessionAction.PAUSE)
+            }
             if (offersNext(s)) add(SessionAction.NEXT)
         }
         val d = s.current?.item?.durationMs
@@ -146,7 +172,8 @@ object MediaSessionRules {
         if (d != null && d > 0) {
             val t = s.timeline
             position = SessionPosition(durationMs = d.toDouble(), positionMs = positionMs(s, input.serverNow))
-            positionKey = listOf(t.entryId, t.state, t.anchorServerMs, t.anchorPositionMs, d, if (playing) "p" else "s").joinToString("|")
+            positionKey = listOf(t.entryId, t.state, t.anchorServerMs, t.anchorPositionMs, d, if (playing) "p" else "s", if (elsewhere) "e" else "h")
+                .joinToString("|")
         }
         return SessionPlan(
             metadata = metadata,
@@ -154,6 +181,7 @@ object MediaSessionRules {
             actions = actions,
             position = position,
             positionKey = positionKey,
+            soundElsewhere = elsewhere,
         )
     }
 }

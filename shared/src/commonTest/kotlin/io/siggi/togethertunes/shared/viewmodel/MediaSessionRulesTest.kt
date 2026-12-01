@@ -37,11 +37,15 @@ class MediaSessionRulesTest {
         current = item?.let { CurrentEntry("e1", item = it) },
     )
 
-    private fun input(s: RoomState?, heard: Boolean = true, muted: Boolean = false, serverNow: Double = 12_000.0) =
-        SessionInput(s, heard, muted, serverNow) { MediaSessionRules.absoluteUrl(it, origin) }
+    private fun input(s: RoomState?, heard: Boolean = true, muted: Boolean = false, serverNow: Double = 12_000.0, elsewhere: Boolean = false) =
+        SessionInput(s, heard, muted, serverNow, { MediaSessionRules.absoluteUrl(it, origin) }, soundElsewhere = elsewhere)
 
     private fun plan(s: RoomState?, heard: Boolean = true, muted: Boolean = false, serverNow: Double = 12_000.0) =
         MediaSessionRules.sessionPlan(input(s, heard, muted, serverNow))
+
+    /** The sound elsewhere: another window of the person holds it (this one isn't heard). */
+    private fun elsewhere(s: RoomState?, muted: Boolean = false, serverNow: Double = 12_000.0) =
+        MediaSessionRules.sessionPlan(input(s, heard = false, muted = muted, serverNow = serverNow, elsewhere = true))
 
     @Test
     fun aPlayingSong() {
@@ -174,5 +178,65 @@ class MediaSessionRulesTest {
         assertEquals(SessionPlaybackState.NONE, t.state)
         assertEquals(emptyList(), t.actions)
         assertEquals(listOf("metadata", "actions", "playbackState", "position"), t.log)
+    }
+
+    // ---- The sound elsewhere (PLAN.md A9; deviates from mediasession.ts) ----
+
+    @Test
+    fun elsewhereTheRoomsEntryShowsAsTheHeardPlayerWould() {
+        val p = elsewhere(state())
+        assertEquals(plan(state()).metadata, p.metadata)
+        assertEquals(SessionPosition(200_000.0, 7_000.0, 1.0), p.position)
+        assertEquals(SessionPlaybackState.PLAYING, p.playbackState)
+        assertEquals(true, p.soundElsewhere)
+        assertEquals(false, plan(state()).soundElsewhere)
+        assertNotEquals(plan(state()).positionKey, p.positionKey, "the position is sent again when the sound moves")
+    }
+
+    @Test
+    fun elsewhereTheStateIsTheRoomsNotTheMute() {
+        assertEquals(SessionPlaybackState.PLAYING, elsewhere(state(), muted = true).playbackState, "this window's mute plays no part")
+        val paused = elsewhere(state(timeline = Timeline("paused", "e1", anchorPositionMs = 30_000)))
+        assertEquals(SessionPlaybackState.PAUSED, paused.playbackState)
+        assertEquals(30_000.0, paused.position?.positionMs)
+        assertNotNull(paused.metadata)
+        assertNotEquals(elsewhere(state()).positionKey, paused.positionKey)
+    }
+
+    @Test
+    fun elsewherePlayPauseAndNextOnlyWithThePermission() {
+        assertEquals(listOf(SessionAction.PLAY, SessionAction.PAUSE, SessionAction.NEXT), elsewhere(state()).actions)
+        val voter = elsewhere(state(room = room(controlMode = "vote", you = you(false))))
+        assertNotNull(voter.metadata, "the metadata still shows")
+        assertEquals(emptyList(), voter.actions, "no Play / Pause (the remote mute is a later step), no Next")
+        assertEquals(SessionPlaybackState.PLAYING, voter.playbackState)
+        assertEquals(emptyList(), elsewhere(state(room = room(you = you(true, RoomRestriction("ban"))))).actions, "restricted")
+        assertEquals(listOf(SessionAction.PLAY, SessionAction.PAUSE, SessionAction.NEXT), elsewhere(state(room = room(controlMode = "vote", you = you(true)))).actions)
+    }
+
+    @Test
+    fun elsewhereNothingPlaysAloneOrLeftIsEmpty() {
+        val empty = SessionPlan.EMPTY
+        assertEquals(empty, elsewhere(null), "the room was left")
+        assertEquals(empty, elsewhere(state(item = null)))
+        assertEquals(empty, elsewhere(state(timeline = Timeline("idle"))))
+        assertEquals(empty, elsewhere(state(room = room(alone = true))), "alone mode has the sound here")
+        assertEquals(empty, plan(state(), heard = false), "unknown: still empty")
+    }
+
+    @Test
+    fun syncFollowsTheSoundMovingAwayAndBack() {
+        val t = FakeTarget()
+        val sync = MediaSessionSync(t)
+        sync.apply(plan(state()))
+        val n = t.log.size
+        sync.apply(elsewhere(state()))
+        assertEquals("Song", t.metadata?.title)
+        assertEquals(listOf("position"), t.log.drop(n), "the same song, state and actions: only the position again")
+        sync.apply(elsewhere(state(room = room(controlMode = "vote", you = you(false)))))
+        assertEquals(emptyList(), t.actions)
+        sync.apply(elsewhere(null))
+        assertNull(t.metadata)
+        assertEquals(SessionPlaybackState.NONE, t.state)
     }
 }

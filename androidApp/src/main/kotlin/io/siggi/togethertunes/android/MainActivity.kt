@@ -200,8 +200,9 @@ class MainActivity : ComponentActivity() {
     /**
      * The media session (`mediasession.ts` rules, the frame's [FrameViewModel.mediaSession]): title, artist, album
      * (else the room's name) and artwork while this device's player is heard, shown as paused while the listener is
-     * muted; Play / Pause unmute and mute, Next skips only for people who may skip; no previous or seeking. Empty
-     * otherwise (another device has the sound, requests-only mode, nothing plays).
+     * muted; Play / Pause unmute and mute, Next skips only for people who may skip; no previous or seeking. While
+     * another device has the sound the session mirrors the room ([SessionPlan.soundElsewhere]): its state, Play / Pause
+     * the room's for people who may pause it. Empty otherwise (requests-only mode, nothing plays).
      */
     private fun showMediaSession(frame: FrameViewModel?, plan: SessionPlan) {
         val m = plan.metadata
@@ -218,6 +219,11 @@ class MainActivity : ComponentActivity() {
                 album = m.album.ifEmpty { null },
                 artworkUri = m.artworkUrl,
                 playing = plan.playbackState == SessionPlaybackState.PLAYING,
+                // The sound elsewhere: the session mirrors the room (its position from the plan, moving on from now).
+                remote = plan.soundElsewhere,
+                durationMs = plan.position?.durationMs?.toLong(),
+                positionMs = plan.position?.positionMs?.toLong() ?: 0L,
+                positionAtRealtimeMs = android.os.SystemClock.elapsedRealtime(),
             ),
         )
         AndroidPlayback.setControls(this, object : PlaybackControls {

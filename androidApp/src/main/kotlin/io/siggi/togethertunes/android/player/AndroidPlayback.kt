@@ -57,7 +57,13 @@ object AndroidPlayback {
     /** What the media notification shows. */
     @MainThread
     fun setNowPlaying(context: Context, nowPlaying: NowPlaying) {
-        sessionPlayer(context).nowPlaying = nowPlaying
+        val player = sessionPlayer(context)
+        val wasRemote = player.nowPlaying.remote
+        player.nowPlaying = nowPlaying
+        // The sound elsewhere (PLAN.md A9): no player here starts the service, so the session's mirror does. Media3
+        // makes it a foreground service (type mediaPlayback, which Android doesn't time-limit) only while the mirror
+        // plays, i.e. while the room plays on the other device, and lets it go some time after the room pauses.
+        if (nowPlaying.remote && !wasRemote) startService(context.applicationContext)
     }
 
     /** What the media session's buttons do (null: none are shown). */

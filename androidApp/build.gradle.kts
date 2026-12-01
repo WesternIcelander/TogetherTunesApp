@@ -18,6 +18,8 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"
+        // Instrumented checks on an emulator (`:androidApp:connectedDebugAndroidTest`), e.g. the media session's mirror.
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
@@ -79,4 +81,9 @@ dependencies {
     // Unit tests on the JVM (`:androidApp:testDebugUnitTest`), e.g. the device table.
     testImplementation(libs.kotlin.test)
     testImplementation(libs.kotlin.test.junit)
+    // Instrumented tests on an emulator (AndroidX Test, approved 2026-12-01).
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.kotlin.test)
+    androidTestImplementation(libs.kotlin.test.junit)
 }
