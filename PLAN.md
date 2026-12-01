@@ -1067,6 +1067,30 @@ Every step here ports a DOM-free web module (`../web/src/*.ts`) so the app behav
     - Never a committed binary: the DLL is a build output that packaging picks up.
     - The agent writes the code, the build script and the test instructions; building and checking on Windows is *(manual)*.
   - A tray menu (Windows, Linux) with play/pause and next.
+- [ ] System media controls while the sound is elsewhere, like a remote-control music app does for a speaker it controls (Siggi, 2026-12-01): "the local device reports to the OS's media API about the currently playing track and accepts controls from the OS for the current room even if the current device isn't where sound is active". **This deviates from `mediasession.ts`** (on the web, only the player that has the sound fills them). Applies on every platform: Apple, Android and the desktop steps above.
+  - **Shared:** `MediaSessionRules` gets the case where the app is in a room with `sound` `elsewhere`.
+    - The plan shows the same metadata, artwork and position as for the heard player, from the room's timeline.
+    - **Play / Pause** toggles the listener's own mute, which already applies where the sound is.
+    - **Next** shows only with `canSkip`, as before.
+    - There's still no previous or seek.
+    - The playback state is PLAYING while something plays and the listener isn't muted, and PAUSED when muted.
+    - `unknown` sound state and alone mode on this device stay as they are: alone mode always has the sound here.
+    - The step above's tests stay. Add new cases for elsewhere: metadata shown, Pause mutes, Next only with `canSkip`, and leaving the room clears it.
+  - **Apple:**
+    - **macOS** shows Now Playing from `MPNowPlayingInfoCenter` plus `playbackState` without any audio.
+    - **iOS / iPadOS** only shows the app that owns an active playing audio session, so while the sound is elsewhere the app keeps one alive with silence. That means an `AVAudioPlayer` or `AVPlayer` on a short silent asset, looping at volume 0, with the `.playback` category and `mixWithOthers` off. The background audio mode is already there.
+    - It stops as soon as the sound comes here (the real player takes over without a gap in the controls), when the room is left, and when the user mutes for longer than the item lasts. Nothing else is played for it.
+  - **Android:**
+    - The Media3 session and its notification stay up while the sound is elsewhere, through a `SimpleBasePlayer` that mirrors the room: metadata, position and playing/paused as the plan, with its commands going to `sessionAction`.
+    - Use `DeviceInfo.PLAYBACK_TYPE_REMOTE` only if it fits without volume control, since the volume isn't shared between devices.
+    - The foreground service keeps its usual rules: no foreground service while muted and nothing plays here, if Android requires that. Read the current rules and note the choice.
+  - **Desktop:** MPRIS and the Windows helper follow the same plan. They show what plays elsewhere, and Play / Pause / Next work, with no audio needed.
+  - **Tests:**
+    - shared rules tests on both JVM targets;
+    - an iOS UI test or unit test that the silent keeper starts when the sound is elsewhere and stops when the sound comes here;
+    - an Android Robolectric or instrumented check of the mirror player's state.
+  - *(manual)* on Siggi's devices: lock screen, Control Center, the Android notification and headphone buttons. Check that each controls the room while a web tab or the Mac plays the sound.
+
 - [ ] Discord status, shared + Compose desktop (Windows, Linux; Siggi, 2026-11-29): what's playing shows in the user's Discord status as media ("Listening to" / "Watching"), never as a game. Desktop only: Discord's mobile apps have no local connection an app can use (the only route would be Discord's own SDK with account linking, which isn't approved), so iOS, iPadOS and Android don't get it.
   - **Discord application:** Siggi creates it in the Discord Developer Portal (named TogetherTunes, with the app icon uploaded as the art asset `icon`) The application ID is **`1576739349901606933`** (Siggi, 2026-11-29). It goes in `gradle.properties` as `discord.applicationId` (it isn't a secret). Siggi still needs to upload the `icon` art asset; until then the status shows without an image when there's no artwork.
   - **Protocol in `shared/` (`presence/`):** Discord's local IPC, with frames of a little-endian int32 opcode and length followed by JSON. It sends the handshake `{v: 1, client_id}`, then `SET_ACTIVITY` with `{pid, activity}` and a nonce, and an activity of `null` to clear the status.
