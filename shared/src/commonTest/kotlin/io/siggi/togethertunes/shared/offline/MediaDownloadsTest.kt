@@ -116,10 +116,13 @@ class MediaDownloadsTest {
         m.enqueue(ref, DownloadPriority.PLAYING)
         advanceUntilIdle()
         assertContentEquals(all, e.complete(ref))
+        // The first answer (length unknown) ends mid-block; the next asks only for that block's missing bytes and
+        // ends at a block's end.
         assertEquals(
-            listOf(0L to 10_239L, 0L to BLOCK - 1L, BLOCK.toLong() to 2L * BLOCK - 1, 2L * BLOCK to 39_999L),
+            listOf(0L to 10_239L, 10_240L to 2L * BLOCK - 1, 2L * BLOCK to 39_999L),
             e.server.requests.map { it.from to minOf(it.to!!, 39_999L) },
         )
+        assertEquals(40_000, e.server.servedBytes(ref), "no byte fetched twice")
         m.close()
     }
 

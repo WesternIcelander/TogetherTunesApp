@@ -21,8 +21,14 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.Job as CoroutineJob
 
@@ -79,6 +85,8 @@ data class DownloadStatus(
     val length: Long? = null,
     /** Why it failed ([DownloadPhase.FAILED], [DownloadPhase.RETRYING]): the server's message or the app's own. */
     val error: String? = null,
+    /** A player waits for its bytes or its read-ahead ([MediaReader]): first in the queue, whatever [priority] says. */
+    val urgent: Boolean = false,
 )
 
 /** What happened to a download ([MediaDownloads.events]). */
@@ -121,6 +129,16 @@ sealed interface DownloadEvent {
  *   (with the length and `ETag` its header names, [MediaStore.savedPartial]) without asking for a byte twice.
  * - **Never logs anything**, and no URL carries a `sig` (the bearer header is used).
  *
+ * - **Play while downloading** (PLAN.md A10): players read through [openReader] ([MediaReader]) instead of streaming
+ *   from the server, so a file is fetched once and whatever plays is stored at the same time. A read of bytes that
+ *   aren't here yet waits: its range goes to the front of the queue ("urgent", above every priority) and is handed to
+ *   the read as the bytes arrive, not after the whole block or request. With no read waiting, the [readAheadBytes]
+ *   after the last read are urgent; once they are here, the rest of the file follows in background order (from the
+ *   position to the end, then the start). A read fails after [readTimeoutMs], or at once when the device is offline
+ *   or the download failed for good.
+ * - **Eviction** ([evict]) runs after each completed download, when a reader opens and every [EVICT_EVERY_BYTES]
+ *   written; it never deletes a file that is downloading (or queued) or read.
+ *
  * Its own state is kept on [control] (one thread at a time); the store's blocking calls and the writes run on
  * [io], which must run one at a time too (the media store isn't thread-safe). Call [start] once, after the media
  * store's [MediaStore.check] (which deletes the temporary files the maps are saved through).
@@ -137,6 +155,8 @@ class MediaDownloads(
     private val control: CoroutineContext = Dispatchers.Default.limitedParallelism(1),
     private val io: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1),
     private val nowMs: () -> Long = { monotonicNanos() / 1_000_000 },
+    private val readAheadBytes: Long = READ_AHEAD_BYTES,
+    private val readTimeoutMs: Long = READ_TIMEOUT_MS,
 ) : AutoCloseable {
     private class Job(val ref: MediaRef, var priority: DownloadPriority, var from: Long, val seq: Long) {
         var phase = DownloadPhase.QUEUED
@@ -150,9 +170,44 @@ class MediaDownloads(
         var replan = false
         var signedOut = false
 
+        /** A reader waits for its bytes or read-ahead: first in the queue, in playing-sized requests. */
+        var urgent = false
+
+        /** The running request's next byte (null: none running) and its last (null: to the end). */
+        var reqPos: Long? = null
+        var reqEnd: Long? = null
+
         val runnable: Boolean get() = phase != DownloadPhase.FAILED && phase != DownloadPhase.GONE && !signedOut
-        val rank: Int get() = priority.ordinal
+        val rank: Int get() = if (urgent) DownloadPriority.PLAYING.ordinal else priority.ordinal
+        val playing: Boolean get() = urgent || priority == DownloadPriority.PLAYING
     }
+
+    /**
+     * A file in use, by its download and its readers (one per file, so they share one [PartialFile] and the bytes
+     * written into blocks not yet complete): [partial] while it is fetched, [local] once it is complete. On control.
+     */
+    internal class SharedFile(val ref: MediaRef) {
+        var partial: PartialFile? = null
+        var etag: String? = null
+        var contentType: String? = null
+        var local: LocalMediaFile? = null
+        var users = 0
+        val opening = Mutex()
+        val readers = ArrayList<MediaReader>()
+        val waits = ArrayList<ReadWait>()
+
+        /** Counts changes (bytes written, completed, failed, the network): waiting reads look again. */
+        val changed = MutableStateFlow(0L)
+
+        /** Reads of this file end with this (the version is gone on the server). */
+        var gone: String? = null
+
+        fun tick() {
+            changed.value = changed.value + 1
+        }
+    }
+
+    internal class ReadWait(val reader: MediaReader, val offset: Long)
 
     private val scope = CoroutineScope(parentScope.coroutineContext + SupervisorJob(parentScope.coroutineContext[CoroutineJob]) + control)
 
@@ -160,6 +215,13 @@ class MediaDownloads(
     val storeDispatcher: CoroutineDispatcher get() = io
 
     private val jobs = LinkedHashMap<MediaRef, Job>()
+    private val shared = HashMap<MediaRef, SharedFile>()
+    private val closing = HashMap<MediaRef, CoroutineJob>()
+    private val closedState = MutableStateFlow(false)
+    private var readSeq = 0L
+    private var evicting = false
+    private var evictAgain = false
+    private var writtenSinceEvict = 0L
     private var seq = 0L
     private var started = false
     private var downloadOnMobileData = false
@@ -210,6 +272,7 @@ class MediaDownloads(
                     net = st
                     if (st != before) retryNow()
                     schedule()
+                    for (f in shared.values) if (f.waits.isNotEmpty()) f.tick()
                 }
             }
             schedule()
@@ -223,23 +286,29 @@ class MediaDownloads(
      */
     fun enqueue(ref: MediaRef, priority: DownloadPriority, from: Long = 0) {
         scope.launch {
-            val job = jobs[ref]
-            if (job == null) {
-                jobs[ref] = Job(ref, priority, maxOf(0, from), seq++)
-            } else {
-                val newPriority = if (priority.ordinal < job.priority.ordinal) priority else job.priority
-                change(job, newPriority, maxOf(0, from))
-                if (!job.runnable) {
-                    job.phase = DownloadPhase.QUEUED
-                    job.signedOut = false
-                    job.error = null
-                    job.attempts = 0
-                    job.retryAt = 0
-                }
-            }
-            persist(jobs.getValue(ref))
+            enqueueNow(ref, priority, from)
             schedule()
         }
+    }
+
+    private suspend fun enqueueNow(ref: MediaRef, priority: DownloadPriority, from: Long): Job {
+        val job = jobs[ref]
+        if (job == null) {
+            jobs[ref] = Job(ref, priority, maxOf(0, from), seq++)
+        } else {
+            val newPriority = if (priority.ordinal < job.priority.ordinal) priority else job.priority
+            change(job, newPriority, maxOf(0, from))
+            if (!job.runnable) {
+                job.phase = DownloadPhase.QUEUED
+                job.signedOut = false
+                job.error = null
+                job.attempts = 0
+                job.retryAt = 0
+            }
+        }
+        val done = jobs.getValue(ref)
+        persist(done)
+        return done
     }
 
     /** Sets [ref]'s priority (lower too), e.g. a pre-cached entry that starts playing, or a playing one that stopped. */
@@ -252,9 +321,21 @@ class MediaDownloads(
         }
     }
 
-    /** Stops downloading [ref] and takes it out of the queue; its blocks stay (a later download goes on from them). */
+    /**
+     * Stops downloading [ref] and takes it out of the queue; its blocks stay (a later download goes on from them). A
+     * file a player reads ([openReader]) goes on in background order instead (it plays).
+     */
     fun cancel(ref: MediaRef) {
         scope.launch {
+            val reading = jobs[ref]
+            if (reading != null && shared[ref]?.readers?.isNotEmpty() == true) {
+                if (reading.priority == DownloadPriority.OFFLINE) {
+                    change(reading, DownloadPriority.PRECACHE, reading.from)
+                    persist(reading)
+                }
+                schedule()
+                return@launch
+            }
             val job = jobs.remove(ref) ?: return@launch
             stop(job)
             withContext(io) { index.removeDownloadJob(ref.itemId, ref.mediaVersion, ref.fileName) }
@@ -290,9 +371,54 @@ class MediaDownloads(
         }
     }
 
-    /** Stops every download (their blocks are saved; the queue stays for the next [start]). */
+    /** Stops every download (their blocks are saved; the queue stays for the next [start]); open readers fail. */
     override fun close() {
+        closedState.value = true
         scope.cancel()
+        // Files readers still hold save their maps now (the downloads' own do as their workers stop).
+        CoroutineScope(control).launch {
+            for (file in shared.values.toList()) {
+                val p = file.partial ?: continue
+                file.partial = null
+                withContext(io) { runCatching { p.close() } }
+            }
+        }
+    }
+
+    /**
+     * Deletes cached files while the cache is over its limit or the volume short of space ([MediaStore.evict]), never
+     * one that is downloading (queued too) or read.
+     */
+    fun evict() {
+        scope.launch { requestEvict() }
+    }
+
+    private fun requestEvict() {
+        if (evicting) {
+            evictAgain = true
+            return
+        }
+        evicting = true
+        writtenSinceEvict = 0
+        scope.launch {
+            try {
+                do {
+                    evictAgain = false
+                    val keep = jobs.keys + shared.keys
+                    withContext(io) {
+                        try {
+                            store.evict(keep)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            // Tried again with the next one.
+                        }
+                    }
+                } while (evictAgain)
+            } finally {
+                evicting = false
+            }
+        }
     }
 
     // ---- Scheduling (on control) ----
@@ -305,7 +431,7 @@ class MediaDownloads(
     }
 
     private fun allowed(job: Job): Boolean =
-        net.online && (job.priority != DownloadPriority.OFFLINE || !net.metered || downloadOnMobileData)
+        net.online && (job.urgent || job.priority != DownloadPriority.OFFLINE || !net.metered || downloadOnMobileData)
 
     private fun waitingPhase(job: Job): DownloadPhase = when {
         !net.online -> DownloadPhase.WAITING_FOR_NETWORK
@@ -380,12 +506,14 @@ class MediaDownloads(
                 jobs.remove(job.ref)
                 withContext(io) { index.removeDownloadJob(job.ref.itemId, job.ref.mediaVersion, job.ref.fileName) }
                 mutableEvents.tryEmit(DownloadEvent.Completed(job.ref, file))
+                requestEvict()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (job.worker !== self) return@launch
                 job.worker = null
                 failed(job, e)
+                shared[job.ref]?.tick()
             }
             schedule()
         }
@@ -427,6 +555,12 @@ class MediaDownloads(
     /** `404 file_not_found`: the version is gone; the partial file goes and the download moves to the current version. */
     private suspend fun gone(job: Job) {
         val ref = job.ref
+        val file = shared[ref]
+        if (file != null) {
+            val p = file.partial
+            file.partial = null
+            if (p != null) withContext(io) { p.closeQuietly() }
+        }
         withContext(io) { store.discardPartial(ref) }
         job.length = null
         job.present = 0
@@ -462,6 +596,10 @@ class MediaDownloads(
             persist(existing)
         }
         mutableEvents.tryEmit(DownloadEvent.Moved(ref, to))
+        if (file != null) {
+            file.gone = "The file was replaced by a newer version"
+            file.tick()
+        }
     }
 
     private suspend fun persist(job: Job) {
@@ -470,7 +608,7 @@ class MediaDownloads(
 
     private fun publish() {
         mutableState.value = jobs.values.associate { j ->
-            j.ref to DownloadStatus(j.ref, j.priority, j.phase, j.present, j.length, j.error)
+            j.ref to DownloadStatus(j.ref, j.priority, j.phase, j.present, j.length, j.error, j.urgent)
         }
         mutableBackground.value = jobs.values.count {
             it.priority == DownloadPriority.OFFLINE && it.runnable && (it.worker != null || allowed(it))
@@ -479,41 +617,34 @@ class MediaDownloads(
 
     // ---- One download (a worker, on control; blocking calls on io) ----
 
-    /** The partial file a download has open and the `ETag` it was opened with. */
-    private class Open {
-        var partial: PartialFile? = null
-        var etag: String? = null
-    }
-
     /** Fetches [job]'s missing blocks until the file is complete; its final copy. */
     private suspend fun download(job: Job): LocalMediaFile {
         val ref = job.ref
-        withContext(io) { store.local(ref) }?.let { return it }
-        val open = Open()
+        val file = acquire(ref)
         try {
-            withContext(io) {
-                store.savedPartial(ref)?.let { (length, etag) ->
-                    open.etag = etag
-                    open.partial = store.openPartial(ref, length, etag)
-                }
-            }
+            ensureOpen(file)
+            file.local?.let { return it }
             while (true) {
-                val p = open.partial
+                val p = file.partial
                 if (p != null) {
                     job.length = p.length
                     job.present = p.presentBytes
                     if (p.isComplete) {
-                        open.partial = null
-                        return withContext(io) { store.completePartial(ref, p) }
+                        file.partial = null
+                        val done = withContext(io) { store.completePartial(ref, p) }
+                        file.local = done
+                        file.tick()
+                        return done
                     }
                 }
                 publish()
-                val background = job.priority == DownloadPriority.OFFLINE
-                val limit = if (job.priority == DownloadPriority.PLAYING) playingRequestBytes else source.requestLimit(background)
+                val background = job.priority == DownloadPriority.OFFLINE && !job.urgent
+                val limit = if (job.playing) playingRequestBytes else source.requestLimit(background)
                 val (from, to) = if (p == null) {
                     job.from to limit?.let { job.from + it - 1 }
                 } else {
-                    val run = (p.missingRanges(job.from, p.length) + p.missingRanges(0, job.from)).first()
+                    // Exact to the byte: what a request cut short (reprioritised) already wrote isn't asked for again.
+                    val run = (p.missingBytes(job.from, p.length) + p.missingBytes(0, job.from)).first()
                     // A capped request still ends at a block's end, or its last block would never be complete.
                     val bs = p.map.blockSize.toLong()
                     val end = if (limit != null) minOf(run.last, ((run.first + limit - 1) / bs + 1) * bs - 1) else run.last
@@ -521,34 +652,41 @@ class MediaDownloads(
                 }
                 job.replan = false
                 val presentBefore = p?.presentBytes
-                val readable = source.fetch(ref, from, to, background) { response ->
-                    // On this manager's thread, whatever context the transport hands the answer over in.
-                    withContext(control) { take(job, response, open) }
+                job.reqPos = from
+                job.reqEnd = to
+                val readable = try {
+                    source.fetch(ref, from, to, background) { response ->
+                        // On this manager's thread, whatever context the transport hands the answer over in.
+                        withContext(control) { take(job, response, file) }
+                    }
+                } finally {
+                    job.reqPos = null
+                    job.reqEnd = null
                 }
                 if (!readable) throw ApiException(0, INVALID_RESPONSE, "The server's answer couldn't be read")
                 // An answer that completed no block (and wasn't cut short for a new order) would be asked for again forever.
-                if (presentBefore != null && open.partial === p && p.presentBytes == presentBefore && !job.replan) {
+                if (presentBefore != null && file.partial === p && p.presentBytes == presentBefore && !job.replan) {
                     throw ApiException(0, INVALID_RESPONSE, "The server's answer brought nothing new")
                 }
                 job.attempts = 0
                 job.error = null
             }
         } finally {
-            val p = open.partial
-            if (p != null) withContext(NonCancellable + io) { runCatching { p.close() } }
+            release(file)
         }
     }
 
     /**
-     * Writes [response] into [open]'s partial file, opened (again) first when there is none or the answer's length or
+     * Writes [response] into [file]'s partial file, opened (again) first when there is none or the answer's length or
      * `ETag` differ from it (a changed file starts over); false when the answer can't be read.
      */
-    private suspend fun take(job: Job, response: MediaResponse, open: Open): Boolean {
+    private suspend fun take(job: Job, response: MediaResponse, file: SharedFile): Boolean {
         val head = parseAnswer(response) ?: return false
-        var current = open.partial
-        if (current == null || current.length != head.total || open.etag != head.etag) {
+        response.header("Content-Type")?.trim()?.takeIf { it.isNotEmpty() }?.let { file.contentType = it }
+        var current = file.partial
+        if (current == null || current.length != head.total || file.etag != head.etag) {
             val old = current
-            open.partial = null
+            file.partial = null
             current = withContext(io) {
                 if (old != null) {
                     old.closeQuietly()
@@ -556,11 +694,12 @@ class MediaDownloads(
                 }
                 store.openPartial(job.ref, head.total, head.etag, blockSize)
             }
-            open.partial = current
-            open.etag = head.etag
+            file.partial = current
+            file.etag = head.etag
             job.length = head.total
+            file.tick()
         }
-        write(job, current, response, head.start, head.end)
+        write(job, file, current, response, head.start, head.end)
         return true
     }
 
@@ -587,8 +726,11 @@ class MediaDownloads(
         }
     }
 
-    /** Writes the answer's body from [start] (to [end], inclusive) into [partial], piece by piece. */
-    private suspend fun write(job: Job, partial: PartialFile, response: MediaResponse, start: Long, end: Long) {
+    /**
+     * Writes the answer's body from [start] (to [end], inclusive) into [partial], piece by piece; each piece goes to
+     * the waiting reads at once ([SharedFile.tick]).
+     */
+    private suspend fun write(job: Job, file: SharedFile, partial: PartialFile, response: MediaResponse, start: Long, end: Long) {
         val buffer = ByteArray(READ_BYTES)
         var pos = start
         var lastPublish = nowMs()
@@ -599,7 +741,11 @@ class MediaDownloads(
             val at = pos
             withContext(io) { partial.write(at, buffer, 0, n) }
             pos += n
+            job.reqPos = pos
             job.present = partial.presentBytes
+            file.tick()
+            writtenSinceEvict += n
+            if (writtenSinceEvict >= EVICT_EVERY_BYTES) requestEvict()
             if (nowMs() - lastPublish >= PUBLISH_INTERVAL_MS) {
                 lastPublish = nowMs()
                 publish()
@@ -608,6 +754,239 @@ class MediaDownloads(
             if (job.replan) break
         }
         if (pos <= end && !job.replan) throw NetworkException("The download was cut off")
+    }
+
+    // ---- Files in use (on control) ----
+
+    private fun acquire(ref: MediaRef): SharedFile = shared.getOrPut(ref) { SharedFile(ref) }.also { it.users++ }
+
+    /** One user less; the last one closes the partial file (saving its map). */
+    private suspend fun release(file: SharedFile) {
+        withContext(NonCancellable) {
+            file.users--
+            if (file.users > 0) return@withContext
+            if (shared[file.ref] === file) shared.remove(file.ref)
+            val p = file.partial ?: return@withContext
+            file.partial = null
+            // Not a child of the scope: it runs also when the downloads close. A new opening of the file waits for it.
+            val done = CoroutineScope(io).launch { runCatching { p.close() } }
+            closing[file.ref] = done
+            done.invokeOnCompletion { scope.launch { if (closing[file.ref] === done) closing.remove(file.ref) } }
+        }
+    }
+
+    /** Opens [file]: its complete copy, else the partial file its saved map names (none: nothing fetched yet). */
+    private suspend fun ensureOpen(file: SharedFile) {
+        file.opening.withLock {
+            if (file.partial != null || file.local != null) return
+            closing[file.ref]?.join()
+            val ref = file.ref
+            val (local, partial, etag) = withContext(io) {
+                val local = store.local(ref)
+                if (local != null) return@withContext Triple(local, null, null)
+                val (length, etag) = store.savedPartial(ref) ?: return@withContext Triple(null, null, null)
+                Triple(null, store.openPartial(ref, length, etag), etag)
+            }
+            file.local = local
+            file.partial = partial
+            file.etag = etag
+        }
+    }
+
+    // ---- Readers (PLAN.md A10 "Play while downloading") ----
+
+    /**
+     * A reader of [ref] for a player: reads its bytes from the device, fetching what's missing first. The file is
+     * queued in background order (a pre-cache) so it becomes complete; its reads and read-ahead go first.
+     */
+    suspend fun openReader(ref: MediaRef): MediaReader = withContext(control) {
+        if (closedState.value) throw MediaReadException("The downloads are stopped")
+        val file = acquire(ref)
+        try {
+            ensureOpen(file)
+        } catch (e: CancellationException) {
+            release(file)
+            throw e
+        } catch (e: Exception) {
+            release(file)
+            throw MediaReadException("The file couldn't be opened", e)
+        }
+        val reader = MediaReader(this@MediaDownloads, ref, file)
+        file.readers += reader
+        // A download that failed for good starts over (the player's retry). A new one starts with the first read, at
+        // what the player asks for first.
+        val job = jobs[ref]
+        if (file.local == null && job != null && !job.runnable) {
+            enqueueNow(ref, DownloadPriority.PRECACHE, job.from)
+            schedule()
+        }
+        requestEvict()
+        reader
+    }
+
+    internal fun contentTypeOf(reader: MediaReader): String? = reader.file.contentType
+
+    internal suspend fun length(reader: MediaReader): Long = withContext(control) {
+        awaitData(reader, reader.position ?: 0) { file -> file.local?.size ?: file.partial?.length }.also { updateUrgency(reader.file) }
+    }
+
+    internal suspend fun read(reader: MediaReader, offset: Long, buffer: ByteArray, at: Int, count: Int): Int {
+        require(offset >= 0 && at >= 0 && count >= 0 && at + count <= buffer.size) { "bad read" }
+        if (count == 0) return 0
+        return withContext(control) {
+            val n = awaitData(reader, offset) { file -> tryRead(reader, file, offset, buffer, at, count) }
+            reader.position = offset + maxOf(n, 0)
+            reader.lastRead = readSeq++
+            // What's read is here; the rest of the file follows in background order, from the position.
+            if (reader.file.local == null && jobs[reader.ref] == null) {
+                enqueueNow(reader.ref, DownloadPriority.PRECACHE, offset)
+                schedule()
+            }
+            updateUrgency(reader.file)
+            n
+        }
+    }
+
+    /**
+     * Runs [attempt] (on control) until it has an answer, waiting for the bytes at [offset] in between: the wait goes
+     * to the front of the queue, and ends with [MediaReadException] after [readTimeoutMs], at once when the device is
+     * offline or the download failed for good, or with [MediaReadCancelledException] when the reader is cancelled or
+     * closed.
+     */
+    private suspend fun <T : Any> awaitData(reader: MediaReader, offset: Long, attempt: suspend (SharedFile) -> T?): T {
+        val file = reader.file
+        if (reader.closed) throw MediaReadCancelledException()
+        val generation = reader.generation
+        val wait = ReadWait(reader, offset)
+        val deadline = nowMs() + readTimeoutMs
+        var answered = false
+        try {
+            while (true) {
+                if (reader.closed || reader.generation != generation) throw MediaReadCancelledException()
+                val tick = file.changed.value
+                attempt(file)?.let {
+                    answered = true
+                    return it
+                }
+                file.gone?.let { throw MediaReadException(it) }
+                if (closedState.value) throw MediaReadException("The downloads are stopped")
+                if (!net.online) throw MediaReadException(OFFLINE_MESSAGE)
+                val job = jobs[file.ref] ?: enqueueNow(file.ref, DownloadPriority.PRECACHE, offset).also { schedule() }
+                if (!job.runnable) throw MediaReadException(job.error ?: "The download failed")
+                if (wait !in file.waits) file.waits += wait
+                updateUrgency(file)
+                val left = deadline - nowMs()
+                val woke = left > 0 && withTimeoutOrNull(left) {
+                    combine(file.changed, closedState) { t, c -> t != tick || c }.first { it }
+                } != null
+                if (!woke) throw MediaReadException(TIMEOUT_MESSAGE)
+            }
+        } finally {
+            // Answered: the caller moves the reader's position first, then puts the urgency where it now belongs.
+            if (file.waits.remove(wait) && !answered) updateUrgency(file)
+        }
+    }
+
+    /** Reads what's here at [offset] (up to [count] bytes; -1 at the end), null when its first byte isn't. */
+    private suspend fun tryRead(reader: MediaReader, file: SharedFile, offset: Long, buffer: ByteArray, at: Int, count: Int): Int? {
+        val local = file.local
+        if (local != null) {
+            if (offset >= local.size) return -1
+            val n = minOf(count.toLong(), local.size - offset).toInt()
+            return withContext(io) {
+                val h = reader.handle ?: store.openFile(local).also { reader.handle = it }
+                h.read(offset, buffer, at, n)
+            }.takeIf { it > 0 }
+        }
+        val p = file.partial ?: return null
+        if (offset >= p.length) return -1
+        val available = p.availableFrom(offset)
+        if (available <= offset) return null
+        val n = minOf(count.toLong(), available - offset).toInt()
+        // Null when it was closed meanwhile (completed, renamed): looked at again.
+        return withContext(io) { if (p.closed) null else p.read(offset, buffer, at, n) }?.takeIf { it > 0 }
+    }
+
+    /**
+     * Puts [file]'s download where its readers need it: urgent at the first waiting read; else urgent at the first
+     * missing byte of the read-ahead after the latest read; else background order from where it is.
+     */
+    private fun updateUrgency(file: SharedFile) {
+        val job = jobs[file.ref] ?: return
+        val p = file.partial
+        val target: Long? = when {
+            file.local != null -> null
+            file.waits.isNotEmpty() -> file.waits.first().offset
+            else -> file.readers.filter { it.position != null && !it.closed }.sortedByDescending { it.lastRead }.firstNotNullOfOrNull { r ->
+                val pos = r.position!!
+                when {
+                    p == null -> pos
+                    pos >= p.length -> null
+                    else -> p.missingBytes(pos, minOf(p.length, pos + readAheadBytes)).firstOrNull()?.first
+                }
+            }
+        }
+        urge(job, target)
+    }
+
+    /** Makes [job] urgent from [from] (null: back to its own priority). A running request that reaches it soon goes on. */
+    private fun urge(job: Job, from: Long?) {
+        if (from == null) {
+            if (job.urgent) {
+                job.urgent = false
+                schedule()
+            }
+            return
+        }
+        val pos = job.reqPos
+        val end = job.reqEnd
+        val covered = job.worker != null && pos != null && from >= pos && from <= pos + blockSize && (end == null || from <= end)
+        val was = job.urgent
+        job.urgent = true
+        if (covered) {
+            // The running request gets there: it goes on (also when an earlier call asked it to stop), and the next
+            // one starts from here.
+            job.from = from
+            job.replan = false
+        } else {
+            job.from = from
+            if (job.worker != null) job.replan = true
+        }
+        if (!was || !covered) schedule()
+    }
+
+    internal fun cancelReads(reader: MediaReader) {
+        scope.launch {
+            reader.generation++
+            val file = reader.file
+            file.waits.removeAll { it.reader === reader }
+            file.tick()
+            updateUrgency(file)
+        }
+    }
+
+    internal fun closeReader(reader: MediaReader) {
+        if (!scope.isActive) {
+            reader.closed = true
+            reader.handle?.let { h -> runCatching { h.close() } }
+            reader.handle = null
+            return
+        }
+        scope.launch {
+            if (reader.closed) return@launch
+            reader.closed = true
+            reader.generation++
+            val file = reader.file
+            file.readers.remove(reader)
+            file.waits.removeAll { it.reader === reader }
+            file.tick()
+            updateUrgency(file)
+            withContext(NonCancellable + io) {
+                reader.handle?.let { h -> runCatching { h.close() } }
+                reader.handle = null
+            }
+            release(file)
+        }
     }
 
     companion object {
@@ -619,6 +998,18 @@ class MediaDownloads(
 
         /** The longest pause before a retry. */
         const val MAX_BACKOFF_MS: Long = 60_000
+
+        /** The read-ahead kept after a player's latest read: 4 MiB. */
+        const val READ_AHEAD_BYTES: Long = 4L * 1024 * 1024
+
+        /** How long a read waits for bytes that aren't here before it fails. */
+        const val READ_TIMEOUT_MS: Long = 20_000
+
+        /** Eviction runs after this many bytes written (a long file growing the cache while it plays). */
+        const val EVICT_EVERY_BYTES: Long = 64L * 1024 * 1024
+
+        internal const val OFFLINE_MESSAGE = "You're offline"
+        internal const val TIMEOUT_MESSAGE = "The server didn't send the file in time"
 
         private const val READ_BYTES = 64 * 1024
         private const val PUBLISH_INTERVAL_MS = 250L

@@ -131,6 +131,9 @@ class MediaStore(
         return null
     }
 
+    /** Opens [file] (a complete copy) for reading. */
+    fun openFile(file: LocalMediaFile): MediaFileHandle = files.open(file.path)
+
     /** The complete copies of [itemId] (any version, newest first), checked as [local] does. */
     fun localCopies(itemId: String): List<LocalMediaFile> =
         index.mediaFiles(itemId).filter { it.complete }.mapNotNull { local(MediaRef(it.itemId, it.mediaVersion, it.fileName)) }

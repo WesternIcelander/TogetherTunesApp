@@ -23,6 +23,10 @@ class PartialFile private constructor(
 ) : AutoCloseable {
     private var handle: MediaFileHandle? = null
 
+    /** Closed ([close], or renamed / deleted): reads through this instance end; the file is opened again by whoever needs it. */
+    var closed: Boolean = false
+        private set
+
     /** Written ranges of blocks not yet complete (block → sorted, merged `[start, end)` within the file). */
     private val partial = HashMap<Int, MutableList<LongArray>>()
     private var dirty = false
@@ -42,9 +46,68 @@ class PartialFile private constructor(
     /** The missing ranges between [from] and [to], as runs of whole blocks ([BlockMap.missingRanges]). */
     fun missingRanges(from: Long = 0, to: Long = length): List<LongRange> = map.missingRanges(from, to)
 
+    /**
+     * The end of the bytes that can be read from [offset] on without a gap: complete blocks plus what was written into
+     * blocks not yet complete (by this instance, since it was opened). [offset] itself when its byte isn't here. What
+     * the range reader hands to a waiting read as the bytes arrive (PLAN.md A10 "Play while downloading").
+     */
+    fun availableFrom(offset: Long): Long {
+        var pos = offset
+        while (pos < length) {
+            val block = (pos / map.blockSize).toInt()
+            val blockEnd = map.blockStart(block) + map.blockLength(block)
+            if (map[block]) {
+                pos = blockEnd
+                continue
+            }
+            val r = partial[block]?.firstOrNull { it[0] <= pos && it[1] > pos } ?: break
+            pos = r[1]
+            if (pos < blockEnd) break
+        }
+        return pos
+    }
+
+    /**
+     * The bytes missing between [from] and [to], exact to the byte: the missing blocks ([missingRanges]) less what was
+     * already written into them, so a request cut short mid-block (reprioritised) doesn't ask for its bytes again.
+     */
+    fun missingBytes(from: Long = 0, to: Long = length): List<LongRange> {
+        val out = ArrayList<LongRange>()
+        for (run in map.missingRanges(from, to)) {
+            var pos = run.first
+            val end = run.last + 1
+            var gap = -1L
+            while (pos < end) {
+                val block = (pos / map.blockSize).toInt()
+                val blockEnd = map.blockStart(block) + map.blockLength(block)
+                val ranges = partial[block]
+                val covering = ranges?.firstOrNull { it[0] <= pos && it[1] > pos }
+                if (covering != null) {
+                    if (gap >= 0) {
+                        out += gap until pos
+                        gap = -1
+                    }
+                    pos = minOf(covering[1], end)
+                } else {
+                    if (gap < 0) gap = pos
+                    val next = ranges?.filter { it[0] > pos }?.minOfOrNull { it[0] } ?: blockEnd
+                    pos = minOf(next, blockEnd, end)
+                }
+            }
+            if (gap >= 0) out += gap until end
+        }
+        val merged = ArrayList<LongRange>()
+        for (r in out) {
+            val prev = merged.lastOrNull()
+            if (prev != null && prev.last + 1 == r.first) merged[merged.size - 1] = prev.first..r.last else merged += r
+        }
+        return merged
+    }
+
     /** Writes [count] bytes of [data] from [offset] at [position], marking the blocks it completes. */
     fun write(position: Long, data: ByteArray, offset: Int = 0, count: Int = data.size) {
         require(position >= 0 && position + count <= length) { "write past the file's end" }
+        if (closed) throw MediaFileException("The partial file is closed")
         if (count == 0) return
         handle().write(position, data, offset, count)
         val end = position + count
@@ -72,6 +135,7 @@ class PartialFile private constructor(
 
     /** Reads up to [count] bytes at [position] (whether they are present is the map's to say). */
     fun read(position: Long, buffer: ByteArray, offset: Int = 0, count: Int = buffer.size): Int {
+        if (closed) throw MediaFileException("The partial file is closed")
         if (position >= length) return 0
         return handle().read(position, buffer, offset, minOf(count.toLong(), length - position).toInt())
     }
@@ -83,9 +147,11 @@ class PartialFile private constructor(
 
     /** Saves the map and closes the file. */
     override fun close() {
+        if (closed) return
         try {
             flush()
         } finally {
+            closed = true
             handle?.close()
             handle = null
         }
@@ -93,6 +159,7 @@ class PartialFile private constructor(
 
     /** Closes the file without saving the map (it is about to be deleted or renamed). */
     internal fun closeQuietly() {
+        closed = true
         try {
             handle?.close()
         } catch (_: Exception) {
