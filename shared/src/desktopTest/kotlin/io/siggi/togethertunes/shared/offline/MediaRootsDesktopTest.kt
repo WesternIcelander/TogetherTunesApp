@@ -19,8 +19,8 @@ class MediaRootsDesktopTest {
         val os = System.getProperty("os.name").lowercase(Locale.ROOT)
         val cache = mediaRoots(MediaPlatform(data)).cache
         val expected = when {
-            os.startsWith("mac") -> "/Library/Caches/TogetherTunes/media"
-            os.startsWith("windows") -> "/TogetherTunes/Cache/media"
+            os.startsWith("mac") -> "/Library/Caches/io.siggi.togethertunes/media"
+            os.startsWith("windows") -> "/io.siggi/TogetherTunes/Cache/media"
             else -> "/togethertunes/media"
         }
         assertTrue(cache.endsWith(expected), cache)

@@ -58,10 +58,16 @@ final class AppModel: ObservableObject {
     /// Network changes and waking from sleep (macOS): the room checks its socket and redoes the sync.
     private var lifecycle: AppLifecycle?
 
+    /// The app's data folder, `Application Support/io.siggi.togethertunes` (shared `AppleFolders`, the one place that
+    /// names it; never the 2016 TogetherTunes's `Application Support/TogetherTunes`): servers, prefs, offline
+    /// databases and pinned media.
+    static var supportDirectory: URL {
+        URL(fileURLWithPath: AppleFolders.shared.supportDir, isDirectory: true)
+    }
+
     init() {
         AudioSession.configure()
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("TogetherTunes", isDirectory: true)
+        let support = AppModel.supportDirectory
         weak var weakSelf: AppModel?
         // This device's own preferences (the listen choices, the volume, the Discord status setting).
         let prefs = FileKeyValueStore(dir: support.appendingPathComponent("prefs", isDirectory: true).path)
@@ -80,7 +86,8 @@ final class AppModel: ObservableObject {
                 dir: support.appendingPathComponent("Offline", isDirectory: true).path,
                 drivers: NativeOfflineDriverFactory()
             ),
-            // Their media: pinned in Application Support/TogetherTunes/Media, cached in Caches/TogetherTunes/Media.
+            // Their media: pinned in Application Support/io.siggi.togethertunes/Media, cached in
+            // Caches/io.siggi.togethertunes/Media.
             offlineMedia: MediaStores.companion.forPlatform(platform: MediaPlatform()),
             // Metered or not (NWPathMonitor), for the downloads.
             networkMonitor: AppleNetworkMonitor(),

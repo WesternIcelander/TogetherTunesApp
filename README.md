@@ -30,8 +30,12 @@ All from the repository root:
   `tools/testserver.sh -- /usr/bin/python3 -I tools/android-scrollperf.py [--compile profile|none]`.
 - **Desktop:** `./gradlew :desktopApp:run`; installers: see **Desktop installers** below.
   Until A4 every app opens on the A3 debug screen (add a server, sign in, pick a room, listen with the debug overlay).
-  The desktop app keeps its data in Application Support / `%APPDATA%` / `$XDG_DATA_HOME`, or in
-  `-Dtogethertunes.dataDir=<dir>` / `TOGETHERTUNES_APP_DATA` (e.g. a throwaway folder for a test server).
+  The desktop app keeps its data in `~/Library/Application Support/io.siggi.togethertunes` (macOS, like the SwiftUI
+  app; cache in `~/Library/Caches/io.siggi.togethertunes`), `%LOCALAPPDATA%\io.siggi\TogetherTunes` (Windows; cache
+  in its `Cache` subfolder) or `$XDG_DATA_HOME/togethertunes` (Linux; cache in `$XDG_CACHE_HOME/togethertunes`), or in
+  `-Dtogethertunes.dataDir=<dir>` / `TOGETHERTUNES_APP_DATA` (e.g. a throwaway folder for a test server). These
+  never touch the 2016 TogetherTunes's folders (`~/Library/Application Support/TogetherTunes`,
+  `%APPDATA%\TogetherTunes`, `~/.togethertunes`); the folder names are in `DesktopFolders` / `AppleFolders`.
   Needs libmpv (client API 2.x): on macOS `brew install mpv` (found in `/opt/homebrew/lib` or `/usr/local/lib`);
   on Linux the distribution's `libmpv.so.2`; the installers bundle it. Another build can be picked with
   `-Dtogethertunes.libmpv=<file or folder>` or `TOGETHERTUNES_LIBMPV` (order: `LibMpvLocator`). `:desktopApp:test`

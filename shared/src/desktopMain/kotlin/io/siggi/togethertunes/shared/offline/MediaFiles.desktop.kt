@@ -1,5 +1,6 @@
 package io.siggi.togethertunes.shared.offline
 
+import io.siggi.togethertunes.shared.platform.DesktopFolders
 import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -9,29 +10,21 @@ import java.nio.file.Files
 import java.nio.file.Paths
 import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
-import java.util.Locale
 
 /**
- * The desktop app's folders: [dataDir] (the app's data folder, `%APPDATA%\TogetherTunes` / `$XDG_DATA_HOME/togethertunes`)
- * holds the pinned store; the cache goes in [cacheDir], or the OS cache folder when null.
+ * The desktop app's folders: [dataDir] (the app's data folder, [DesktopFolders.dataDir]) holds the pinned store; the
+ * cache goes in [cacheDir], or the OS cache folder ([DesktopFolders.cacheDir]) when null.
  */
 actual class MediaPlatform(val dataDir: String, val cacheDir: String? = null)
 
 /**
- * Pinned in `<data folder>/media`; cached in the OS cache folder: `%LOCALAPPDATA%\TogetherTunes\Cache\media` on Windows,
- * `$XDG_CACHE_HOME/togethertunes/media` (`~/.cache`) on Linux, `~/Library/Caches/TogetherTunes/media` on a Mac. Nothing
- * clears these by itself: the app keeps the cache under its limit and the free-space floor.
+ * Pinned in `<data folder>/media`; cached in the OS cache folder: `%LOCALAPPDATA%\io.siggi\TogetherTunes\Cache\media`
+ * on Windows, `$XDG_CACHE_HOME/togethertunes/media` (`~/.cache`) on Linux, `~/Library/Caches/io.siggi.togethertunes/media`
+ * on a Mac ([DesktopFolders]). Nothing clears these by itself: the app keeps the cache under its limit and the
+ * free-space floor.
  */
 actual fun mediaRoots(platform: MediaPlatform): MediaRoots {
-    val cache = platform.cacheDir ?: run {
-        val home = System.getProperty("user.home")
-        val os = System.getProperty("os.name").orEmpty().lowercase(Locale.ROOT)
-        when {
-            os.startsWith("windows") -> File(System.getenv("LOCALAPPDATA")?.takeIf { it.isNotEmpty() } ?: "$home/AppData/Local", "TogetherTunes/Cache").path
-            os.startsWith("mac") -> File(home, "Library/Caches/TogetherTunes").path
-            else -> File(System.getenv("XDG_CACHE_HOME")?.takeIf { it.isNotEmpty() } ?: "$home/.cache", "togethertunes").path
-        }
-    }
+    val cache = platform.cacheDir ?: DesktopFolders().cacheDir
     return MediaRoots(
         pinned = slashes(File(platform.dataDir, "media").path),
         cache = slashes(File(cache, "media").path),

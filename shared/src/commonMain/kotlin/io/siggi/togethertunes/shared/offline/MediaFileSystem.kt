@@ -90,11 +90,13 @@ expect class MediaPlatform
 
 /**
  * The media stores' folders on this platform (PLAN.md A10):
- * - iOS / iPadOS / macOS: pinned in `Application Support/TogetherTunes/Media` (excluded from backup), cache in
- *   `Caches/TogetherTunes/Media`;
+ * - iOS / iPadOS / macOS: pinned in `Application Support/io.siggi.togethertunes/Media` (excluded from backup), cache in
+ *   `Caches/io.siggi.togethertunes/Media` (`AppleFolders`);
  * - Android: pinned in `noBackupFilesDir/media`, cache in `cacheDir/media`, with the cache quota;
- * - Windows / Linux: pinned in the app's data folder (`%APPDATA%` / `$XDG_DATA_HOME`), cache in the OS cache folder
- *   (`%LOCALAPPDATA%\TogetherTunes\Cache` / `$XDG_CACHE_HOME/togethertunes`).
+ * - Windows / Linux (and the desktop app on a Mac): pinned in the app's data folder, cache in the OS cache folder
+ *   (`DesktopFolders`: `%LOCALAPPDATA%\io.siggi\TogetherTunes` with its `Cache` subfolder /
+ *   `$XDG_DATA_HOME/togethertunes` and `$XDG_CACHE_HOME/togethertunes`).
+ * None of them is ever the 2016 TogetherTunes's folder.
  */
 expect fun mediaRoots(platform: MediaPlatform): MediaRoots
 

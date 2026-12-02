@@ -22,6 +22,7 @@ import io.siggi.togethertunes.desktop.player.MpvPlatformPlayerFactory
 import io.siggi.togethertunes.desktop.player.PlayerVideo
 import io.siggi.togethertunes.shared.auth.DesktopTokenStore
 import io.siggi.togethertunes.shared.auth.LoopbackLoginLauncher
+import io.siggi.togethertunes.shared.platform.DesktopFolders
 import io.siggi.togethertunes.shared.player.PlatformPreviewPlayer
 import io.siggi.togethertunes.shared.prefs.FileKeyValueStore
 import io.siggi.togethertunes.shared.servers.FileServerListStorage
@@ -45,7 +46,6 @@ import io.siggi.togethertunes.shared.offline.JdbcOfflineDriverFactory
 import io.siggi.togethertunes.shared.offline.OfflineDatabases
 import java.io.File
 import java.net.InetAddress
-import java.util.Locale
 import kotlin.system.exitProcess
 
 fun main(args: Array<String>) {
@@ -224,19 +224,15 @@ private fun desktopApp(
 }
 
 /**
- * The app's data folder: `-Dtogethertunes.dataDir` or `TOGETHERTUNES_APP_DATA` when set, else Application
- * Support on macOS, `%APPDATA%` on Windows, `$XDG_DATA_HOME` (`~/.local/share`) elsewhere.
+ * The app's data folder: `-Dtogethertunes.dataDir` or `TOGETHERTUNES_APP_DATA` when set, else the OS's
+ * ([DesktopFolders.dataDir]: `~/Library/Application Support/io.siggi.togethertunes` on macOS,
+ * `%LOCALAPPDATA%\io.siggi\TogetherTunes` on Windows, `$XDG_DATA_HOME/togethertunes` (`~/.local/share`) elsewhere;
+ * never the 2016 TogetherTunes's folders).
  */
 internal fun dataDir(): File {
     val explicit = System.getProperty("togethertunes.dataDir") ?: System.getenv("TOGETHERTUNES_APP_DATA") // not-ui
     if (!explicit.isNullOrEmpty()) return File(explicit)
-    val home = System.getProperty("user.home") // not-ui
-    val os = System.getProperty("os.name").orEmpty().lowercase(Locale.ROOT) // not-ui
-    return when {
-        os.startsWith("mac") -> File(home, "Library/Application Support/TogetherTunes") // not-ui
-        os.startsWith("windows") -> File(System.getenv("APPDATA") ?: home, "TogetherTunes") // not-ui
-        else -> File(System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotEmpty() } ?: "$home/.local/share", "togethertunes") // not-ui
-    }
+    return File(DesktopFolders().dataDir)
 }
 
 /**

@@ -14,8 +14,8 @@ class MediaRootsAppleTest {
         // Only in the simulator's own home: on a Mac this would make the folder in the user's real Application Support.
         if (Platform.osFamily != OsFamily.IOS) return
         val roots = mediaRoots(MediaPlatform())
-        assertTrue(roots.pinned.endsWith("/Application Support/TogetherTunes/Media"), roots.pinned)
-        assertTrue(roots.cache.endsWith("/Caches/TogetherTunes/Media"), roots.cache)
+        assertTrue(roots.pinned.endsWith("/Application Support/io.siggi.togethertunes/Media"), roots.pinned)
+        assertTrue(roots.cache.endsWith("/Caches/io.siggi.togethertunes/Media"), roots.cache)
         assertTrue(platformMediaFileSystem().isDirectory(roots.pinned))
     }
 }

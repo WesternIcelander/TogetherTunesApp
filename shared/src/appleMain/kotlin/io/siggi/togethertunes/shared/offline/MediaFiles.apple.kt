@@ -1,5 +1,6 @@
 package io.siggi.togethertunes.shared.offline
 
+import io.siggi.togethertunes.shared.platform.AppleFolders
 import io.siggi.togethertunes.shared.platform.bytesOfData
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
@@ -8,17 +9,13 @@ import kotlinx.cinterop.convert
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.usePinned
-import platform.Foundation.NSApplicationSupportDirectory
-import platform.Foundation.NSCachesDirectory
 import platform.Foundation.NSData
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSFileSystemFreeSize
 import platform.Foundation.NSNumber
-import platform.Foundation.NSSearchPathForDirectoriesInDomains
 import platform.Foundation.NSURL
 import platform.Foundation.NSURLIsExcludedFromBackupKey
 import platform.Foundation.NSURLVolumeAvailableCapacityForImportantUsageKey
-import platform.Foundation.NSUserDomainMask
 import platform.Foundation.create
 import platform.Foundation.dataWithContentsOfFile
 import platform.Foundation.writeToFile
@@ -41,18 +38,17 @@ import platform.posix.stat
 actual class MediaPlatform
 
 /**
- * Pinned in `Application Support/TogetherTunes/Media` (excluded from backup), cached in `Caches/TogetherTunes/Media`,
+ * Pinned in `Application Support/io.siggi.togethertunes/Media` (excluded from backup), cached in
+ * `Caches/io.siggi.togethertunes/Media` ([AppleFolders]),
  * which iOS clears when space runs low (macOS doesn't reliably: the app keeps the cache under its limit and the floor).
  */
 @OptIn(ExperimentalForeignApi::class)
 actual fun mediaRoots(platform: MediaPlatform): MediaRoots {
-    val support = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, true).firstOrNull() as String
-    val caches = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, true).firstOrNull() as String
-    val pinned = "$support/TogetherTunes/Media"
+    val pinned = "${AppleFolders.supportDir}/Media"
     // Downloaded media can be fetched again: never in the device's backup.
     NSFileManager.defaultManager.createDirectoryAtPath(pinned, true, null, null)
     NSURL.fileURLWithPath(pinned, true).setResourceValue(true, NSURLIsExcludedFromBackupKey, null)
-    return MediaRoots(pinned = pinned, cache = "$caches/TogetherTunes/Media")
+    return MediaRoots(pinned = pinned, cache = "${AppleFolders.cachesDir}/Media")
 }
 
 actual fun platformMediaFileSystem(): MediaFileSystem = AppleMediaFileSystem
