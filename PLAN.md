@@ -1603,6 +1603,8 @@ Found by Siggi on real devices after A11 (2026-12-02). The same conventions as t
     - covers decoded on the main thread or at full size: decode off the main thread, downsampled to the drawn size, and cached;
     - `GeometryReader` or preference keys in rows;
     - the Kotlin/Native shared view models: allocations per state update, and calls from Swift into Kotlin inside `body`. Check the time spent in the Kotlin framework in Time Profiler.
+  - **Test server for the real iPad** (Siggi, 2026-12-02): use `tools/testserver.sh --lan 172.23.54.2`, the Mac's address the iPad can reach (en6). The Mac also has 172.23.54.119 (en0) on the same subnet, and the iPad couldn't reach the server there ("could not reach the server"). 127.0.0.1 never works from the device; the simulators can keep it. If iOS asks for Local Network access on the iPad, the test must allow it.
+  - **Restarted mid-step (2026-12-02):** the first agent's uncommitted work may be in the working tree. Read `git status` / `git diff` first and continue from it rather than starting over.
   - Fix what the measurements show, in `apple/` and, if needed, `shared/`. A `shared/` change builds every app, as usual.
   - Add a `--release` option to `tools/install-device.sh ios`, with the Release configuration, signed for development. The Debug build is much slower, and Siggi tests with it otherwise.
   - Then *(manual)* `[?]`: Siggi scrolls on the iPad and the iPhone X with a Release build.
