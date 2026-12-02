@@ -140,7 +140,9 @@ class FrameViewModelLiveTest {
             val s = frame.await { it.user?.username == "alice" && it.sidebar.playlists.isNotEmpty() && it.sidebar.rooms.isNotEmpty() }
             assertTrue(s.sidebar.playlists.any { it.name == playlistName }, s.sidebar.playlists.toString())
             assertTrue(s.sidebar.rooms.any { it.route == Route.Room(roomSlug) }, s.sidebar.rooms.toString())
-            assertTrue(AccountAction.ADMINISTRATION in s.accountMenu, "alice is the fixture's admin")
+            // The saved session's `Me` has no permissions; `GET /api/me` may answer after the sidebar is filled.
+            val withMe = frame.await { AccountAction.ADMINISTRATION in it.accountMenu }
+            assertTrue(AccountAction.ADMINISTRATION in withMe.accountMenu, "alice is the fixture's admin")
 
             // Something to play: alice adds an item from a second (requests-only) socket.
             adder.connect()
