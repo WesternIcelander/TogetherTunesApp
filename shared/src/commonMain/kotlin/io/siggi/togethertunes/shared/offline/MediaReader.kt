@@ -38,6 +38,7 @@ class MediaReader internal constructor(
     internal var handle: MediaFileHandle? = null
 
     /** The file's length in bytes: known at once when it is (partly) here, else after the server's first answer. */
+    @Throws(Exception::class)
     suspend fun length(): Long = downloads.length(this)
 
     /**
@@ -51,6 +52,7 @@ class MediaReader internal constructor(
      * Reads up to [count] bytes at [offset] into [buffer] from [bufferOffset]: at least one, once it is here; -1 at
      * the end of the file.
      */
+    @Throws(Exception::class)
     suspend fun read(offset: Long, buffer: ByteArray, bufferOffset: Int = 0, count: Int = buffer.size - bufferOffset): Int =
         downloads.read(this, offset, buffer, bufferOffset, count)
 

@@ -12,6 +12,8 @@ import io.siggi.togethertunes.shared.auth.TokenStore
 import io.siggi.togethertunes.shared.listen.ListenController
 import io.siggi.togethertunes.shared.listen.SignedMediaUrls
 import io.siggi.togethertunes.shared.listen.bearerMedia
+import io.siggi.togethertunes.shared.listen.cachedOr
+import io.siggi.togethertunes.shared.offline.MediaDownloads
 import io.siggi.togethertunes.shared.room.RoomClient
 import io.siggi.togethertunes.shared.room.RoomMode
 import io.siggi.togethertunes.shared.room.SoundHolder
@@ -36,7 +38,8 @@ import kotlin.concurrent.Volatile
 /**
  * A room played here: the room socket ([RoomClient], joined with this install's [windowId]) and a
  * [ListenController] on the platform's players ([DebugPlayback]: the factory, the players' thread, signed
- * URLs for players that can't send headers). The controller runs on the players' thread; the flows are
+ * URLs for players that can't send headers). Server files are read through the account's range cache ([downloads])
+ * when there is one. The controller runs on the players' thread; the flows are
  * mirrored for the frame on [scope] (the main thread).
  */
 class ListenFrameRoom(
@@ -46,6 +49,8 @@ class ListenFrameRoom(
     windowId: String,
     private val playback: DebugPlayback,
     private val scope: CoroutineScope,
+    /** The account's download manager, read on every source (PLAN.md A10 "Play while downloading"); null: none. */
+    private val downloads: () -> MediaDownloads? = { null },
 ) : FrameRoom {
     private val client: RoomClient = session.roomClient(ref, windowId = windowId)
     private val playerScope: CoroutineScope = playback.dispatcher?.let { CoroutineScope(SupervisorJob() + it) } ?: scope
@@ -102,7 +107,8 @@ class ListenFrameRoom(
         val c = ListenController(
             room = client,
             players = playback.players,
-            media = s?.let { it::media } ?: bearerMedia(session.baseUrl) { mediaToken },
+            // Read through the app's range cache when the account has one, else streamed (signed URLs or the bearer header).
+            media = cachedOr(session.baseUrl, downloads, s?.let { it::media } ?: bearerMedia(session.baseUrl) { mediaToken }),
             scope = playerScope,
             prefs = playback.prefs,
             canPlay = playback.canPlay,

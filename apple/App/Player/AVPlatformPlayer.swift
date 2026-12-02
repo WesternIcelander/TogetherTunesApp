@@ -12,6 +12,9 @@ import Shared
 ///   sends `OutputLatencyChanged`. macOS reports 0.
 /// - **Media URLs carry no headers** (AVPlayer can't send them): rooms play signed media URLs (`SignedMediaUrls` in
 ///   shared); `MediaSource.Url.headers` are ignored. Local files play from their path.
+/// - **Play while downloading** (PLAN.md A10): a `MediaSource.Cached` file is read through the shared range reader by
+///   a resource loader (`CachedResourceLoader`, `ttcache://`), so it is stored while it plays and fetched once; the
+///   reader sends the bearer header itself.
 /// - Interruptions (a call, another app's audio) pause it (`PausedChanged(true)`); while one lasts `play` and
 ///   `startAt` do nothing, so the sync engine starts it again once the interruption is over.
 ///
@@ -35,6 +38,8 @@ final class AVPlatformPlayer: PlatformPlayer {
     var onVisualChange: (() -> Void)?
 
     private var item: AVPlayerItem?
+    /// The current item's resource loader when it reads through the range cache (the asset holds its delegate weakly).
+    private var loader: CachedResourceLoader?
     private var playerObservations: [NSKeyValueObservation] = []
     private var itemObservations: [NSKeyValueObservation] = []
     private var itemNotes: [NSObjectProtocol] = []
@@ -108,11 +113,19 @@ final class AVPlatformPlayer: PlatformPlayer {
         error = nil
         setWantsPlay(false)
         avPlayer.pause()
-        guard let url = Self.url(of: source) else {
-            fail(PlayerError(kind: .other, httpStatus: nil, message: "not a URL"))
-            return
+        let asset: AVURLAsset
+        if let cached = source as? MediaSource.Cached {
+            // Read through the app's range cache (PLAN.md A10 "Play while downloading").
+            let loader = CachedResourceLoader(source: cached)
+            self.loader = loader
+            asset = loader.makeAsset()
+        } else {
+            guard let url = Self.url(of: source) else {
+                fail(PlayerError(kind: .other, httpStatus: nil, message: "not a URL"))
+                return
+            }
+            asset = AVURLAsset(url: url)
         }
-        let asset = AVURLAsset(url: url)
         let item = AVPlayerItem(asset: asset, automaticallyLoadedAssetKeys: ["duration", "playable"])
         item.audioTimePitchAlgorithm = .spectral
         self.item = item
@@ -386,6 +399,8 @@ final class AVPlatformPlayer: PlatformPlayer {
     }
 
     private func detachItem() {
+        loader?.close()
+        loader = nil
         for o in itemObservations { o.invalidate() }
         itemObservations = []
         for n in itemNotes { NotificationCenter.default.removeObserver(n) }

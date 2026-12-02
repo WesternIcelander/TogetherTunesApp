@@ -1,6 +1,7 @@
 package io.siggi.togethertunes.shared.offline
 
 import io.siggi.togethertunes.shared.time.monotonicNanos
+import kotlin.concurrent.Volatile
 
 /**
  * A file being fetched (PLAN.md A10 "Partial files are sparse range files"): written at its real offsets into a
@@ -11,7 +12,8 @@ import io.siggi.togethertunes.shared.time.monotonicNanos
  * crash at most about that much is fetched again. [onSaved] hears the bytes present after each save (the media index's
  * size).
  *
- * Not thread-safe: one writer (the download of this file) at a time.
+ * One writer (the download of this file) at a time; [availableFrom], [missingBytes] and the map's bits may be read
+ * from another thread meanwhile.
  */
 class PartialFile private constructor(
     private val files: MediaFileSystem,
@@ -27,8 +29,14 @@ class PartialFile private constructor(
     var closed: Boolean = false
         private set
 
-    /** Written ranges of blocks not yet complete (block → sorted, merged `[start, end)` within the file). */
-    private val partial = HashMap<Int, MutableList<LongArray>>()
+    /**
+     * Written ranges of blocks not yet complete (block → sorted, merged `[start, end)` within the file). An immutable
+     * snapshot, replaced on each write: the range reader asks [availableFrom] and [missingBytes] on its own thread while
+     * the download writes on another (PLAN.md A10 "Play while downloading"), so readers take it once and never see it
+     * change under them.
+     */
+    @Volatile
+    private var partial: Map<Int, List<LongArray>> = emptyMap()
     private var dirty = false
     private var lastSave = nowMs()
 
@@ -52,6 +60,7 @@ class PartialFile private constructor(
      * the range reader hands to a waiting read as the bytes arrive (PLAN.md A10 "Play while downloading").
      */
     fun availableFrom(offset: Long): Long {
+        val partial = partial
         var pos = offset
         while (pos < length) {
             val block = (pos / map.blockSize).toInt()
@@ -72,6 +81,7 @@ class PartialFile private constructor(
      * already written into them, so a request cut short mid-block (reprioritised) doesn't ask for its bytes again.
      */
     fun missingBytes(from: Long = 0, to: Long = length): List<LongRange> {
+        val partial = partial
         val out = ArrayList<LongRange>()
         for (run in map.missingRanges(from, to)) {
             var pos = run.first
@@ -120,11 +130,13 @@ class PartialFile private constructor(
                 val s = maxOf(position, bStart)
                 val e = minOf(end, bEnd)
                 if (s == bStart && e == bEnd) {
-                    partial.remove(block)
+                    // The bit first, then the ranges go: a reader in between sees the block both ways, never neither.
                     map.set(block)
+                    if (block in partial) partial = partial - block
                     dirty = true
                 } else if (cover(block, s, e, bStart, bEnd)) {
                     map.set(block)
+                    if (block in partial) partial = partial - block
                     dirty = true
                 }
             }
@@ -179,20 +191,18 @@ class PartialFile private constructor(
 
     /** Adds `[s, e)` to [block]'s written ranges; true when they now cover the whole block (`[bStart, bEnd)`). */
     private fun cover(block: Int, s: Long, e: Long, bStart: Long, bEnd: Long): Boolean {
-        val ranges = partial.getOrPut(block) { ArrayList() }
-        ranges += longArrayOf(s, e)
-        ranges.sortBy { it[0] }
+        val ranges = (partial[block] ?: emptyList()) + listOf(longArrayOf(s, e))
         val merged = ArrayList<LongArray>()
-        for (r in ranges) {
+        for (r in ranges.sortedBy { it[0] }) {
             val prev = merged.lastOrNull()
+            // New arrays only: the published ones are never changed.
             if (prev != null && r[0] <= prev[1]) prev[1] = maxOf(prev[1], r[1]) else merged += longArrayOf(r[0], r[1])
         }
-        ranges.clear()
-        ranges.addAll(merged)
         if (merged.size == 1 && merged[0][0] <= bStart && merged[0][1] >= bEnd) {
-            partial.remove(block)
+            // The caller sets the block's bit; the ranges go after it (see write).
             return true
         }
+        partial = partial + (block to merged)
         return false
     }
 

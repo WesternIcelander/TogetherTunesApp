@@ -3,6 +3,8 @@ package io.siggi.togethertunes.shared.listen
 import io.siggi.togethertunes.shared.api.ApiException
 import io.siggi.togethertunes.shared.api.model.RoomItem
 import io.siggi.togethertunes.shared.api.model.RoomState
+import io.siggi.togethertunes.shared.offline.MediaDownloads
+import io.siggi.togethertunes.shared.offline.MediaRef
 import io.siggi.togethertunes.shared.player.MediaSource
 import io.siggi.togethertunes.shared.player.PlayerError
 import io.siggi.togethertunes.shared.player.PlatformPlayerFactory
@@ -347,6 +349,55 @@ fun bearerMedia(baseUrl: String, token: () -> String?): (RoomItem, ChosenSource)
     MediaSource.Url(url, if (t != null && own) mapOf("Authorization" to "Bearer $t") else emptyMap(), hasVideo = chosen.video)
 }
 
+/**
+ * Play while downloading (PLAN.md A10): the chosen file as a [MediaSource.Cached] read through [downloads] (the
+ * account's download manager, read on every source; null while there is none) when it is one of the server's
+ * versioned media files (`/media/{id}/v/{N}/<file>` on [baseUrl]'s origin); null otherwise, so the caller falls
+ * back to streaming (the bearer header or signed URLs).
+ */
+fun cachedMedia(baseUrl: String, downloads: () -> MediaDownloads?): (RoomItem, ChosenSource) -> MediaSource? = { _, chosen ->
+    val d = downloads()
+    val ref = if (d != null) mediaRefOf(baseUrl, absoluteMediaUrl(baseUrl, chosen.url)) else null
+    if (d != null && ref != null) MediaSource.Cached(ref, d, hasVideo = chosen.video) else null
+}
+
+/** [cachedMedia] first, else [fallback]. */
+fun cachedOr(
+    baseUrl: String,
+    downloads: () -> MediaDownloads?,
+    fallback: (RoomItem, ChosenSource) -> MediaSource?,
+): (RoomItem, ChosenSource) -> MediaSource? {
+    val cached = cachedMedia(baseUrl, downloads)
+    return { item, chosen -> cached(item, chosen) ?: fallback(item, chosen) }
+}
+
+/**
+ * The file an absolute [url] names when it is a versioned media file on [baseUrl]'s origin
+ * (`<base path>/media/{id}/v/{N}/<file>`, no query), else null.
+ */
+fun mediaRefOf(baseUrl: String, url: String): MediaRef? {
+    if (!sameOrigin(url, baseUrl)) return null
+    if (url.contains('?') || url.contains('#')) return null
+    val scheme = url.indexOf("://")
+    val pathStart = url.indexOf('/', scheme + 3)
+    if (pathStart < 0) return null
+    val path = url.substring(pathStart)
+    val baseScheme = baseUrl.indexOf("://")
+    val basePathStart = baseUrl.indexOf('/', baseScheme + 3)
+    val basePath = (if (basePathStart < 0) "" else baseUrl.substring(basePathStart).substringBefore('?').substringBefore('#')).trimEnd('/')
+    val prefix = "$basePath/media/"
+    if (!path.startsWith(prefix)) return null
+    val parts = path.substring(prefix.length).split('/')
+    if (parts.size != 4 || parts[1] != "v") return null
+    val version = parts[2].toIntOrNull() ?: return null
+    if (parts[2] != version.toString()) return null
+    return try {
+        MediaRef(parts[0], version, parts[3])
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+}
+
 /** [url] (as the room state gives it, usually relative to the server) made absolute on [baseUrl]. */
 fun absoluteMediaUrl(baseUrl: String, url: String): String {
     if (url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)) return url
@@ -370,6 +421,7 @@ internal fun describeSource(media: MediaSource, original: Boolean, gainDb: Doubl
     val path = when (media) {
         is MediaSource.Url -> media.url.substringBefore('#').substringBefore('?')
         is MediaSource.File -> media.path
+        is MediaSource.Cached -> media.fileName
     }
     val name = path.trimEnd('/').substringAfterLast('/').ifEmpty { path }
     val kind = if (media is MediaSource.File) " (local)" else ""

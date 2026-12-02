@@ -28,6 +28,8 @@ import java.util.concurrent.TimeUnit
  *   none for signed URLs. A source with headers never follows a redirect (the bearer token would go along to
  *   wherever it points, as in the shared `ApiClient`).
  * - **Local files** through [FileDataSource].
+ * - **Server files read through the app's range cache** ([MediaSource.Cached], PLAN.md A10 "Play while downloading")
+ *   through [MediaReaderDataSource].
  * - A refused request (4xx) fails at once instead of being retried: a `403` on a signed URL means "fetch new
  *   URLs", which the sync engine's resolver does on the player's error.
  */
@@ -49,6 +51,10 @@ class ExoMediaSources(client: OkHttpClient = defaultClient()) {
             ProgressiveMediaSource.Factory(FileDataSource.Factory())
                 .setLoadErrorHandlingPolicy(NoRetryOnRefusal)
                 .createMediaSource(MediaItem.fromUri(Uri.fromFile(File(source.path))))
+        is MediaSource.Cached ->
+            ProgressiveMediaSource.Factory(MediaReaderDataSource.Factory(source))
+                .setLoadErrorHandlingPolicy(NoRetryOnRefusal)
+                .createMediaSource(MediaItem.fromUri(MediaReaderDataSource.uriOf(source)))
     }
 
     /** ExoPlayer's policy, except that a 4xx answer is never retried. */

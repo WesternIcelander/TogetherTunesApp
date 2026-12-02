@@ -39,6 +39,7 @@ import io.siggi.togethertunes.shared.frame.SessionOverlayLayoutApi
 import io.siggi.togethertunes.shared.frame.SessionRoomOutputsApi
 import io.siggi.togethertunes.shared.listen.SignedUrlsStatus
 import io.siggi.togethertunes.shared.listen.bearerMedia
+import io.siggi.togethertunes.shared.listen.cachedOr
 import io.siggi.togethertunes.shared.prefs.MemoryKeyValueStore
 import io.siggi.togethertunes.shared.prefs.PrefixedKeyValueStore
 import io.siggi.togethertunes.shared.upload.UploadTransport
@@ -332,6 +333,7 @@ class AppViewModel(
     val downloads: StateFlow<MediaDownloads?> = mutableDownloads.asStateFlow()
 
     /** Whose downloads [downloads] are. */
+    @kotlin.concurrent.Volatile
     private var downloadsAccount: AccountKey? = null
 
     private val mutableOfflinePlaylists = MutableStateFlow<OfflinePlaylists?>(null)
@@ -920,16 +922,23 @@ class AppViewModel(
     }
 
     /**
-     * Local alone mode's media for [session] on the players' scope: signed URLs where the players can't send
-     * headers (an entry waits while they are fetched), otherwise the bearer header (nothing loads until the
-     * token is read).
+     * Local alone mode's media for [session] on the players' scope: read through the account's range cache once its
+     * download manager runs (PLAN.md A10 "Play while downloading"); before that (or without offline storage) signed
+     * URLs where the players can't send headers (an entry waits while they are fetched), otherwise the bearer header
+     * (nothing loads until the token is read).
      */
     private fun aloneMedia(session: AccountSession): (CoroutineScope) -> AloneMedia = { playerScope ->
         val maxGainDb = maxGainDbOf(playback.maxGain)
+        val downloads = downloadsOf(session)
         if (playback.signedUrls) {
             val signed = session.signedMedia(playerScope)
-            val resolver = ChosenSourceResolver(playback.canPlay, maxGainDb, signed::media).also { it.onFailed = signed::failed }
-            AloneMedia(resolver, waitForSource = { _, item -> signedPending(signed.status(item.id, item.audioUrl ?: item.videoUrl ?: "")) }, clear = signed::clear)
+            val media = cachedOr(session.baseUrl, downloads, signed::media)
+            val resolver = ChosenSourceResolver(playback.canPlay, maxGainDb, media).also { it.onFailed = signed::failed }
+            AloneMedia(
+                resolver,
+                waitForSource = { _, item -> downloads() == null && signedPending(signed.status(item.id, item.audioUrl ?: item.videoUrl ?: "")) },
+                clear = signed::clear,
+            )
         } else {
             val token = TokenHolder()
             playerScope.launch {
@@ -943,8 +952,9 @@ class AppViewModel(
                 token.read = true
             }
             val bearer = bearerMedia(session.baseUrl) { token.value }
-            val resolver = ChosenSourceResolver(playback.canPlay, maxGainDb) { item: RoomItem, chosen -> if (token.read) bearer(item, chosen) else null }
-            AloneMedia(resolver, waitForSource = { _, _ -> !token.read })
+            val media = cachedOr(session.baseUrl, downloads) { item: RoomItem, chosen -> if (token.read) bearer(item, chosen) else null }
+            val resolver = ChosenSourceResolver(playback.canPlay, maxGainDb, media)
+            AloneMedia(resolver, waitForSource = { _, _ -> downloads() == null && !token.read })
         }
     }
 
@@ -965,7 +975,13 @@ class AppViewModel(
         status == SignedUrlsStatus.NONE || status == SignedUrlsStatus.FETCHING || status == SignedUrlsStatus.RETRYING
 
     private fun defaultRoom(session: AccountSession, ref: String): FrameRoom =
-        ListenFrameRoom(session, tokens, ref, windowId, playback, scope).also { it.start() }
+        ListenFrameRoom(session, tokens, ref, windowId, playback, scope, downloadsOf(session)).also { it.start() }
+
+    /** [session]'s account's download manager while it is the one in use (read on every source), else null. */
+    private fun downloadsOf(session: AccountSession): () -> MediaDownloads? {
+        val key = AccountKey(session.serverId, session.userId)
+        return { mutableDownloads.value?.takeIf { downloadsAccount == key } }
+    }
 
     /** This install's window id, kept in the prefs (a new one each start without them). */
     private fun stableWindowId(): String {

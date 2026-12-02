@@ -136,6 +136,30 @@ class MediaReaderTest {
     }
 
     @Test
+    fun aRequestThatCompletesNoBlockIsNoFailure() = runTest {
+        // A moov at the end that lies inside the last block: its request writes bytes but completes no block (the start
+        // of that block isn't here yet). That isn't an answer "that brought nothing new": the next read goes on at
+        // once instead of after a retry pause (seen with mpv as a 1 s stall on the first seek).
+        val e = env()
+        val ref = MediaRef("upload", 2, "original.m4a")
+        val all = bytes(32 * BLOCK + 5000)
+        e.server.put(ref, all)
+        val m = manager(e)
+        val r = m.openReader(ref)
+        assertContentEquals(all.slice(0, 8192), r.readFully(0, 8192))
+        val moov = all.size - 3000L
+        assertContentEquals(all.slice(moov, 3000), r.readFully(moov, 3000))
+        val t0 = testScheduler.currentTime
+        assertContentEquals(all.slice(10L * BLOCK, 4000), r.readFully(10L * BLOCK, 4000))
+        assertTrue(testScheduler.currentTime - t0 < 300, "waited ${testScheduler.currentTime - t0} ms")
+        advanceUntilIdle()
+        assertContentEquals(all, e.complete(ref))
+        assertEquals(all.size.toLong(), e.server.servedBytes(ref), "no byte fetched twice")
+        r.close()
+        m.close()
+    }
+
+    @Test
     fun seeksBackwardsAndForwardsMoveTheReadAheadAndKeepWhatWasFetched() = runTest {
         val e = env()
         val ref = MediaRef("video", 3, "mezz.mp4")

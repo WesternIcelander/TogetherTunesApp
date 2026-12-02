@@ -2,6 +2,7 @@ package io.siggi.togethertunes.desktop.player
 
 import io.siggi.togethertunes.desktop.mpv.LibMpv
 import io.siggi.togethertunes.desktop.mpv.Mpv
+import io.siggi.togethertunes.desktop.mpv.MpvCacheStreams
 import io.siggi.togethertunes.desktop.mpv.MpvEventInfo
 import io.siggi.togethertunes.desktop.mpv.MpvSoftwareRenderer
 import io.siggi.togethertunes.desktop.mpv.MpvVideoFrames
@@ -39,6 +40,8 @@ import kotlin.math.pow
  *   and [outputLatencyMs] is 0; adding a latency here would count it twice. `audio-delay` stays 0. A change of the
  *   output (`audio-device-list`, an audio reconfiguration) still sends [PlayerEvent.OutputLatencyChanged], so the
  *   engine looks again.
+ * - **Play while downloading** (PLAN.md A10): a [MediaSource.Cached] file is read through the shared range reader
+ *   over mpv's stream callbacks ([MpvCacheStreams], `ttcache://`), so it is stored while it plays and fetched once.
  * - **HTTP**: the source's headers (the bearer header) go into `http-header-fields` before each `loadfile`. The HTTP
  *   status of a refused request is read from ffmpeg's log line (`HTTP error 403 …`), which is never logged itself.
  * - **Ready state**: [ReadyState.NONE] until the file has started once (the first `PLAYBACK_RESTART` after it opened,
@@ -102,6 +105,7 @@ class MpvPlatformPlayer internal constructor(
         mpv.setOption("cache", "yes")
         for ((k, v) in options.extra) mpv.setOption(k, v)
         mpv.initialize()
+        MpvCacheStreams.install(mpv)
         renderer = MpvSoftwareRenderer(mpv, { videoSize.get() }, frames::publish)
 
         mpv.addEventInfoListener { e -> post { onMpvEvent(e) } }
@@ -162,6 +166,9 @@ class MpvPlatformPlayer internal constructor(
 
     /** The status of the last refused HTTP request since the current load (from the log). */
     private var httpStatus: Int? = null
+
+    /** The `ttcache://` URI of the current [MediaSource.Cached] source ([MpvCacheStreams]), or null. */
+    private var cacheUri: String? = null
 
     /** The last position read from mpv, for the moments it has none. */
     private var lastPositionMs = 0.0
@@ -225,6 +232,7 @@ class MpvPlatformPlayer internal constructor(
         val target = when (source) {
             is MediaSource.Url -> source.url
             is MediaSource.File -> source.path
+            is MediaSource.Cached -> MpvCacheStreams.register(source).also { cacheUri = it }
         }
         mpv.enqueue("loadfile", target, "replace") { err -> post { onLoadReply(gen, err) } }
         updateReadyState()
@@ -517,6 +525,8 @@ class MpvPlatformPlayer internal constructor(
     }
 
     private fun resetLoad() {
+        cacheUri?.let(MpvCacheStreams::unregister)
+        cacheUri = null
         loadGen++
         unlandedSeek = false
         loadReplied = false

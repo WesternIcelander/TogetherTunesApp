@@ -45,6 +45,7 @@ val MediaSource.key: String
     get() = when (this) {
         is MediaSource.Url -> url
         is MediaSource.File -> path
+        is MediaSource.Cached -> "cache:" + ref.key
     }
 
 /** What a test did to a [FakePlayer] (rate, gain and muted only when they changed), in order. */

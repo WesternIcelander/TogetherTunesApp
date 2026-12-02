@@ -60,6 +60,42 @@ interface LibMpv : Library {
     fun mpv_render_context_report_swap(ctx: Pointer)
     fun mpv_render_context_free(ctx: Pointer)
 
+    // stream_cb.h (client API 1.106+, for `cancel_fn`)
+
+    /**
+     * Registers a read-only stream protocol ([protocol]`://…`): opening such a URI calls [openFn], which fills the
+     * `mpv_stream_cb_info` it is given. [openFn] must stay referenced as long as the instance lives.
+     */
+    fun mpv_stream_cb_add_ro(ctx: Pointer, protocol: String, userData: Pointer?, openFn: StreamOpenFn): Int
+
+    /**
+     * `mpv_stream_cb_open_ro_fn`: `int (*)(void *user_data, char *uri, mpv_stream_cb_info *info)`; 0, or an error
+     * ([ERROR_LOADING_FAILED]). `info` is `{ void *cookie; read_fn; seek_fn; size_fn; close_fn; cancel_fn; }`.
+     */
+    fun interface StreamOpenFn : Callback {
+        fun invoke(userData: Pointer?, uri: Pointer?, info: Pointer): Int
+    }
+
+    /** `int64_t (*)(void *cookie, char *buf, uint64_t nbytes)`: like a blocking `read(2)`; 0 at the end, -1 on errors. */
+    fun interface StreamReadFn : Callback {
+        fun invoke(cookie: Pointer?, buf: Pointer, nbytes: Long): Long
+    }
+
+    /** `int64_t (*)(void *cookie, int64_t offset)`: the new offset, or an error. */
+    fun interface StreamSeekFn : Callback {
+        fun invoke(cookie: Pointer?, offset: Long): Long
+    }
+
+    /** `int64_t (*)(void *cookie)`: the size in bytes, or [ERROR_UNSUPPORTED]. */
+    fun interface StreamSizeFn : Callback {
+        fun invoke(cookie: Pointer?): Long
+    }
+
+    /** `void (*)(void *cookie)`: close, and cancel (from another thread; must not block). */
+    fun interface StreamVoidFn : Callback {
+        fun invoke(cookie: Pointer?)
+    }
+
     /** `mpv_render_update_fn`. Called on an mpv thread; must not call into the render API itself. */
     fun interface RenderUpdateCallback : Callback {
         fun invoke(callbackCtx: Pointer?)
@@ -98,6 +134,8 @@ interface LibMpv : Library {
 
         // mpv_error (the ones the player tells apart)
         const val ERROR_LOADING_FAILED = -13
+        const val ERROR_GENERIC = -20
+        const val ERROR_UNSUPPORTED = -18
         const val ERROR_NOTHING_TO_PLAY = -16
         const val ERROR_UNKNOWN_FORMAT = -17
 

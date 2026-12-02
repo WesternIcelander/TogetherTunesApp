@@ -125,16 +125,23 @@ class PlayerHarness : AutoCloseable {
  * A tiny HTTP server for the media files, with Range support, that wants `Authorization: Bearer good` (else 403)
  * and answers 404 for anything else than `/media/…` files it knows.
  */
-class MediaServer(private val files: Map<String, File>) : AutoCloseable {
+class MediaServer(private val files: Map<String, File>, private val latencyMs: Long = 0) : AutoCloseable {
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
     val base: String get() = "http://127.0.0.1:${server.address.port}"
 
     /** The Authorization headers of every request (to check what was sent). */
     val authorizations = CopyOnWriteArrayList<String?>()
 
+    /** The bytes sent per path (body bytes of 200 / 206 answers). */
+    val served = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicLong>()
+
+    fun servedBytes(path: String): Long = served[path]?.get() ?: 0
+
     init {
         server.createContext("/") { ex ->
             ex.use {
+                // Like a server some way off: each answer starts after the latency.
+                if (latencyMs > 0) Thread.sleep(latencyMs)
                 val auth = ex.requestHeaders.getFirst("Authorization")
                 authorizations += auth
                 val file = files[ex.requestURI.path]
@@ -152,7 +159,7 @@ class MediaServer(private val files: Map<String, File>) : AutoCloseable {
                 ex.responseHeaders.add("Content-Type", if (file.name.endsWith(".mp4")) "video/mp4" else "audio/mp4")
                 if (range == null) {
                     ex.sendResponseHeaders(200, bytes.size.toLong())
-                    if (ex.requestMethod != "HEAD") ex.responseBody.write(bytes)
+                    if (ex.requestMethod != "HEAD") send(ex, bytes, 0, bytes.size)
                 } else {
                     val from = range.groupValues[1].toInt()
                     val to = range.groupValues[2].toIntOrNull()?.coerceAtMost(bytes.size - 1) ?: (bytes.size - 1)
@@ -163,12 +170,29 @@ class MediaServer(private val files: Map<String, File>) : AutoCloseable {
                     }
                     ex.responseHeaders.add("Content-Range", "bytes $from-$to/${bytes.size}")
                     ex.sendResponseHeaders(206, (to - from + 1).toLong())
-                    if (ex.requestMethod != "HEAD") ex.responseBody.write(bytes, from, to - from + 1)
+                    if (ex.requestMethod != "HEAD") send(ex, bytes, from, to - from + 1)
                 }
             }
         }
         server.executor = java.util.concurrent.Executors.newCachedThreadPool { r -> Thread(r).apply { isDaemon = true } }
         server.start()
+    }
+
+    /** Writes the body in pieces, counting what got out (a client that stops reading ends it early). */
+    private fun send(ex: com.sun.net.httpserver.HttpExchange, bytes: ByteArray, from: Int, n: Int) {
+        val counter = served.getOrPut(ex.requestURI.path) { java.util.concurrent.atomic.AtomicLong() }
+        var at = from
+        val end = from + n
+        try {
+            while (at < end) {
+                val k = minOf(16 * 1024, end - at)
+                ex.responseBody.write(bytes, at, k)
+                counter.addAndGet(k.toLong())
+                at += k
+            }
+        } catch (_: java.io.IOException) {
+            // The client went away.
+        }
     }
 
     override fun close() = server.stop(0)

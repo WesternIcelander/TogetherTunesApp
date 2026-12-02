@@ -177,6 +177,9 @@ class MediaDownloads(
         var reqPos: Long? = null
         var reqEnd: Long? = null
 
+        /** The bytes the running (or last) request wrote. */
+        var reqWritten = 0L
+
         val runnable: Boolean get() = phase != DownloadPhase.FAILED && phase != DownloadPhase.GONE && !signedOut
         val rank: Int get() = if (urgent) DownloadPriority.PLAYING.ordinal else priority.ordinal
         val playing: Boolean get() = urgent || priority == DownloadPriority.PLAYING
@@ -651,7 +654,7 @@ class MediaDownloads(
                     run.first to end
                 }
                 job.replan = false
-                val presentBefore = p?.presentBytes
+                job.reqWritten = 0
                 job.reqPos = from
                 job.reqEnd = to
                 val readable = try {
@@ -664,8 +667,10 @@ class MediaDownloads(
                     job.reqEnd = null
                 }
                 if (!readable) throw ApiException(0, INVALID_RESPONSE, "The server's answer couldn't be read")
-                // An answer that completed no block (and wasn't cut short for a new order) would be asked for again forever.
-                if (presentBefore != null && file.partial === p && p.presentBytes == presentBefore && !job.replan) {
+                // An answer that brought no byte (and wasn't cut short for a new order) would be asked for again forever.
+                // (One that wrote bytes but completed no block is fine: requests are exact to the byte, so the part of
+                // a block a moov at the end or an earlier cut-short request left is asked for on its own.)
+                if (p != null && file.partial === p && job.reqWritten == 0L && !job.replan) {
                     throw ApiException(0, INVALID_RESPONSE, "The server's answer brought nothing new")
                 }
                 job.attempts = 0
@@ -742,6 +747,7 @@ class MediaDownloads(
             withContext(io) { partial.write(at, buffer, 0, n) }
             pos += n
             job.reqPos = pos
+            job.reqWritten += n
             job.present = partial.presentBytes
             file.tick()
             writtenSinceEvict += n
@@ -799,6 +805,7 @@ class MediaDownloads(
      * A reader of [ref] for a player: reads its bytes from the device, fetching what's missing first. The file is
      * queued in background order (a pre-cache) so it becomes complete; its reads and read-ahead go first.
      */
+    @Throws(Exception::class)
     suspend fun openReader(ref: MediaRef): MediaReader = withContext(control) {
         if (closedState.value) throw MediaReadException("The downloads are stopped")
         val file = acquire(ref)
