@@ -42,7 +42,7 @@ struct LibraryListScreen: View {
             #if os(iOS)
             .navigationBarTitleDisplayMode(wide ? .automatic : .large)
             #endif
-            .safeAreaInset(edge: .bottom, spacing: 0) { SelectionBar(list: list) }
+            .barInset(edge: .bottom) { SelectionBar(list: list) }
             .alert(
                 list.songs.confirm?.text ?? "",
                 isPresented: Binding(get: { list.songs.confirm != nil }, set: { if !$0 { list.interactions.cancelConfirm() } }),

@@ -72,4 +72,32 @@ final class NarrowFrameUITests: XCTestCase {
         XCTAssertFalse(element("mini.menu").exists)
         shot("now-playing")
     }
+
+    /// A long list scrolled to its end shows its last row clear of the mini player (Settings; A12, where iOS 15
+    /// hid the last rows under it). On the simulators (iOS 26.1 and newer) the mini player is the tab bar's
+    /// accessory, so this checks that nothing moved there.
+    func testLastRowsScrollClearOfTheMiniPlayer() {
+        XCTAssertTrue(element("narrow.leave").waitForExistence(timeout: 30))
+        app.tabBars.buttons["Account"].tap()
+        let settings = element("narrow.account.SETTINGS")
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        settings.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
+        // The mini player's open button (the whole player isn't an element of its own in every layout).
+        let mini = element("mini.open")
+        XCTAssertTrue(mini.waitForExistence(timeout: 5))
+        let list = app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch : app.tables.firstMatch
+        XCTAssertTrue(list.exists)
+        for _ in 0..<12 { list.swipeUp(velocity: .fast) }
+        // Let the scroll settle.
+        _ = app.staticTexts["no-such-text"].waitForExistence(timeout: 2)
+        let cells = list.cells.allElementsBoundByIndex.filter { $0.exists && !$0.frame.isEmpty }
+        let last = cells.max { $0.frame.maxY < $1.frame.maxY }
+        XCTAssertNotNil(last)
+        shot("settings-end")
+        if let last {
+            XCTAssertLessThanOrEqual(last.frame.maxY, mini.frame.minY + 1,
+                                     "the last row (\(last.frame)) ends above the mini player (\(mini.frame))")
+        }
+    }
 }

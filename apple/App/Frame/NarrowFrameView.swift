@@ -77,7 +77,7 @@ private struct TabStackView: View {
 
     var body: some View {
         stack
-            .safeAreaInset(edge: .bottom, spacing: 0) {
+            .barInset(edge: .bottom) {
                 if insetMiniPlayer && tab != .now {
                     VStack(spacing: 0) {
                         Divider()

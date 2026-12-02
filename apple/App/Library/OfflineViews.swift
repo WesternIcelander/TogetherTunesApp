@@ -163,6 +163,6 @@ func announce(_ text: String) {
 extension View {
     /// The offline banner above this view (under the toolbar or the navigation bar).
     func connectionBanner(_ model: FrameModel) -> some View {
-        safeAreaInset(edge: .top, spacing: 0) { ConnectionBannerView(model: model) }
+        barInset(edge: .top) { ConnectionBannerView(model: model) }
     }
 }
