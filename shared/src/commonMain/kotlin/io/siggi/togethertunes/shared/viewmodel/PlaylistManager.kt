@@ -31,6 +31,9 @@ interface PlaylistHost {
      */
     val localAutoplay: LocalAutoplay? get() = null
 
+    /** The server can't be reached: New Playlist, Rename, Delete and reordering are refused with "You're offline.". */
+    val offline: Boolean get() = false
+
     /** The signed-in user's id (whose selections are the dots). */
     val myId: String?
 
@@ -293,7 +296,7 @@ class PlaylistManager(
 
     /** + New Playlist: asks for the name. */
     fun newPlaylist() {
-        if (api == null) return
+        if (api == null || refusedOffline()) return
         dialog = PlaylistDialog(PlaylistDialog.Kind.NEW, NEW_PLAYLIST_QUESTION, okLabel = CREATE)
         host.changed()
     }
@@ -301,7 +304,7 @@ class PlaylistManager(
     /** Rename…: asks for the new name. */
     fun rename(id: String) {
         val p = playlists.firstOrNull { it.id == id && it.builtin == null } ?: return
-        if (api == null) return
+        if (api == null || refusedOffline()) return
         dialog = PlaylistDialog(PlaylistDialog.Kind.RENAME, RENAME_QUESTION, value = p.name, okLabel = RENAME, playlistId = id)
         host.changed()
     }
@@ -309,7 +312,7 @@ class PlaylistManager(
     /** Delete…: asks first. */
     fun delete(id: String) {
         val p = playlists.firstOrNull { it.id == id && it.builtin == null } ?: return
-        if (api == null) return
+        if (api == null || refusedOffline()) return
         dialog = PlaylistDialog(PlaylistDialog.Kind.DELETE, deleteQuestion(p.name), okLabel = DELETE, playlistId = id)
         host.changed()
     }
@@ -360,6 +363,14 @@ class PlaylistManager(
         }
     }
 
+    /** While offline: says "You're offline." (an alert) and is true. */
+    private fun refusedOffline(): Boolean {
+        if (!host.offline) return false
+        dialog = PlaylistDialog(PlaylistDialog.Kind.ALERT, io.siggi.togethertunes.shared.frame.OFFLINE_ACTION, okLabel = OK)
+        host.changed()
+        return true
+    }
+
     /** The question cancelled (or the alert closed). */
     fun cancelDialog() {
         if (dialog == null) return
@@ -378,6 +389,11 @@ class PlaylistManager(
      */
     fun move(id: String, before: String?) {
         val a = api ?: return
+        if (host.offline) {
+            error = io.siggi.togethertunes.shared.frame.OFFLINE_ACTION
+            host.changed()
+            return
+        }
         val current = order
         if (id !in current || moveIsNoop(current, listOf(id), before)) return
         val (ids, beforeId) = playlistOrderBody(id, before)

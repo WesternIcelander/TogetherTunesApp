@@ -19,6 +19,10 @@ import io.siggi.togethertunes.shared.api.model.WaitingEntry
 import io.siggi.togethertunes.shared.frame.FrameRoom
 import io.siggi.togethertunes.shared.library.LibraryApi
 import io.siggi.togethertunes.shared.nav.Route
+import io.siggi.togethertunes.shared.offline.Availability
+import io.siggi.togethertunes.shared.offline.LocalItemSet
+import io.siggi.togethertunes.shared.offline.NOT_ON_DEVICE
+import io.siggi.togethertunes.shared.frame.OFFLINE_ACTION
 import io.siggi.togethertunes.shared.room.RoomMode
 import io.siggi.togethertunes.shared.sync.AudioOnlyToggle
 import kotlinx.coroutines.CoroutineScope
@@ -155,6 +159,7 @@ class SongInteractionsTest {
     private class HostImpl(override var room: FrameRoom?) : SongHost {
         override val signedIn: Boolean = true
         override var canImportLinks: Boolean = false
+        override var availability: Availability = Availability.ONLINE
         val events = mutableListOf<String>()
         override fun libraryChanged() {
             events += "libraryChanged"
@@ -403,6 +408,48 @@ class SongInteractionsTest {
         vm.songs.openMenu(e.row(vm, "1"))
         runCurrent()
         assertEquals(menuLabels("Open", "Copy link", "Remove from library…", "Select"), vm.songs.state.value.menu!!.entries.map { it.label })
+    }
+
+    @Test
+    fun offlineSongsWithoutALocalCopyAreGreyedAndNeitherPlayedNorQueuedAndEditsAreRefused() = env { e ->
+        e.host.availability = Availability(offline = true, local = LocalItemSet(audio = setOf("i1")))
+        val vm = e.vm()
+        val songs = vm.songs
+        assertEquals(listOf(false, true, true), vm.state.value.rows.map { songs.greyed(it) })
+        songs.doubleClick(e.row(vm, "2"))
+        runCurrent()
+        assertEquals(emptyList(), e.room.requests)
+        assertEquals("Two: $NOT_ON_DEVICE", songs.state.value.error)
+        songs.doubleClick(e.row(vm, "1"))
+        runCurrent()
+        assertEquals(listOf("add i1"), e.room.summary(), "a local song can be added")
+        songs.toggleSelected("1")
+        songs.toggleSelected("3")
+        songs.addSelected()
+        runCurrent()
+        assertEquals(listOf("add i1", "add i1"), e.room.summary())
+        assertEquals("1 song added to Lounge.", songs.state.value.notice)
+        assertEquals("Three: $NOT_ON_DEVICE", songs.state.value.error)
+        // no edits offline
+        songs.openMenu(e.row(vm, "2"))
+        runCurrent()
+        songs.choose(SongMenuEntry.Song(SongAction.REMOVE_FROM_LIBRARY), wide = true) { }
+        runCurrent()
+        assertEquals(OFFLINE_ACTION, songs.state.value.error)
+        assertNull(songs.state.value.confirm)
+        assertTrue(e.api.calls.none { it.startsWith("holding") || it.startsWith("remove") })
+        val p = e.vm(Route.Playlist("p1"))
+        p.songs.chooseFor(e.row(p, "e1"), SongMenuEntry.Song(SongAction.REMOVE_FROM_PLAYLIST), wide = true) { }
+        runCurrent()
+        assertEquals(OFFLINE_ACTION, p.songs.state.value.error)
+        assertEquals(listOf("e1", "e2"), p.state.value.rows.map { it.key }, "nothing removed")
+        // Add All alone adds only what is on the device; none there says so
+        e.host.availability = Availability(offline = true, local = LocalItemSet())
+        p.songs.addAll(shuffle = false)
+        assertEquals(SongInteractions.NOT_ON_DEVICE_ALL, p.songs.state.value.error)
+        // online again: everything plays
+        e.host.availability = Availability.ONLINE
+        assertEquals(listOf(false, false, false), vm.state.value.rows.map { songs.greyed(it) })
     }
 
     @Test

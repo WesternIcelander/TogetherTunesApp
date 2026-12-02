@@ -32,6 +32,9 @@ internal class AloneFixture(
     seed: Int = 1,
     var online: Boolean = true,
 ) {
+    /** The songs on the device while offline (null: everything can play, as online). */
+    var local: Set<String>? = null
+
     val finished = mutableListOf<ReportedPlay>()
     val session: AloneSession = newSession(seed)
 
@@ -44,6 +47,7 @@ internal class AloneFixture(
         ids = UuidV7Generator({ WALL_OFFSET + clock.now.toLong() }, { Random(seed).nextBytes(it) }),
         online = { online },
         onPlayFinished = { finished += it },
+        playableHere = { item -> online || local?.contains(item.id) ?: true },
     )
 
     fun advance(ms: Double) = clock.advanceBy(ms)

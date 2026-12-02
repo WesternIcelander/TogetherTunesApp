@@ -9,7 +9,12 @@ import io.siggi.togethertunes.shared.alone.ApiPlaysSender
 import io.siggi.togethertunes.shared.alone.KeyValuePlayQueueStorage
 import io.siggi.togethertunes.shared.alone.PlayReporter
 import io.siggi.togethertunes.shared.api.MediaTransport
+import io.siggi.togethertunes.shared.offline.Availability
 import io.siggi.togethertunes.shared.offline.FixedNetworkMonitor
+import io.siggi.togethertunes.shared.offline.LocalAvailability
+import io.siggi.togethertunes.shared.offline.OfflineFrameApi
+import io.siggi.togethertunes.shared.offline.OfflineLibraryApi
+import io.siggi.togethertunes.shared.offline.OfflineReads
 import io.siggi.togethertunes.shared.offline.MediaDownloads
 import io.siggi.togethertunes.shared.offline.MediaStore
 import io.siggi.togethertunes.shared.offline.NetworkMonitor
@@ -307,6 +312,9 @@ class AppViewModel(
     private var appearanceJob: Job? = null
 
     private var watchJob: Job? = null
+
+    /** What can play on the device for the frame shown (PLAN.md A10 "Alone mode offline"); replaced with the frame. */
+    private var availability: LocalAvailability? = null
 
     /** The offline databases opened (one per account, kept open while the app runs) and the sync of the account in use. */
     private val offlineStores = HashMap<AccountKey, OfflineStore>()
@@ -730,6 +738,8 @@ class AppViewModel(
     /** Stops everything (the window closes). */
     fun close() {
         watchJob?.cancel()
+        availability?.close()
+        availability = null
         offlineSyncJob?.cancel()
         offlineSync = null
         accountsJob?.cancel()
@@ -785,8 +795,15 @@ class AppViewModel(
         pendingRoutes.clear()
         lateinit var frame: FrameViewModel
         val opener = FrameRoomOpener { ref -> openRoom?.invoke(session, ref) ?: defaultRoom(session, ref) }
+        // Offline, the lists and the sidebar are read from the offline database, and only local songs play alone.
+        availability?.close()
+        val avail = LocalAvailability(session.reachability.offline, { offline?.allMediaFiles() }, scope)
+        availability = avail
+        avail.start()
+        val reads = OfflineReads(session.reachability.offline, { offline })
+        val library = OfflineLibraryApi(libraryApi(session), reads)
         frame = FrameViewModel(
-            api = frameApi(session),
+            api = OfflineFrameApi(frameApi(session), reads),
             rooms = opener,
             scope = scope,
             nav = nav,
@@ -797,7 +814,7 @@ class AppViewModel(
             onLogOut = { logOut(session, frame) },
             onDebug = { openDebug(frame) },
             onFullscreen = onFullscreen,
-            libraryApi = libraryApi(session),
+            libraryApi = library,
             playlistApi = playlistApi(session),
             linkImportApi = linkImportApi(session),
             itemApi = itemApi(session),
@@ -809,7 +826,7 @@ class AppViewModel(
             manageApi = manageApi(session),
             searchApi = searchApi(session),
             uploadsApi = uploadsApi?.invoke(session) ?: SessionUploadsApi(session.api, accountStore(session), uploadTransport),
-            localRooms = localRooms(session, account?.displayName?.ifEmpty { account.username }.orEmpty(), opener, offline),
+            localRooms = localRooms(session, account?.displayName?.ifEmpty { account.username }.orEmpty(), opener, offline, avail.state),
             settingsApi = settingsApi(session),
             onPrefs = { p -> appearanceChanged(p.appearance) },
             jobsApi = jobsApi(session),
@@ -821,6 +838,7 @@ class AppViewModel(
             onOpenLink = { link -> openLink(link) },
             offlinePlaylists = offlinePlaylists,
             offline = session.reachability.offline,
+            availability = avail.state,
         )
         mutableInUse.value = shown
         mutableScreen.value = AppScreen.Frame(frame, server?.name.orEmpty())
@@ -829,6 +847,8 @@ class AppViewModel(
         watchJob = scope.launch {
             // No network on the device: the server can't be reached (PLAN.md A10 "Offline detection").
             launch { network.state.collect { n -> session.reachability.deviceNetwork(n.online) } }
+            // Downloads completing count as local at once.
+            launch { mutableDownloads.collect { d -> avail.watch(d?.takeIf { downloadsAccount == accountKey }) } }
             session.state.collect { st ->
                 if (st is SessionState.SignedOut && (mutableScreen.value as? AppScreen.Frame)?.frame === frame) {
                     frame.close()
@@ -902,7 +922,13 @@ class AppViewModel(
      * when there is one); finished alone plays are sent to `POST /api/me/plays` (and whatever is left from earlier
      * runs at once).
      */
-    private fun localRooms(session: AccountSession, name: String, opener: FrameRoomOpener, offline: OfflineStore?): LocalFrameRooms {
+    private fun localRooms(
+        session: AccountSession,
+        name: String,
+        opener: FrameRoomOpener,
+        offline: OfflineStore?,
+        availability: StateFlow<Availability>,
+    ): LocalFrameRooms {
         val store = accountStore(session)
         val plays = if (offline != null) OfflinePlayQueueStorage(offline, store) else KeyValuePlayQueueStorage(store)
         val reporter = PlayReporter(plays, ApiPlaysSender(session.api))
@@ -918,10 +944,17 @@ class AppViewModel(
                 }
             }
         }
-        val alone = AloneSession(store, user = Actor(ActorKind.USER, session.userId, name), onPlayFinished = { p -> reporter.enqueue(p); flush() })
+        val alone = AloneSession(
+            store,
+            user = Actor(ActorKind.USER, session.userId, name),
+            // Plays made while the server can't be reached are reported later as `offline`.
+            online = { !session.reachability.offline.value },
+            onPlayFinished = { p -> reporter.enqueue(p); flush() },
+            playableHere = { item -> availability.value.playable(item.id) },
+        )
         flush()
         return LocalFrameRooms(alone, store, opener, windowId, scope, playback.dispatcher) { s ->
-            AloneFrameRoom(s, playback.players, aloneMedia(session), scope, playback.dispatcher).also { it.start() }
+            AloneFrameRoom(s, playback.players, aloneMedia(session), scope, playback.dispatcher, availability = availability).also { it.start() }
         }
     }
 

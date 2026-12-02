@@ -48,6 +48,12 @@ class AlonePlayback(
      * still being fetched ([io.siggi.togethertunes.shared.listen.SignedMediaUrls]). Asked again every tick.
      */
     private val waitForSource: (entryId: String, item: io.siggi.togethertunes.shared.api.model.RoomItem) -> Boolean = { _, _ -> false },
+    /**
+     * Whether an item has to play as audio whatever [audioOnly] says: offline, a video whose video file isn't on the
+     * device but whose audio is ([io.siggi.togethertunes.shared.offline.Availability.audioOnly]). Asked every tick, so
+     * the connection going switches a streamed video to its local audio at the position it is at.
+     */
+    private val audioOnlyFor: (io.siggi.togethertunes.shared.api.model.RoomItem) -> Boolean = { false },
 ) {
     private var player: PlatformPlayer? = null
     private var loadedEntry: String? = null
@@ -147,7 +153,7 @@ class AlonePlayback(
             return
         }
         val target = positionAt(t, now())
-        val source = sources.sourceFor(cur.entryId, cur.item, SourceChoice(audioOnly = audioOnly))
+        val source = sources.sourceFor(cur.entryId, cur.item, choiceFor(cur.item))
         if (source == null) {
             if (!waitForSource(cur.entryId, cur.item)) session.failed(cur.entryId)
             return
@@ -211,6 +217,10 @@ class AlonePlayback(
             p.pause()
         }
     }
+
+    /** The file choice for [item]: the listener's audio-only, or audio where only that is on the device offline. */
+    fun choiceFor(item: io.siggi.togethertunes.shared.api.model.RoomItem): SourceChoice =
+        SourceChoice(audioOnly = audioOnly || audioOnlyFor(item))
 
     private fun applyGain() {
         player?.gain = volume * 10.0.pow(loadedGainDb / 20.0)

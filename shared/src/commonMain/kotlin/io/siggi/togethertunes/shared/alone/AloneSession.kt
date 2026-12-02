@@ -72,6 +72,11 @@ data class AloneAddResult(val entryIds: List<String>, val skipped: Int)
  *   was set aside for a room) the play is finished with the time it played and given to [onPlayFinished]
  *   (the [PlayReporter]) and the local play history. Restoring or forking doesn't count as a new play,
  *   like the server's copies.
+ * - **Offline** (PLAN.md A10; [playableHere] false for songs without a local copy while the server can't be
+ *   reached): such songs can't be added or played now, waiting entries without a copy are passed over (they stay,
+ *   and play once the server is back), and autoplay picks only songs that can play here; its own picks that can't
+ *   are replaced ([availabilityChanged]). The entry playing when the connection went plays on as far as its bytes
+ *   are on the device; the playback skips it when they run out.
  *
  * The timeline runs on [now] (the session clock, ms; [MonotonicClock] by default). A restart resumes
  * paused at the position saved last ([checkpoint] keeps it current while playing). [state] shows all of
@@ -93,6 +98,13 @@ class AloneSession(
     private val ids: UuidV7Generator = UuidV7Generator(wallNow),
     private val online: () -> Boolean = { true },
     private val onPlayFinished: (ReportedPlay) -> Unit = {},
+    /**
+     * Whether an item can play on this device now (PLAN.md A10 "Alone mode offline"): always while the server can be
+     * reached; while it can't, only with a complete local copy
+     * ([io.siggi.togethertunes.shared.offline.Availability.playable]). Asked on every decision; call
+     * [availabilityChanged] when the answer may have changed.
+     */
+    private val playableHere: (RoomItem) -> Boolean = { true },
 ) {
     private var current: AloneEntry? = null
     private var timeline: Timeline = IDLE_TIMELINE
@@ -166,7 +178,7 @@ class AloneSession(
      * Add All Shuffled), and starts an idle player. Items that can't play are left out ([queueable]).
      */
     fun add(items: List<RoomItem>, via: String = AloneVia.LIBRARY, shuffle: Boolean = false): AloneAddResult {
-        val ok = items.filter(::queueable)
+        val ok = items.filter { queueable(it) && playableHere(it) }
         val list = if (shuffle) ok.shuffled(random) else ok
         val stamp = wallNow()
         val added = list.map { AloneEntry(ids.next(), it, QueueSection.MANUAL, stamp, via) }
@@ -184,7 +196,7 @@ class AloneSession(
      * entries and plays at once from the start; the current entry ends as skipped. False when it can't play.
      */
     fun playNow(item: RoomItem): Boolean {
-        if (!queueable(item)) return false
+        if (!queueable(item) || !playableHere(item)) return false
         val entry = AloneEntry(ids.next(), item, QueueSection.MANUAL, wallNow(), AloneVia.LIBRARY)
         manual.add(0, entry)
         if (current != null) advance(AloneEnded.SKIPPED, playing = true) else startIfIdle()
@@ -293,7 +305,7 @@ class AloneSession(
             return
         }
         val last = history.firstOrNull()
-        if (last == null || !playable(last.entry.item)) {
+        if (last == null || !playable(last.entry.item) || !playableHere(last.entry.item)) {
             // nothing (playable) to go back to: the current entry restarts
             if (cur != null) seek(0.0)
             return
@@ -373,6 +385,15 @@ class AloneSession(
         changed(refresh = true)
     }
 
+    /**
+     * What can play here changed (the server became unreachable or reachable again, a download completed, the index
+     * was read again): autoplay's picks that can't play here now are replaced by ones that can. Waiting entries the
+     * user added stay (passed over while they can't play).
+     */
+    fun availabilityChanged() {
+        changed(refresh = true)
+    }
+
     // ---- Rooms (RoomSwitcher) ------------------------------------------------------------------------
 
     /**
@@ -434,8 +455,8 @@ class AloneSession(
         advance(AloneEnded.PLAYED, playing = true)
     }
 
-    /** The first waiting entry that can play now, or null (not-ready entries are passed over). */
-    private fun nextEligible(): AloneEntry? = waiting.firstOrNull { playable(it.item) }
+    /** The first waiting entry that can play now, or null (not-ready entries and, offline, ones not on the device are passed over). */
+    private fun nextEligible(): AloneEntry? = waiting.firstOrNull { playable(it.item) && playableHere(it.item) }
 
     /** Ends the current entry as [endedAs] and starts the next eligible one at 0, or goes idle. */
     private fun advance(endedAs: String, playing: Boolean) {
@@ -507,9 +528,10 @@ class AloneSession(
         val upcoming = settings.autoplay.upcoming.coerceAtLeast(0)
         val songs = LinkedHashMap<String, RoomItem>()
         for (id in selections.sorted()) for (item in pool[id].orEmpty()) {
-            if (playable(item) && item.id !in songs) songs[item.id] = item
+            if (playable(item) && playableHere(item) && item.id !in songs) songs[item.id] = item
         }
-        if (refresh) autoplay.removeAll { it.autoplayAdded && it.item.id !in songs }
+        // A pick that can't play here (offline, no local copy) goes like one whose playlist was deselected.
+        if (refresh) autoplay.removeAll { it.autoplayAdded && (it.item.id !in songs || !playableHere(it.item)) }
         // surplus entries go from the end, passing over the ones moved in by hand
         var i = autoplay.size - 1
         while (autoplay.size > upcoming && i >= 0) {

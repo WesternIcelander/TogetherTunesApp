@@ -11,10 +11,12 @@ import io.siggi.togethertunes.shared.api.model.ItemSummary
 import io.siggi.togethertunes.shared.api.model.RoomItem
 import io.siggi.togethertunes.shared.api.model.RoomState
 import io.siggi.togethertunes.shared.listen.PlaybackCache
+import io.siggi.togethertunes.shared.offline.Availability
+import io.siggi.togethertunes.shared.offline.NOT_ON_DEVICE
+import io.siggi.togethertunes.shared.offline.OFFLINE_CODE
 import io.siggi.togethertunes.shared.player.PlatformPlayerFactory
 import io.siggi.togethertunes.shared.room.RoomMode
 import io.siggi.togethertunes.shared.sync.AudioOnlyToggle
-import io.siggi.togethertunes.shared.sync.SourceChoice
 import io.siggi.togethertunes.shared.sync.SourceResolver
 import io.siggi.togethertunes.shared.time.CoroutineScheduler
 import io.siggi.togethertunes.shared.time.MonotonicClock
@@ -26,6 +28,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
@@ -68,6 +71,12 @@ class AloneFrameRoom(
     private val scope: CoroutineScope,
     private val dispatcher: CoroutineDispatcher? = null,
     private val now: () -> Double = MonotonicClock::nowMs,
+    /**
+     * What can play on this device now (PLAN.md A10 "Alone mode offline"; null: everything, always online). The
+     * session is told of every change ([AloneSession.availabilityChanged]); songs that aren't on the device can't be
+     * added offline, and a video whose video file isn't here plays as audio.
+     */
+    private val availability: StateFlow<Availability>? = null,
 ) : FrameRoom {
     private val playerScope: CoroutineScope = dispatcher?.let { CoroutineScope(SupervisorJob() + it) } ?: CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
     private var playback: AlonePlayback? = null
@@ -105,6 +114,14 @@ class AloneFrameRoom(
             onPlayerThread { if (!closed) session.setAutoplaySongs(playlistId, items) }
     }
 
+    init {
+        if (availability != null) {
+            playerScope.launch {
+                availability.drop(1).collect { if (!closed) session.availabilityChanged() }
+            }
+        }
+    }
+
     /** Starts playing the local state (paused stays paused). */
     fun start() = onPlayerThread { startPlayback() }
 
@@ -112,7 +129,10 @@ class AloneFrameRoom(
         if (closed || playback != null) return
         val m = media(playerScope)
         sources = m
-        val p = AlonePlayback(session, players, m.resolver, CoroutineScheduler(playerScope), now, m.waitForSource)
+        val p = AlonePlayback(
+            session, players, m.resolver, CoroutineScheduler(playerScope), now, m.waitForSource,
+            audioOnlyFor = { item -> availability?.value?.audioOnly(item) == true },
+        )
         p.audioOnly = mutableAudioOnly.value
         p.volume = if (muted) 0.0 else gain
         playback = p
@@ -127,7 +147,7 @@ class AloneFrameRoom(
     private fun refreshCache() {
         val m = sources ?: return
         val p = playback ?: return
-        m.cache?.update(session.state.value) { entryId, item -> m.resolver.sourceFor(entryId, item, SourceChoice(audioOnly = p.audioOnly)) }
+        m.cache?.update(session.state.value) { entryId, item -> m.resolver.sourceFor(entryId, item, p.choiceFor(item)) }
     }
 
     private fun stopPlayback() {
@@ -156,6 +176,7 @@ class AloneFrameRoom(
 
     override suspend fun queueItem(item: ItemSummary, how: DoubleClickAction): QueueOutcome {
         val roomItem = roomItemOf(item)
+        if (availability?.value?.playable(item.id) == false) throw ApiException(0, OFFLINE_CODE, NOT_ON_DEVICE)
         return onSession {
             if (how == DoubleClickAction.PLAY_NOW) {
                 if (!session.playNow(roomItem)) throw ApiException(422, "item_not_playable", CANT_PLAY)

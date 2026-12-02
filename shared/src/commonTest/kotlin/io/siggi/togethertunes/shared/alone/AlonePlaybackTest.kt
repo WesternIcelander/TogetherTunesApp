@@ -52,6 +52,29 @@ class AlonePlaybackTest {
     }
 
     @Test
+    fun offlineAVideoWhoseVideoIsntHerePlaysItsAudioFromWhereItIs() {
+        val f = AloneFixture()
+        val factory = FakePlayerFactory(f.clock)
+        val sources = ChosenSourceResolver { _, chosen -> MediaSource.Url("https://tt.test" + chosen.url, hasVideo = chosen.video) }
+        var offline = false
+        val playback = AlonePlayback(f.session, factory, sources, f.clock, { f.clock.now }, audioOnlyFor = { offline && it.id == "v" })
+        playback.start()
+        val video = song("v").copy(kind = "video", videoUrl = "/media/v/v/1/mezz.mp4")
+        f.session.add(listOf(video))
+        f.clock.advanceBy(10_000.0)
+        val player = factory.players.single()
+        assertEquals("https://tt.test/media/v/v/1/mezz.mp4", player.source?.key)
+        // the connection goes; only the audio is on the device: it takes over at the position
+        offline = true
+        f.clock.advanceBy(500.0)
+        assertEquals("https://tt.test/media/v/v/1/audio.m4a", player.source?.key)
+        f.clock.advanceBy(1_000.0)
+        assertNear(11_400.0, player.positionMs, 300.0)
+        assertNear(f.session.positionMs(), player.positionMs, 100.0)
+        assertEquals(false, playback.choiceFor(song("a")).audioOnly, "other songs keep the listener's choice")
+    }
+
+    @Test
     fun pauseSeekAndSkipAreDoneOnThePlayer() {
         val r = Rig()
         r.playback.start()

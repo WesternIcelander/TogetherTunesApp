@@ -9,7 +9,10 @@ import io.siggi.togethertunes.shared.frame.FrameRoom
 import io.siggi.togethertunes.shared.frame.QueueOutcome
 import io.siggi.togethertunes.shared.frame.displayName
 import io.siggi.togethertunes.shared.frame.isAlone
+import io.siggi.togethertunes.shared.frame.OFFLINE_ACTION
 import io.siggi.togethertunes.shared.library.LibraryApi
+import io.siggi.togethertunes.shared.offline.Availability
+import io.siggi.togethertunes.shared.offline.NOT_ON_DEVICE
 import io.siggi.togethertunes.shared.nav.Route
 import io.siggi.togethertunes.shared.time.MonotonicClock
 import kotlinx.coroutines.CancellationException
@@ -60,6 +63,12 @@ interface SongHost {
 
     /** Uploads [files] (picked or dropped) to [target]. */
     fun upload(target: UploadTarget, files: List<io.siggi.togethertunes.shared.upload.UploadSource>) = Unit
+
+    /**
+     * What can play on this device now (PLAN.md A10 "Alone mode offline"): offline, songs without a local copy can't
+     * be played or queued, and edits are refused with "You're offline.".
+     */
+    val availability: Availability get() = Availability.ONLINE
 }
 
 /** A song row's open menu: the row, its title (the menu's heading) and the entries. */
@@ -300,7 +309,14 @@ class SongInteractions(
             showError(OPEN_ROOM_FIRST_ADD_ALL)
             return
         }
-        val items = rows().map { it.summary }
+        val here = availability()
+        val all = rows().map { it.summary }
+        val items = all.filter { here.playable(it.id) }
+        val notHere = all.size - items.size
+        if (items.isEmpty()) {
+            showError(NOT_ON_DEVICE_ALL)
+            return
+        }
         update { it.copy(error = null, notice = null, addingAll = true) }
         scope.launch {
             try {
@@ -308,7 +324,8 @@ class SongInteractions(
                 update {
                     it.copy(
                         notice = songCount(r.added) + (if (r.suggested) " suggested to " else " added to ") + room.displayName() +
-                            (if (r.leftOut > 0) " (${r.leftOut} left out by the room's rules)" else "") + ".",
+                            (if (r.leftOut > 0) " (${r.leftOut} left out by the room's rules)" else "") +
+                            (if (notHere > 0) " (${notHere} not on this device)" else "") + ".",
                     )
                 }
             } catch (e: CancellationException) {
@@ -404,6 +421,10 @@ class SongInteractions(
             is SongMenuEntry.OpenUrl -> return SongEffect.OpenUrl(entry.url)
             // The search runs on the song's item page (its dialog there; ItemTools).
             SongMenuEntry.FindVideo -> {
+                if (availability().offline) {
+                    showError(OFFLINE_ACTION)
+                    return null
+                }
                 host?.findVideo(row.itemId)
                 open(row.route)
             }
@@ -414,7 +435,8 @@ class SongInteractions(
                 SongAction.OPEN -> open(row.route)
                 SongAction.COPY_LINK -> return SongEffect.Copy(api.absoluteUrl(row.route.path))
                 SongAction.SHARE -> return SongEffect.Share(api.absoluteUrl(row.route.path))
-                SongAction.REMOVE_FROM_PLAYLIST, SongAction.UNLIKE, SongAction.REMOVE_FROM_LIBRARY -> remove(row, entry.action)
+                SongAction.REMOVE_FROM_PLAYLIST, SongAction.UNLIKE, SongAction.REMOVE_FROM_LIBRARY ->
+                    if (availability().offline) showError(OFFLINE_ACTION) else remove(row, entry.action)
                 SongAction.SELECT -> {
                     if (!wide) update { it.copy(selecting = true) }
                     toggleSelected(row.key)
@@ -468,6 +490,10 @@ class SongInteractions(
             showError(noRoom)
             return
         }
+        if (!availability().playable(item.id)) {
+            showError(item.title + ": " + NOT_ON_DEVICE)
+            return
+        }
         val alone = room.isAlone()
         val action = how ?: doubleClickAction(alone, if (alone) doubleClickSetting() else null)
         if (action != DoubleClickAction.PLAY_NOW) {
@@ -496,7 +522,12 @@ class SongInteractions(
         var added = 0
         var suggested = 0
         val failed = mutableListOf<String>()
+        val here = availability()
         for (item in items) {
+            if (!here.playable(item.id)) {
+                failed += item.title + ": " + NOT_ON_DEVICE
+                continue
+            }
             try {
                 if (room.queueItem(item, how) == QueueOutcome.SUGGESTED) suggested++ else added++
             } catch (e: CancellationException) {
@@ -579,6 +610,12 @@ class SongInteractions(
 
     private fun keys(): List<String> = rows().map { it.key }
 
+    /** What can play here now (online: everything). */
+    private fun availability(): Availability = host?.availability ?: Availability.ONLINE
+
+    /** Whether [row] is greyed out: offline and its song isn't on the device (it can't be played or queued). */
+    fun greyed(row: LibraryRow): Boolean = availability().greyed(row.itemId)
+
     /** Shows why an action on the list failed (the error line), until the next action. */
     fun showError(text: String) = update { it.copy(error = text, notice = null) }
 
@@ -607,6 +644,9 @@ class SongInteractions(
         const val OPEN_ROOM_FIRST_ADD_ALL = "Open a room first: Add All adds the songs to the room's queue."
         const val COPIED = "Copied."
         const val COPY_FAILED = "Couldn't copy the link."
+
+        /** Add All offline when none of the playlist's songs is on the device. */
+        const val NOT_ON_DEVICE_ALL = "None of these songs are on this device."
         const val REMOVE = "Remove"
         const val CANCEL = "Cancel"
         const val ADD_TO_QUEUE = "Add to Queue"

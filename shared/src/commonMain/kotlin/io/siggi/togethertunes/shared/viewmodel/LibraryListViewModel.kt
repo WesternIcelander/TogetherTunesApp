@@ -426,6 +426,7 @@ class LibraryListViewModel(
         val ed = edits ?: return
         val s = mutableState.value
         if (closed || !s.canReorder || keys.isEmpty()) return
+        if (refusedOffline()) return
         val order = entryOrder()
         if (keys.any { it !in order } || (before != null && before !in order)) return
         if (moveIsNoop(order, keys, before)) return
@@ -449,6 +450,7 @@ class LibraryListViewModel(
     ): Boolean {
         val ed = edits ?: return false
         if (closed || mutableState.value.load != ListLoad.READY) return false
+        if (refusedOffline()) return true
         var ids = itemIds
         val titleOf = itemIds.zip(titles).toMap()
         if (playlist?.builtin == PlaylistBuiltin.LIKES) {
@@ -477,11 +479,18 @@ class LibraryListViewModel(
     /** Remove from playlist / Remove from Liked Songs of the row [key]: shown at once, then sent. False: no edits here. */
     fun removeEntry(key: String): Boolean {
         val ed = edits ?: return false
-        if (closed) return true
+        if (closed || refusedOffline()) return true
         if (ed.apply(EditOp.Remove(key))) {
             redraw()
             pump()
         }
+        return true
+    }
+
+    /** While offline (no edits; Siggi, 2026-11-29): says "You're offline." on the songs' error line and is true. */
+    private fun refusedOffline(): Boolean {
+        if (host?.availability?.offline != true) return false
+        songs.showError(io.siggi.togethertunes.shared.frame.OFFLINE_ACTION)
         return true
     }
 

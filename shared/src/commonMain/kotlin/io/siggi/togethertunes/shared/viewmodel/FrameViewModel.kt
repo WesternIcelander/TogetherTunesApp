@@ -19,6 +19,7 @@ import io.siggi.togethertunes.shared.frame.FrameRoom
 import io.siggi.togethertunes.shared.frame.FrameRoomOpener
 import io.siggi.togethertunes.shared.frame.FrameRooms
 import io.siggi.togethertunes.shared.frame.LocalAutoplay
+import io.siggi.togethertunes.shared.frame.OFFLINE_ACTION
 import io.siggi.togethertunes.shared.frame.ManageRoomApi
 import io.siggi.togethertunes.shared.frame.OverlayLayoutApi
 import io.siggi.togethertunes.shared.api.model.OverlayLayout
@@ -389,7 +390,20 @@ class FrameViewModel(
     private val offline: StateFlow<Boolean>? = null,
     /** How long the server must be unreachable before the offline banner shows. */
     private val offlineBannerMs: Long = OFFLINE_BANNER_DELAY_MS,
+    /** What can play on this device now (PLAN.md A10 "Alone mode offline"); null: everything, always online. */
+    availability: StateFlow<io.siggi.togethertunes.shared.offline.Availability>? = null,
 ) {
+    /**
+     * What can play on this device now: while offline, the lists grey out songs without a local copy
+     * ([io.siggi.togethertunes.shared.offline.Availability.greyed]) and edits (likes, playlist edits, adding media) are
+     * disabled with "You're offline." ([OFFLINE_ACTION]).
+     */
+    val availability: StateFlow<io.siggi.togethertunes.shared.offline.Availability> =
+        availability ?: MutableStateFlow(io.siggi.togethertunes.shared.offline.Availability.ONLINE)
+
+    /** Edits can't be made now (the server can't be reached). */
+    private val editsOffline: Boolean get() = availability.value.offline
+
     private val libraryApi: LibraryApi? = libraryApi
 
     /** The library lists in the middle ([LibraryLists.list] for a list route, the search results too), or null without [libraryApi]. */
@@ -877,6 +891,10 @@ class FrameViewModel(
     /** A heart in the panel: likes or unlikes [itemId]. */
     fun toggleLike(itemId: String) {
         if (!canHeartNow()) return
+        if (editsOffline) {
+            showError(OFFLINE_ACTION)
+            return
+        }
         val liked = likes[itemId] == true
         scope.launch {
             try {
@@ -1059,6 +1077,7 @@ class FrameViewModel(
     /** The song interactions' view of the frame: the room open here, the account's rights, the refreshes. */
     private fun songHost(): SongHost = object : SongHost {
         override val room: FrameRoom? get() = this@FrameViewModel.room
+        override val availability: io.siggi.togethertunes.shared.offline.Availability get() = this@FrameViewModel.availability.value
         override val signedIn: Boolean get() = (me?.kind?.ifEmpty { null } ?: ActorKind.USER) == ActorKind.USER
         override val canImportLinks: Boolean get() = me?.permissions?.contains(IMPORT_LINKS_PERMISSION) == true
 
@@ -1072,7 +1091,7 @@ class FrameViewModel(
         override val canAddFromLink: Boolean get() = addLink != null && canImportLinks
 
         override fun addFromLink(options: AddLinkOptions) {
-            addLink?.open(options)
+            if (editsOffline) showError(OFFLINE_ACTION) else addLink?.open(options)
         }
 
         override fun findVideo(itemId: String) {
@@ -1082,12 +1101,22 @@ class FrameViewModel(
         override val canUpload: Boolean get() = canUploadFiles()
 
         override fun upload(target: UploadTarget, files: List<UploadSource>) {
-            if (canUploadFiles()) uploads?.upload(target, files)
+            if (editsOffline) {
+                files.forEach { it.close() }
+                showError(OFFLINE_ACTION)
+            } else if (canUploadFiles()) {
+                uploads?.upload(target, files)
+            }
         }
     }
 
     /** Uploads [files] (picked for a list's "+ Upload files") to [target], where the account may upload files. */
     fun upload(target: UploadTarget, files: List<UploadSource>) {
+        if (editsOffline) {
+            files.forEach { it.close() }
+            showError(OFFLINE_ACTION)
+            return
+        }
         if (canUploadFiles() && files.isNotEmpty() && target !is UploadTarget.Room) uploads?.upload(target, files)
     }
 
@@ -1138,6 +1167,7 @@ class FrameViewModel(
         // Local alone mode has no server autoplay selection: its dots are on the device.
         override val roomId: String? get() = room?.takeIf { !it.isAlone() }?.state?.value?.room?.id?.ifEmpty { null }
         override val localAutoplay: LocalAutoplay? get() = room?.localAutoplay
+        override val offline: Boolean get() = editsOffline
         override val myId: String? get() = me?.id ?: user?.id
         override val route: Route get() = nav.state.value.route
 
@@ -1196,7 +1226,7 @@ class FrameViewModel(
         }
 
         override fun addFromLink(options: AddLinkOptions) {
-            addLink?.open(options)
+            if (editsOffline) showError(OFFLINE_ACTION) else addLink?.open(options)
         }
 
         override fun movePlaylist(id: String, before: String?) = playlistManager.move(id, before)
@@ -1206,6 +1236,7 @@ class FrameViewModel(
         override suspend fun request(msg: JsonObject): JsonObject = (room ?: throw IllegalStateException(ERROR)).request(msg)
 
         override suspend fun addToPlaylist(playlistId: String, itemId: String, beforeEntryId: String?, choice: MediaTypeChoice?) {
+            if (editsOffline) throw ApiException(0, io.siggi.togethertunes.shared.offline.OFFLINE_CODE, OFFLINE_ACTION)
             val a = dropAddApi
             if (a != null) {
                 a.addToPlaylist(playlistId, itemId, beforeEntryId, choice)
@@ -1215,7 +1246,7 @@ class FrameViewModel(
         }
 
         override suspend fun addItemsToPlaylist(playlistId: String, itemIds: List<String>, beforeEntryId: String?) =
-            (dropAddApi ?: throw UnsupportedOperationException("itemIds")).addItemsToPlaylist(playlistId, itemIds, beforeEntryId)
+            if (editsOffline) throw ApiException(0, io.siggi.togethertunes.shared.offline.OFFLINE_CODE, OFFLINE_ACTION) else (dropAddApi ?: throw UnsupportedOperationException("itemIds")).addItemsToPlaylist(playlistId, itemIds, beforeEntryId)
 
         override suspend fun askClassify(title: String?, suggested: io.siggi.togethertunes.shared.api.model.ClassificationSuggestion?): MediaTypeChoice? =
             uploads?.askClassify(title.orEmpty(), suggested)

@@ -144,6 +144,7 @@ class PlaylistManagerTest {
         val rooms = mutableListOf<FakeRoom>()
         val scope = CoroutineScope(UnconfinedTestDispatcher(test.testScheduler))
         var now = 0.0
+        val availability = MutableStateFlow(io.siggi.togethertunes.shared.offline.Availability.ONLINE)
         val vm = FrameViewModel(
             api = server,
             rooms = { ref -> FakeRoom(ref).also { rooms += it } },
@@ -153,6 +154,7 @@ class PlaylistManagerTest {
             tickMs = 0,
             playlistApi = server,
             nowMs = { now },
+            availability = availability,
         ).also { it.start() }
         val pm get() = vm.playlistManager
         val sidebar get() = vm.state.value.sidebar
@@ -386,6 +388,31 @@ class PlaylistManagerTest {
         assertEquals("only r1 [p3]", env.server.calls.last())
         assertNull(env.sidebar.playlistMenu)
         room.close()
+        env.scope.cancel()
+    }
+
+    @Test
+    fun offlineNewRenameDeleteReorderAndLikesAreRefused() = runTest {
+        val env = Env(this)
+        env.availability.value = io.siggi.togethertunes.shared.offline.Availability(offline = true)
+        val before = env.server.calls.size
+        for (ask in listOf({ env.pm.newPlaylist() }, { env.pm.rename("p2") }, { env.pm.delete("p2") })) {
+            ask()
+            val d = assertNotNull(env.sidebar.playlistDialog)
+            assertEquals(PlaylistDialog.Kind.ALERT, d.kind)
+            assertEquals("You're offline.", d.text)
+            env.pm.submitDialog()
+            assertNull(env.sidebar.playlistDialog)
+        }
+        env.pm.move("p3", "p1")
+        assertEquals("You're offline.", env.sidebar.playlistError)
+        assertEquals(listOf("p1", "p2", "p3"), env.sidebar.playlists.map { it.id }, "nothing moved")
+        env.vm.toggleLike("i1")
+        assertEquals(before, env.server.calls.size, "nothing was sent")
+        // online again: it works as before
+        env.availability.value = io.siggi.togethertunes.shared.offline.Availability.ONLINE
+        env.pm.move("p3", "p1")
+        assertEquals("order [p3] before=p1", env.server.calls.first { it.startsWith("order") })
         env.scope.cancel()
     }
 
