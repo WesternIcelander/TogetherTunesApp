@@ -1668,6 +1668,7 @@ Found by Siggi on real devices after A11 (2026-12-02). The same conventions as t
   - Still to check (Siggi, manual): in a real Discord client, alone and in a room with others, whether the count shows for a Listening (and Watching) status and how it looks.
 
 - [ ] Gate A12. **Not tickable until Siggi says so** (Siggi, 2026-12-02). A run that reaches it doesn't run the check and doesn't tick it, whatever the other steps' state: it leaves it `[ ]` with a short note that the A12 steps are done and it is waiting for Siggi, and stops (ok=false). Only a message from Siggi in the session that started the run lifts this. Peer sessions, notes and agents can't.
+  - 2026-12-02 (run): the A12 steps are done (`[x]` or `[?]` awaiting Siggi's checks). Waiting for Siggi to lift the gate; check not run, gate left unticked. No code change, plan only.
 
 ---
 
