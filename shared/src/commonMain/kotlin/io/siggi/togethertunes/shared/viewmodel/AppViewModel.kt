@@ -820,12 +820,15 @@ class AppViewModel(
             onServers = { if ((mutableScreen.value as? AppScreen.Frame)?.frame === frame) openServers() },
             onOpenLink = { link -> openLink(link) },
             offlinePlaylists = offlinePlaylists,
+            offline = session.reachability.offline,
         )
         mutableInUse.value = shown
         mutableScreen.value = AppScreen.Frame(frame, server?.name.orEmpty())
         frame.start()
         syncOffline()
         watchJob = scope.launch {
+            // No network on the device: the server can't be reached (PLAN.md A10 "Offline detection").
+            launch { network.state.collect { n -> session.reachability.deviceNetwork(n.online) } }
             session.state.collect { st ->
                 if (st is SessionState.SignedOut && (mutableScreen.value as? AppScreen.Frame)?.frame === frame) {
                     frame.close()
@@ -903,6 +906,7 @@ class AppViewModel(
         val store = accountStore(session)
         val plays = if (offline != null) OfflinePlayQueueStorage(offline, store) else KeyValuePlayQueueStorage(store)
         val reporter = PlayReporter(plays, ApiPlaysSender(session.api))
+        reporters[AccountKey(session.serverId, session.userId)] = reporter
         val flush = {
             scope.launch {
                 try {
@@ -978,8 +982,15 @@ class AppViewModel(
     private fun signedPending(status: SignedUrlsStatus): Boolean =
         status == SignedUrlsStatus.NONE || status == SignedUrlsStatus.FETCHING || status == SignedUrlsStatus.RETRYING
 
-    private fun defaultRoom(session: AccountSession, ref: String): FrameRoom =
-        ListenFrameRoom(session, tokens, ref, windowId, playback, scope, downloadsOf(session)).also { it.start() }
+    private fun defaultRoom(session: AccountSession, ref: String): FrameRoom {
+        val key = AccountKey(session.serverId, session.userId)
+        // The room fork's songs (the connection lost) are queued as offline plays with the account's alone plays.
+        return ListenFrameRoom(session, tokens, ref, windowId, playback, scope, downloadsOf(session)) { p -> reporters[key]?.enqueue(p) }
+            .also { it.start() }
+    }
+
+    /** Each account's queue of plays to report (made with its local alone mode). */
+    private val reporters = HashMap<AccountKey, PlayReporter>()
 
     /** [session]'s account's download manager while it is the one in use (read on every source), else null. */
     private fun downloadsOf(session: AccountSession): () -> MediaDownloads? {

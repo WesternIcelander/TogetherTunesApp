@@ -83,6 +83,8 @@ class ApiClient(
     private val tokens: BearerTokenSource = BearerTokenSource { null },
     engine: HttpClientEngine? = null,
     private val observer: ApiAnswerObserver? = null,
+    /** Told whether the server could be reached (any answer) or not (a failed connection), PLAN.md A10. */
+    private val reachability: io.siggi.togethertunes.shared.offline.ServerReachability? = null,
 ) : AutoCloseable {
     val baseUrl: String = baseUrl.trimEnd('/')
 
@@ -225,6 +227,7 @@ class ApiClient(
         var handlerFailure: Throwable? = null
         try {
             return (transport ?: mediaTransport).get(absoluteUrl(path), all) { response ->
+                reachability?.reached()
                 observer?.onAnswer(response.status, token)
                 if (response.status !in 200..299) {
                     val text = try {
@@ -259,6 +262,7 @@ class ApiClient(
             throw e
         } catch (e: Throwable) {
             if (e === handlerFailure) throw e
+            reachability?.failed()
             throw NetworkException(cause = e)
         }
     }
@@ -455,12 +459,14 @@ class ApiClient(
     /** Runs a network exchange; anything but an [ApiException] or a cancellation becomes a [NetworkException]. */
     private suspend inline fun <R> network(block: () -> R): R {
         try {
-            return block()
+            return block().also { reachability?.reached() }
         } catch (e: CancellationException) {
             throw e
         } catch (e: ApiException) {
+            if (e is NetworkException) reachability?.failed() else reachability?.reached()
             throw e
         } catch (e: Throwable) {
+            reachability?.failed()
             throw NetworkException(cause = e)
         }
     }

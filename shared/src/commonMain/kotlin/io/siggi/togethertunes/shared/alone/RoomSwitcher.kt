@@ -165,6 +165,19 @@ class RoomSwitcher(
     }
 
     /**
+     * Leaves the room for local alone mode starting with [copy] (PLAN.md A10: "Switch to alone mode" while the
+     * connection is lost, the fork's current song and the rest of its queue). The socket closes, so the room isn't
+     * rejoined once the connection is back. Nothing happens when not in a room.
+     */
+    fun leaveWith(copy: AloneCopy) {
+        if (mutableAway.value == null) return
+        mutableRoom.value?.close()
+        mutableRoom.value = null
+        setAway(null)
+        session.load(copy)
+    }
+
+    /**
      * New Room: joins [room] (just created, so empty) and moves the local current song (at its position,
      * playing or paused as it is) and its manual queue into it. The local state is empty afterwards (the
      * moved songs are the room's now), and leaving with restore later brings back nothing. Songs the

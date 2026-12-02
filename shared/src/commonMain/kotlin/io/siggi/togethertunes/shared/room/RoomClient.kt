@@ -73,6 +73,8 @@ class RoomClient(
     private val tokens: BearerTokenSource,
     engine: HttpClientEngine? = null,
     private val onSessionEnded: suspend (token: String?) -> Unit = {},
+    /** Told when the socket joined (the server reached) or dropped / couldn't connect (PLAN.md A10). */
+    private val reachability: io.siggi.togethertunes.shared.offline.ServerReachability? = null,
 ) : JoinedRoom, ListenRoom {
     private val dispatcher = Dispatchers.Default.limitedParallelism(1)
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
@@ -164,6 +166,7 @@ class RoomClient(
             }
 
             override fun connection(connected: Boolean) {
+                if (connected) reachability?.reached() else reachability?.failed()
                 mutableConnected.value = connected
                 if (connected) clock.start() else clock.stop()
             }

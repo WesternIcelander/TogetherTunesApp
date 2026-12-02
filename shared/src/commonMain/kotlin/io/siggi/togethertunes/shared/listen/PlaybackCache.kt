@@ -137,6 +137,9 @@ class PlaybackCache(
     /** Whether a source of [itemId] is still being looked up (alone mode waits rather than skipping it). */
     fun waiting(itemId: String): Boolean = lookups.any { (ref, l) -> l === Lookup.Pending && ref.itemId == itemId }
 
+    /** Whether [ref] was downloaded completely while this cache watched (it plays from the device from now on). */
+    fun isComplete(ref: MediaRef): Boolean = ref in completed
+
     /** A player couldn't play [media]: a local copy is looked up again next time (it may be gone). */
     fun failed(media: MediaSource) {
         if (media !is MediaSource.File) return

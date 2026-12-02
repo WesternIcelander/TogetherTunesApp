@@ -1,5 +1,6 @@
 package io.siggi.togethertunes.shared.frame
 
+import io.siggi.togethertunes.shared.alone.AloneCopy
 import io.siggi.togethertunes.shared.alone.AloneSession
 import io.siggi.togethertunes.shared.alone.AwayInRoom
 import io.siggi.togethertunes.shared.alone.JoinedRoom
@@ -41,6 +42,13 @@ interface FrameRooms {
     suspend fun leave(choice: LeaveChoice): FrameRoom
 
     /**
+     * "Switch to alone mode" while the connection is lost (PLAN.md A10): leaves the room and gives local alone mode,
+     * starting with [copy], the offline fork's current song and the rest of its queue ([FrameRoom.forkCopy], taken
+     * before the room was closed). The room isn't rejoined once the connection is back.
+     */
+    suspend fun switchToAlone(copy: AloneCopy): FrameRoom = leave(LeaveChoice.FORK)
+
+    /**
      * Joins [ref] (just created) and moves the local current song and queue into it. [opened] gets the room
      * as soon as it is joined (before the songs are moved; called on the session's thread).
      */
@@ -80,6 +88,11 @@ class LocalFrameRooms(
 
     override suspend fun leave(choice: LeaveChoice): FrameRoom {
         onSession { switcher.leave(choice) }
+        return aloneRoom(session)
+    }
+
+    override suspend fun switchToAlone(copy: AloneCopy): FrameRoom {
+        onSession { switcher.leaveWith(copy) }
         return aloneRoom(session)
     }
 

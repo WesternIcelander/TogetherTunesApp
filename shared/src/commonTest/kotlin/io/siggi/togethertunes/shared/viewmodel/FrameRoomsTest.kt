@@ -1,5 +1,6 @@
 package io.siggi.togethertunes.shared.viewmodel
 
+import io.siggi.togethertunes.shared.alone.AloneCopy
 import io.siggi.togethertunes.shared.alone.AloneFixture
 import io.siggi.togethertunes.shared.alone.AwayInRoom
 import io.siggi.togethertunes.shared.alone.DoubleClickAction
@@ -33,6 +34,7 @@ import io.siggi.togethertunes.shared.nav.Route
 import io.siggi.togethertunes.shared.player.FakePlayerFactory
 import io.siggi.togethertunes.shared.player.MediaSource
 import io.siggi.togethertunes.shared.prefs.MemoryKeyValueStore
+import io.siggi.togethertunes.shared.room.RoomLink
 import io.siggi.togethertunes.shared.room.RoomMode
 import io.siggi.togethertunes.shared.sync.AudioOnlyToggle
 import io.siggi.togethertunes.shared.sync.ChosenSourceResolver
@@ -43,6 +45,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -90,6 +94,10 @@ class FrameRoomsTest {
         override val audioOnly = MutableStateFlow(false)
         override val audioOnlyToggle = MutableStateFlow(AudioOnlyToggle(shown = true, enabled = true, checked = false))
         override val loadsMedia = MutableStateFlow(true)
+        override val link = MutableStateFlow(RoomLink.LIVE)
+        /** The offline fork's copy while [link] isn't live. */
+        var copy: AloneCopy? = null
+        override fun forkCopy(): AloneCopy? = copy
         val sent = mutableListOf<JsonObject>()
         var closed = false
         var clock = 50_000.0
@@ -151,6 +159,8 @@ class FrameRoomsTest {
             AloneFrameRoom(s, players, { media }, scope, now = { f.clock.now }).also { it.start(); alones += it }
         }
 
+        val offline = MutableStateFlow(false)
+
         fun vm(start: Route = Route.Songs) = FrameViewModel(
             api = FakeApi(),
             rooms = { error("rooms open through LocalFrameRooms") },
@@ -159,6 +169,7 @@ class FrameRoomsTest {
             roomsApi = roomsApi,
             localRooms = local,
             tickMs = 0,
+            offline = offline,
         )
     }
 
@@ -210,6 +221,77 @@ class FrameRoomsTest {
         assertEquals("Song roomsong", inRoom.player.title)
         assertTrue(inRoom.sidebar.rooms.single().current)
         assertEquals(4, inRoom.sidebar.rooms.single().listeners)
+        env.scope.cancel()
+    }
+
+    @Test
+    fun offlineTheBannerWaitsOutBlipsAndTheRoomsForkCanBeLeftForAloneMode() = runTest {
+        val env = Env(this)
+        env.f.session.add(listOf(song("mine")))
+        env.nextState = { ref -> roomState(ref, "Lounge") }
+        val vm = env.vm(Route.Room("lounge"))
+        vm.start()
+        val room = env.opened.single()
+        assertNull(vm.state.value.connection)
+
+        // A blip: the server unreachable for 2 s, no banner.
+        env.offline.value = true
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertNull(vm.state.value.connection)
+        env.offline.value = false
+        advanceTimeBy(10_000)
+        runCurrent()
+        assertNull(vm.state.value.connection, "short blips don't flicker the banner")
+
+        // Lost for good: the room's fork plays at once (marked as reconnecting), the banner after a few seconds.
+        env.offline.value = true
+        room.link.value = RoomLink.RECONNECTING
+        room.state.value = room.state.value!!.copy(room = room.state.value!!.room.copy(you = RoomStateYou(identified = true)))
+        val forked = assertNotNull(vm.state.value.connection)
+        assertFalse(forked.banner)
+        assertEquals(FrameViewModel.RECONNECTING, forked.roomText)
+        assertTrue(forked.switchToAlone)
+        assertEquals(PlayerControls.LISTENER, vm.state.value.player.controls, "the fork is read-only")
+        advanceTimeBy(FrameViewModel.OFFLINE_BANNER_DELAY_MS)
+        runCurrent()
+        val shown = assertNotNull(vm.state.value.connection)
+        assertTrue(shown.banner)
+        assertEquals("You're offline. Playing what's on this device.", shown.bannerText)
+
+        // The fork ran out.
+        room.link.value = RoomLink.WAITING
+        assertEquals("Waiting for the connection…", vm.state.value.connection?.roomText)
+
+        // "Switch to alone mode": the room is left, alone mode starts with the fork's song and queue.
+        room.copy = AloneCopy(song("roomsong", durationMs = 200_000), positionMs = 30_000, playing = true, queue = listOf(song("req1"), song("auto1")))
+        vm.switchToAlone()
+        assertTrue(room.closed)
+        assertNull(env.local.away, "not rejoined once the connection is back")
+        assertEquals(FrameViewModel.ON_YOUR_OWN, vm.state.value.panel?.title)
+        assertEquals("roomsong", env.f.session.currentId)
+        assertEquals(listOf("req1", "auto1"), env.f.session.waitingIds)
+        assertEquals(RoomLink.LIVE, vm.state.value.connection?.room, "alone mode never waits for the server")
+        assertTrue(vm.state.value.connection!!.banner, "still offline")
+
+        // Back online: the banner goes, and no room is joined again.
+        env.offline.value = false
+        runCurrent()
+        assertNull(vm.state.value.connection)
+        assertEquals(1, env.opened.size)
+        env.scope.cancel()
+    }
+
+    @Test
+    fun switchToAloneDoesNothingWhileTheRoomIsLive() = runTest {
+        val env = Env(this)
+        env.nextState = { ref -> roomState(ref, "Lounge") }
+        val vm = env.vm(Route.Room("lounge"))
+        vm.start()
+        val room = env.opened.single()
+        vm.switchToAlone()
+        assertFalse(room.closed)
+        assertEquals("Lounge", vm.state.value.panel?.title)
         env.scope.cancel()
     }
 

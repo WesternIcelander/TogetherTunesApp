@@ -9,7 +9,15 @@ import io.siggi.togethertunes.shared.api.model.Playlist
 import io.siggi.togethertunes.shared.api.model.Room
 import io.siggi.togethertunes.shared.api.model.RoomState
 import io.siggi.togethertunes.shared.auth.TokenStore
+import io.siggi.togethertunes.shared.alone.AloneCopy
+import io.siggi.togethertunes.shared.alone.UuidV7Generator
+import io.siggi.togethertunes.shared.api.NetworkException
+import io.siggi.togethertunes.shared.api.model.PlaySource
+import io.siggi.togethertunes.shared.api.model.ReportedPlay
+import io.siggi.togethertunes.shared.listen.ForkingRoom
 import io.siggi.togethertunes.shared.listen.ListenController
+import io.siggi.togethertunes.shared.room.ForkPlay
+import io.siggi.togethertunes.shared.room.RoomLink
 import io.siggi.togethertunes.shared.listen.SignedMediaUrls
 import io.siggi.togethertunes.shared.listen.bearerMedia
 import io.siggi.togethertunes.shared.listen.PlaybackCache
@@ -41,6 +49,10 @@ import kotlin.concurrent.Volatile
  * URLs for players that can't send headers). Server files are read through the account's range cache ([downloads])
  * when there is one. The controller runs on the players' thread; the flows are
  * mirrored for the frame on [scope] (the main thread).
+ *
+ * While the connection is lost the room plays its read-only fork ([ForkingRoom], PLAN.md A10): [state] is the fork's,
+ * [link] says so, and every action is refused ("You're offline."); the songs the fork plays to their end go to
+ * [onOfflinePlay] (`source: "offline"`).
  */
 class ListenFrameRoom(
     private val session: AccountSession,
@@ -51,9 +63,14 @@ class ListenFrameRoom(
     private val scope: CoroutineScope,
     /** The account's download manager, read on every source (PLAN.md A10 "Play while downloading"); null: none. */
     private val downloads: () -> MediaDownloads? = { null },
+    /** A song the fork played while the connection was lost, to report later; null: not reported. */
+    private val onOfflinePlay: ((ReportedPlay) -> Unit)? = null,
 ) : FrameRoom {
     private val client: RoomClient = session.roomClient(ref, windowId = windowId)
     private val playerScope: CoroutineScope = playback.dispatcher?.let { CoroutineScope(SupervisorJob() + it) } ?: scope
+    /** The room socket, or its read-only fork while the connection is lost (on the players' thread). */
+    private val forking = ForkingRoom(client, playerScope)
+    private val playIds = UuidV7Generator()
     /** The frame-side mirrors of the room and the controller (cancelled by [close], from any thread). */
     private val mirror = SupervisorJob()
     private val mirrorScope = CoroutineScope(scope.coroutineContext + mirror)
@@ -72,7 +89,8 @@ class ListenFrameRoom(
     private val mutableToggle = MutableStateFlow(AudioOnlyToggle(shown = true, enabled = false, checked = false))
     private val mutableLoads = MutableStateFlow(false)
 
-    override val state: StateFlow<RoomState?> get() = client.state
+    override val state: StateFlow<RoomState?> get() = forking.state
+    override val link: StateFlow<RoomLink> get() = forking.link
     override val actor: StateFlow<Actor?> get() = client.actor
     override val ingest: StateFlow<Map<String, IngestStatus>> get() = client.ingest
     override val soundHolder: StateFlow<SoundHolder> get() = client.soundHolder
@@ -90,7 +108,10 @@ class ListenFrameRoom(
         mirrorScope.launch {
             mediaToken = readToken()
             if (closed) return@launch
-            onPlayerThread { startController() }
+            onPlayerThread {
+                forking.start()
+                startController()
+            }
             client.connect()
         }
         mirrorScope.launch { client.kicked.collect { k -> if (k != null) mutableStopped.value = k.reason } }
@@ -105,7 +126,7 @@ class ListenFrameRoom(
         if (closed) return
         val s = if (playback.signedUrls) session.signedMedia(playerScope) else null
         val c = ListenController(
-            room = client,
+            room = forking,
             players = playback.players,
             media = s?.let { it::media } ?: bearerMedia(session.baseUrl) { mediaToken },
             scope = playerScope,
@@ -118,6 +139,10 @@ class ListenFrameRoom(
             cache = PlaybackCache(session.baseUrl, downloads, playerScope),
         )
         s?.onChange = c::refreshSources
+        forking.local = c::isLocal
+        c.onLocalChanged = forking::localChanged
+        c.onMediaFailed = forking::failed
+        forking.onPlayed = { p -> if (c.engine.loadsMedia) reportPlay(p) }
         signed = s
         controller = c
         c.start()
@@ -131,7 +156,20 @@ class ListenFrameRoom(
 
     override fun serverNow(): Double = client.serverNow()
 
+    override fun forkCopy(): AloneCopy? = if (forking.link.value == RoomLink.LIVE) null else forking.forkCopy()
+
+    private fun reportPlay(p: ForkPlay) {
+        val report = onOfflinePlay ?: return
+        report(ReportedPlay(playIds.next(), p.itemId, p.startedAtServerMs, p.playedMs, PlaySource.OFFLINE))
+    }
+
+    /** Refuses actions while the fork plays (the room can't be changed offline). */
+    private fun checkLive() {
+        if (forking.link.value != RoomLink.LIVE) throw NetworkException(OFFLINE_ACTION)
+    }
+
     override suspend fun send(msg: JsonObject): Boolean = try {
+        checkLive()
         client.send(msg)
     } catch (e: CancellationException) {
         throw e
@@ -139,10 +177,15 @@ class ListenFrameRoom(
         false
     }
 
-    override suspend fun request(msg: JsonObject): JsonObject = client.request(msg)
+    override suspend fun request(msg: JsonObject): JsonObject {
+        checkLive()
+        return client.request(msg)
+    }
 
-    override suspend fun request(msg: JsonObject, progress: ((stage: String, text: String) -> Unit)?): JsonObject =
-        client.request(msg, progress?.let { p -> io.siggi.togethertunes.shared.room.RequestProgress { stage, text -> p(stage, text) } })
+    override suspend fun request(msg: JsonObject, progress: ((stage: String, text: String) -> Unit)?): JsonObject {
+        checkLive()
+        return client.request(msg, progress?.let { p -> io.siggi.togethertunes.shared.room.RequestProgress { stage, text -> p(stage, text) } })
+    }
 
     override fun setAudioOnly(on: Boolean) = onPlayerThread { controller?.setAudioOnly(on) }
 
@@ -172,6 +215,7 @@ class ListenFrameRoom(
         closed = true
         mirror.cancel()
         onPlayerThread {
+            forking.close()
             controller?.close()
             signed?.clear()
             client.close()

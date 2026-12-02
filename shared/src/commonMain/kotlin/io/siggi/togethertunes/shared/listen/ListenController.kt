@@ -135,15 +135,18 @@ class ListenController(
     private val cache: PlaybackCache? = null,
 ) {
     private val resolver = ChosenSourceResolver(canPlay, maxGainDbOf(maxGain), cache?.media(media) ?: media).also {
-        it.onFailed = if (cache == null) {
-            mediaFailed
-        } else {
-            { itemId, m, error ->
-                cache.failed(m)
-                mediaFailed?.invoke(itemId, m, error)
-            }
+        it.onFailed = { itemId, m, error ->
+            cache?.failed(m)
+            mediaFailed?.invoke(itemId, m, error)
+            onMediaFailed?.invoke(itemId)
         }
     }
+
+    /** Told when a player couldn't play an item's file (the room fork moves on to its next local entry). */
+    var onMediaFailed: ((itemId: String) -> Unit)? = null
+
+    /** Told when the cache answered a lookup: whether entries are on the device may be known now ([isLocal]). */
+    var onLocalChanged: (() -> Unit)? = null
 
     /** The sync engine (for tests and the debug screen; the controller drives it). */
     val engine: SyncEngine = SyncEngine(
@@ -191,7 +194,12 @@ class ListenController(
     init {
         engine.audioOnly = mutableAudioOnly.value
         engine.loadsMedia = false // until the first state and sound holder are applied
-        cache?.onChange = { if (!closed) engine.tick() }
+        cache?.onChange = {
+            if (!closed) {
+                engine.tick()
+                onLocalChanged?.invoke()
+            }
+        }
     }
 
     /** Starts following the room. */
@@ -269,6 +277,22 @@ class ListenController(
         if (closed) return
         room.checkConnection()
         engine.tick()
+    }
+
+    /**
+     * Whether [item] (the room's entry [entryId]) would play from a complete copy on the device, with the file the
+     * player would choose now (the listener's audio-only choice): true, false, or null while the device is still
+     * looked at (asked again after [onLocalChanged]). Without a cache nothing is local. A partly cached file isn't.
+     */
+    fun isLocal(entryId: String, item: RoomItem): Boolean? {
+        if (closed) return false
+        val c = cache ?: return false
+        return when (val m = resolver.sourceFor(entryId, item, engine.choiceFor(item))?.media) {
+            is MediaSource.File -> true
+            is MediaSource.Cached -> c.isComplete(m.ref)
+            is MediaSource.Url -> false
+            null -> if (c.waiting(item.id)) null else false
+        }
     }
 
     /** The debug state now (also published on [debug]). */

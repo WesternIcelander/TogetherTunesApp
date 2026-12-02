@@ -1,5 +1,6 @@
 package io.siggi.togethertunes.shared.frame
 
+import io.siggi.togethertunes.shared.alone.AloneCopy
 import io.siggi.togethertunes.shared.alone.DoubleClickAction
 import io.siggi.togethertunes.shared.alone.LocalPlay
 import io.siggi.togethertunes.shared.api.model.Actor
@@ -10,6 +11,7 @@ import io.siggi.togethertunes.shared.api.model.Me
 import io.siggi.togethertunes.shared.api.model.Playlist
 import io.siggi.togethertunes.shared.api.model.Room
 import io.siggi.togethertunes.shared.api.model.RoomState
+import io.siggi.togethertunes.shared.room.RoomLink
 import io.siggi.togethertunes.shared.room.RoomMode
 import io.siggi.togethertunes.shared.room.SoundHolder
 import io.siggi.togethertunes.shared.sync.AudioOnlyToggle
@@ -36,6 +38,18 @@ interface FrameRoom {
 
     /** Why the room stopped for good (kicked, the room gone), null while it runs. */
     val stopped: StateFlow<String?>
+
+    /**
+     * Whether the room follows the server or plays its read-only fork while the connection is lost (PLAN.md A10):
+     * [state] is then the fork's, and every action is refused with [OFFLINE_ACTION]. Local alone mode: always live.
+     */
+    val link: StateFlow<RoomLink> get() = LIVE
+
+    /**
+     * "Switch to alone mode" while the fork plays: its current song at its position and the rest of its queue; null
+     * while the room is live (and for local alone mode).
+     */
+    fun forkCopy(): AloneCopy? = null
 
     /** The effective mode: listen, or requests-only (chosen, or forced by the room). */
     val mode: StateFlow<RoomMode>
@@ -135,6 +149,10 @@ interface FrameRoom {
     fun close()
 }
 
+/** What an action in a room says while the connection is lost (the fork is read-only). */
+const val OFFLINE_ACTION = "You're offline."
+
+private val LIVE: StateFlow<RoomLink> = MutableStateFlow(RoomLink.LIVE)
 private val SOUND_HERE: StateFlow<SoundHolder> = MutableStateFlow(SoundHolder.HERE)
 private val NO_HOLDER_MUTE: StateFlow<Boolean?> = MutableStateFlow(null)
 private val NO_ACTOR: StateFlow<Actor?> = MutableStateFlow(null)

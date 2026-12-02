@@ -440,6 +440,57 @@ class PlaybackCacheTest {
     }
 
     @Test
+    fun theControllerSaysWhichEntriesHaveACompleteLocalCopyForTheRoomFork() = runTest {
+        val e = Env(this)
+        val clock = VirtualClock(0.0)
+        val a1 = e.song("a1")
+        val a2 = e.song("a2")
+        val v3 = e.song("v3", video = true)
+        e.downloads.enqueue(e.ref("a1"), DownloadPriority.OFFLINE)
+        e.downloads.enqueue(e.ref("v3"), DownloadPriority.OFFLINE)
+        advanceUntilIdle()
+        val controller = ListenController(
+            room = FakeRoom(clock),
+            players = FakePlayerFactory(clock),
+            media = { _, chosen -> MediaSource.Url(BASE + chosen.url) },
+            scope = e.players,
+            scheduler = clock,
+            now = { clock.now },
+            cache = PlaybackCache(BASE, { e.downloads }, e.players),
+        )
+        var changes = 0
+        controller.onLocalChanged = { changes++ }
+        // Not looked at yet: unknown, then the lookups answer.
+        assertNull(controller.isLocal("e-a1", a1))
+        assertNull(controller.isLocal("e-a2", a2))
+        advanceUntilIdle()
+        assertTrue(changes > 0, "told when the lookups answered")
+        assertEquals(true, controller.isLocal("e-a1", a1))
+        assertEquals(false, controller.isLocal("e-a2", a2), "no copy")
+        // v3 has only its audio here: in video mode it isn't local, in Audio Only it is.
+        assertNull(controller.isLocal("e-v3", v3))
+        advanceUntilIdle()
+        assertEquals(false, controller.isLocal("e-v3", v3))
+        controller.setAudioOnly(true)
+        controller.isLocal("e-v3", v3)
+        advanceUntilIdle()
+        assertEquals(true, controller.isLocal("e-v3", v3))
+        // Without a cache nothing is local.
+        val plain = ListenController(
+            room = FakeRoom(clock),
+            players = FakePlayerFactory(clock),
+            media = { _, chosen -> MediaSource.Url(BASE + chosen.url) },
+            scope = e.players,
+            scheduler = clock,
+            now = { clock.now },
+        )
+        assertEquals(false, plain.isLocal("e-a1", a1))
+        controller.close()
+        plain.close()
+        e.close()
+    }
+
+    @Test
     fun aloneModePreCachesItsOwnQueueAndShowsItInTheDiagnostics() = runTest {
         val e = Env(this)
         val f = AloneFixture()

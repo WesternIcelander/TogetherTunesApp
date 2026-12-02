@@ -7,6 +7,7 @@ import io.siggi.togethertunes.shared.api.model.Timeline
 import io.siggi.togethertunes.shared.api.model.TimelineState
 import io.siggi.togethertunes.shared.api.model.WaitingEntry
 import io.siggi.togethertunes.shared.prefs.MemoryKeyValueStore
+import io.siggi.togethertunes.shared.prefs.getOrNull
 import io.siggi.togethertunes.shared.room.RoomKick
 import io.siggi.togethertunes.shared.room.RoomMode
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -109,6 +110,26 @@ class RoomSwitcherTest {
         assertEquals(listOf("b"), r.f.session.waitingIds)
         r.switcher.leave(LeaveChoice.FORK) // not in a room: nothing
         assertEquals("a", r.f.session.currentId)
+    }
+
+    @Test
+    fun switchingToAloneModeOfflineLeavesTheRoomForGoodWithTheForksSongAndQueue() {
+        val r = Rig()
+        r.f.session.add(listOf(song("mine")))
+        val room = r.switcher.join("lounge", "Lounge") as FakeRoom
+        // The connection is lost; "Switch to alone mode" with the fork's song at its position and both sections.
+        r.switcher.leaveWith(AloneCopy(song("b"), positionMs = 12_000, playing = true, queue = listOf(song("c"), song("auto"))))
+        assertTrue(room.closed, "the socket closed: not rejoined once the connection is back")
+        assertNull(r.switcher.away.value)
+        assertNull(r.switcher.room.value)
+        assertNull(r.store.getOrNull(RoomSwitcher.KEY_AWAY), "not rejoined at the next start either")
+        assertEquals("b", r.f.session.currentId)
+        assertEquals(12_000.0, r.f.session.positionMs())
+        assertEquals(TimelineState.PLAYING, r.f.session.currentTimeline.state)
+        assertEquals(listOf("c", "auto"), r.f.session.waitingIds)
+        // Not in a room: nothing.
+        r.switcher.leaveWith(AloneCopy.EMPTY)
+        assertEquals("b", r.f.session.currentId)
     }
 
     @Test

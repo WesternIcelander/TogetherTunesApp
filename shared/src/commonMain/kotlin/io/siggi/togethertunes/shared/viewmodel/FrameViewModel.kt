@@ -2,6 +2,7 @@ package io.siggi.togethertunes.shared.viewmodel
 
 import io.siggi.togethertunes.shared.alone.LOCAL_ALONE_ROOM_ID
 import io.siggi.togethertunes.shared.alone.LeaveChoice
+import io.siggi.togethertunes.shared.room.RoomLink
 import io.siggi.togethertunes.shared.alone.LeaveOffer
 import io.siggi.togethertunes.shared.alone.leaveOffer
 import io.siggi.togethertunes.shared.api.ApiException
@@ -52,6 +53,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -248,7 +250,36 @@ data class FrameState(
     val nowView: NowViewState? = null,
     /** The song playing for this user, whose title the lists draw in the accent ([PlayingSong.marks]); null: none. */
     val playing: PlayingSong? = null,
+    /** The offline banner and the room's connection (PLAN.md A10); null while the server is reachable and the room live. */
+    val connection: ConnectionState? = null,
 )
+
+/**
+ * The server can't be reached (PLAN.md A10 "Offline detection"): [banner] once it lasted a few seconds (short blips
+ * don't flicker it), and the room open here playing its read-only fork ([room] RECONNECTING or WAITING), with
+ * "Switch to alone mode" ([FrameViewModel.switchToAlone]).
+ */
+data class ConnectionState(
+    /** "You're offline. Playing what's on this device." shows. */
+    val banner: Boolean,
+    /** The room open here: live, reconnecting (its fork plays) or waiting (the fork ran out). */
+    val room: RoomLink = RoomLink.LIVE,
+) {
+    val bannerText: String get() = FrameViewModel.OFFLINE_BANNER
+
+    /** The room's line: "Reconnecting…" or "Waiting for the connection…"; null while live. */
+    val roomText: String?
+        get() = when (room) {
+            RoomLink.LIVE -> null
+            RoomLink.RECONNECTING -> FrameViewModel.RECONNECTING
+            RoomLink.WAITING -> FrameViewModel.WAITING_FOR_CONNECTION
+        }
+
+    /** "Switch to alone mode" shows (the room plays its fork). */
+    val switchToAlone: Boolean get() = room != RoomLink.LIVE
+
+    val switchToAloneLabel: String get() = FrameViewModel.SWITCH_TO_ALONE
+}
 
 /**
  * The Now Playing View (ui.md): the window filled with the video (letterboxed) or the card for audio ([stage], the
@@ -354,6 +385,10 @@ class FrameViewModel(
     adminJobsApi: io.siggi.togethertunes.shared.jobs.AdminJobsApi? = null,
     /** The account's "Available offline" (PLAN.md A10; null until its downloads start, or without offline storage). */
     offlinePlaylists: StateFlow<io.siggi.togethertunes.shared.offline.OfflinePlaylists?>? = null,
+    /** Whether the server can't be reached now ([io.siggi.togethertunes.shared.offline.ServerReachability.offline]); null: always online. */
+    private val offline: StateFlow<Boolean>? = null,
+    /** How long the server must be unreachable before the offline banner shows. */
+    private val offlineBannerMs: Long = OFFLINE_BANNER_DELAY_MS,
 ) {
     private val libraryApi: LibraryApi? = libraryApi
 
@@ -462,7 +497,14 @@ class FrameViewModel(
     private val switching = Mutex()
     private var leaveQuestion: LeaveOffer? = null
     private var roomJob: Job? = null
+    private var linkJob: Job? = null
     private var tickJob: Job? = null
+
+    /** The room open here: live, or playing its fork while the connection is lost. */
+    private var roomLink = RoomLink.LIVE
+
+    /** The offline banner shows (the server unreachable for [offlineBannerMs]). */
+    private var offlineBanner = false
     private var snap: RoomSnapshot? = null
 
     /** The name of the room open here as last seen (for a deleted room's question). */
@@ -520,6 +562,35 @@ class FrameViewModel(
         loadRooms()
         scope.launch { nav.state.collect { redraw() } }
         scope.launch { roomsList.state.collect { redraw() } }
+        watchOffline()
+    }
+
+    /** The banner shows once the server was unreachable for [offlineBannerMs] and hides as soon as it is back. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private fun watchOffline() {
+        val source = offline ?: return
+        scope.launch {
+            source.collectLatest { off ->
+                if (off) delay(offlineBannerMs)
+                if (offlineBanner != off) {
+                    offlineBanner = off
+                    redraw()
+                }
+            }
+        }
+    }
+
+    /**
+     * "Switch to alone mode" while the room plays its fork (the connection lost; PLAN.md A10): the explicit exit.
+     * The room is left (not rejoined once the connection is back) and local alone mode plays, starting with the fork's
+     * current song and the rest of its queue. Nothing happens while the room is live.
+     */
+    fun switchToAlone() {
+        val r = room ?: return
+        val lr = localRooms ?: return
+        if (r.isAlone()) return
+        val copy = r.forkCopy() ?: return
+        switchRoom(ALONE_PENDING) { lr.switchToAlone(copy) }
     }
 
     /** Stops the room and everything else. */
@@ -1339,6 +1410,14 @@ class FrameViewModel(
             // This window has the sound: another window of the person mutes or unmutes it (`sound.mute`).
             launch { r.remoteMutes.collect { m -> if (room === r) remoteMute(m) } }
         }
+        roomLink = r.link.value
+        linkJob = scope.launch {
+            r.link.collect { l ->
+                if (room !== r || l == roomLink) return@collect
+                roomLink = l
+                redraw()
+            }
+        }
         watchLocalAutoplay(r)
         if (tickMs > 0) {
             tickJob = scope.launch {
@@ -1354,6 +1433,9 @@ class FrameViewModel(
     private fun closeRoom() {
         lastName = null
         roomJob?.cancel()
+        linkJob?.cancel()
+        linkJob = null
+        roomLink = RoomLink.LIVE
         tickJob?.cancel()
         watchJob?.cancel()
         autoplayJob?.cancel()
@@ -1537,6 +1619,7 @@ class FrameViewModel(
                 null
             },
             playing = if (r != null) PlayingSong.of(s?.state?.current?.item?.id, s?.state?.current?.entryId, s?.stopped != null) else null,
+            connection = if (offlineBanner || roomLink != RoomLink.LIVE) ConnectionState(offlineBanner, roomLink) else null,
         )
     }
 
@@ -1831,6 +1914,13 @@ class FrameViewModel(
         const val EXIT_NOW_PLAYING_VIEW = "Exit Now Playing View"
         const val FULLSCREEN = "Fullscreen"
         const val NOT_CONNECTED = "Not connected."
+        const val OFFLINE_BANNER = "You're offline. Playing what's on this device."
+        const val RECONNECTING = "Reconnecting…"
+        const val WAITING_FOR_CONNECTION = "Waiting for the connection…"
+        const val SWITCH_TO_ALONE = "Switch to alone mode"
+
+        /** How long the server must be unreachable before the offline banner shows (short blips don't flicker it). */
+        const val OFFLINE_BANNER_DELAY_MS = 5_000L
         const val NOT_FOUND = "Not found"
         const val PLAYLIST = "Playlist"
         const val MANAGE_ROOM = "Manage Room"

@@ -13,6 +13,7 @@ import io.siggi.togethertunes.shared.listen.MEDIA_URLS_DEFAULT_TTL_SECONDS
 import io.siggi.togethertunes.shared.listen.MediaUrlsFetcher
 import io.siggi.togethertunes.shared.listen.SignedMediaUrls
 import io.siggi.togethertunes.shared.listen.mediaUrls
+import io.siggi.togethertunes.shared.offline.ServerReachability
 import io.siggi.togethertunes.shared.room.RoomClient
 import io.siggi.togethertunes.shared.auth.TokenStoreException
 import io.siggi.togethertunes.shared.servers.SavedAccount
@@ -109,12 +110,19 @@ class AccountSession internal constructor(
     /** The expiry last saved in the server list (to save it only when it moved enough). */
     private var savedExpiresAt: Long? = (initial as? SessionState.SignedIn)?.expiresAt
 
+    /**
+     * Whether the server can be reached (PLAN.md A10 "Offline detection"): told by [api]'s requests and the room
+     * sockets of [roomClient]; the app adds the device's network.
+     */
+    val reachability: ServerReachability = ServerReachability()
+
     /** The API client for this account; its requests carry the token while signed in. */
     val api: ApiClient = ApiClient(
         baseUrl,
         BearerTokenSource { currentToken() },
         engine,
         ApiAnswerObserver { status, sentToken -> onAnswer(status, sentToken) },
+        reachability,
     )
 
     /** Whether [state] is signed in. */
@@ -192,6 +200,7 @@ class AccountSession internal constructor(
             tokens = BearerTokenSource { currentToken() },
             engine = engine,
             onSessionEnded = { token -> signOutLocally(SignedOutReason.REJECTED, token) },
+            reachability = reachability,
         )
 
     /**
