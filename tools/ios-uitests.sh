@@ -27,8 +27,8 @@
 #
 # Without --only-testing the iPhone runs the whole scheme (the unit tests and the UI tests) and the
 # iPad runs the UI tests (TogetherTunesUITests-iOS). Simulators the script boots are shut down at the
-# end; the test servers are stopped on exit, also on failure or Ctrl-C. The exit status is 0 only when
-# every device passed.
+# end, and then their PosterBoard (wallpaper) store is deleted; the test servers are stopped on exit,
+# also on failure or Ctrl-C. The exit status is 0 only when every device passed.
 set -u
 
 APP_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
@@ -133,11 +133,55 @@ add_device() { # label name default-args
 [ "$device" != ipad ] && add_device iphone "$iphone_name"
 [ "$device" != iphone ] && add_device ipad "$ipad_name"
 
+# PosterBoard (the wallpaper service) keeps snapshots of the wallpaper in
+# data/Library/Application Support/PRBPosterExtensionDataStore and never prunes them: every round (boots,
+# rotations, appearance changes) adds hundreds of MB, up to tens of GB per simulator, and a large store
+# makes PosterBoard crash ("PosterBoard quit unexpectedly"). No setting or launch argument stops it from
+# writing (none is documented, and the runtime's PosterBoard frameworks have no defaults key for it), so
+# after shutting a simulator down the script deletes that store; PosterBoard makes a fresh one with the
+# default wallpaper on the next boot. Only that folder, only for the devices this run booted and shut
+# down, with the device's data path resolved by UDID from xcrun simctl list -j.
+poster_store() { # udid -> the device's PRBPosterExtensionDataStore path (fails when it can't be resolved)
+  local u="$1" data
+  [[ "$u" =~ ^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$ ]] || return 1
+  data="$(xcrun simctl list devices -j | /usr/bin/python3 -I -c '
+import json, sys
+for devs in json.load(sys.stdin)["devices"].values():
+    for d in devs:
+        if d["udid"] == sys.argv[1] and d.get("dataPath"):
+            print(d["dataPath"]); sys.exit(0)
+sys.exit(1)' "$u")" || return 1
+  case "$data" in */Devices/"$u"/data) ;; *) return 1 ;; esac
+  [ -d "$data" ] || return 1
+  echo "$data/Library/Application Support/PRBPosterExtensionDataStore"
+}
+freed=()   # "udid kB" for each cleaned device
+shutdown_devices() { # shuts the booted devices down, then deletes their PosterBoard store
+  local u store state kb i
+  for u in "${booted[@]:-}"; do
+    [ -n "$u" ] || continue
+    xcrun simctl shutdown "$u" >/dev/null 2>&1
+    for i in $(seq 1 30); do
+      state="$(udid_of "$u")"; state="${state#* }"
+      [ "$state" = Shutdown ] && break
+      sleep 1
+    done
+    if [ "$state" != Shutdown ]; then log "$u didn't shut down; its PosterBoard store is left alone"; continue; fi
+    store="$(poster_store "$u")" || { log "no data path for $u; its PosterBoard store is left alone"; continue; }
+    kb=0
+    if [ -d "$store" ]; then
+      kb="$(du -sk "$store" 2>/dev/null | cut -f1)"; kb="${kb:-0}"
+      rm -rf "$store"
+    fi
+    freed+=("$u $kb")
+  done
+  booted=()
+}
 pids=()
 cleanup() {
   for p in "${pids[@]:-}"; do [ -n "$p" ] && kill "$p" 2>/dev/null; done
   for p in "${pids[@]:-}"; do [ -n "$p" ] && wait "$p" 2>/dev/null; done
-  for u in "${booted[@]:-}"; do [ -n "$u" ] && xcrun simctl shutdown "$u" >/dev/null 2>&1; done
+  shutdown_devices
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
@@ -178,6 +222,7 @@ done
 for p in "${pids[@]:-}"; do [ -n "$p" ] && wait "$p"; done
 pids=()
 secs=$(( $(date +%s) - start ))
+shutdown_devices
 
 # --- summary ------------------------------------------------------------------------------------
 status=0
@@ -204,6 +249,14 @@ for i in "${!names[@]}"; do
   echo "   log: $l"
   echo "   result bundle: $out/$n.xcresult"
   echo "   attachments: $att"
+  cleaned=
+  for f in "${freed[@]:-}"; do
+    if [ "${f%% *}" = "${udids[$i]}" ]; then
+      cleaned=1
+      echo "   PosterBoard store: deleted after shutdown, freed $(( ${f#* } / 1024 )) MB"
+    fi
+  done
+  [ -n "$cleaned" ] || echo "   PosterBoard store: not cleaned (the simulator was already running and is left running)"
 done
 echo
 echo "ios-uitests: $(( secs / 60 )) min $(( secs % 60 )) s for the tests ($([ -n "$serial" ] && echo serial || echo parallel)); output in $out"
