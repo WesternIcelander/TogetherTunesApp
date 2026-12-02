@@ -27,6 +27,9 @@ class ServerReachability {
     @kotlin.concurrent.Volatile
     private var noNetwork = false
 
+    /** The device has a network (as last told by [deviceNetwork]): trying the server again makes sense. */
+    val deviceOnline: Boolean get() = !noNetwork
+
     /** The server answered (a request, the room socket joined). */
     fun reached() {
         unreachable = false

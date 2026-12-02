@@ -10,6 +10,7 @@ import io.siggi.togethertunes.shared.alone.KeyValuePlayQueueStorage
 import io.siggi.togethertunes.shared.alone.PlayReporter
 import io.siggi.togethertunes.shared.api.MediaTransport
 import io.siggi.togethertunes.shared.offline.Availability
+import io.siggi.togethertunes.shared.offline.BackOnline
 import io.siggi.togethertunes.shared.offline.FixedNetworkMonitor
 import io.siggi.togethertunes.shared.offline.LocalAvailability
 import io.siggi.togethertunes.shared.offline.OfflineFrameApi
@@ -71,6 +72,7 @@ import io.siggi.togethertunes.shared.player.PlatformPlayerFactory
 import io.siggi.togethertunes.shared.player.PreviewPlayer
 import io.siggi.togethertunes.shared.prefs.KeyValueStore
 import io.ktor.client.engine.HttpClientEngine
+import io.ktor.http.HttpMethod
 import io.siggi.togethertunes.shared.auth.AppLogin
 import io.siggi.togethertunes.shared.servers.FileServerListStorage
 import io.siggi.togethertunes.shared.servers.ServerChecker
@@ -847,6 +849,17 @@ class AppViewModel(
         watchJob = scope.launch {
             // No network on the device: the server can't be reached (PLAN.md A10 "Offline detection").
             launch { network.state.collect { n -> session.reachability.deviceNetwork(n.online) } }
+            // Back online (PLAN.md A10): the plays queued meanwhile are reported and the offline database synced again;
+            // while offline with a network, the server is tried now and then so alone mode notices it coming back.
+            BackOnline(
+                session.reachability,
+                this,
+                probe = { session.api.send(HttpMethod.Get, AccountSession.ME_PATH) },
+                cameBack = {
+                    syncOffline()
+                    reporters[accountKey]?.flush()
+                },
+            ).start()
             // Downloads completing count as local at once.
             launch { mutableDownloads.collect { d -> avail.watch(d?.takeIf { downloadsAccount == accountKey }) } }
             session.state.collect { st ->
