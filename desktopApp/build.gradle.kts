@@ -67,11 +67,101 @@ val linuxMprisCheckClasspath by tasks.registering {
 // The Windows media-controls helper (`native/windows-smtc/`, built on Windows by its `build.ps1` into `out/`; never
 // committed) goes into the packaged app's resources (`windows-x64/`), where `SmtcLibrary` finds it through
 // `compose.application.resources.dir`. Where it isn't built (any other machine), the app has no Windows controls.
+// libmpv for the installers (PLAN.md A11), never committed either: `native/libmpv/windows-x64/libmpv-2.dll`
+// (`native/libmpv/fetch-windows.ps1`) and `native/libmpv/linux-<arch>/` (libmpv.so.2 and the libraries it needs that a
+// desktop Linux may lack, `native/libmpv/collect-linux.sh`), found by `LibMpvLocator` in the same folder.
+// Compose packs only the current OS's folder.
 val collectNativeHelpers by tasks.registering(Sync::class) {
     from(layout.projectDirectory.file("native/windows-smtc/out/tt_smtc.dll")) { into("windows-x64") }
+    from(layout.projectDirectory.dir("native/libmpv")) { include("windows-x64/*.dll", "linux-x64/*.so*", "linux-arm64/*.so*") }
     into(layout.buildDirectory.dir("app-resources"))
 }
 tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(collectNativeHelpers) }
+
+// The installers' OS: Windows and Linux bundle libmpv; macOS (development only) uses Homebrew's.
+val hostOs = System.getProperty("os.name").lowercase()
+val isWindowsHost = hostOs.startsWith("windows")
+val isLinuxHost = hostOs.startsWith("linux")
+val libmpvFolder: String? = when {
+    isWindowsHost -> "windows-x64"
+    isLinuxHost -> if (System.getProperty("os.arch") in setOf("aarch64", "arm64")) "linux-arm64" else "linux-x64"
+    else -> null
+}
+
+// An installer without libmpv would install an app that can't start: the packaging tasks fail instead.
+val checkBundledLibmpv by tasks.registering {
+    val folder = libmpvFolder
+    val root = layout.projectDirectory.dir("native/libmpv").asFile
+    doLast {
+        if (folder == null) return@doLast
+        val windows = folder.startsWith("windows")
+        val lib = root.resolve(folder).resolve(if (windows) "libmpv-2.dll" else "libmpv.so.2")
+        if (!lib.isFile) {
+            val how = if (windows) "powershell -ExecutionPolicy Bypass -File desktopApp\\native\\libmpv\\fetch-windows.ps1"
+            else "desktopApp/native/libmpv/collect-linux.sh (or tools/linux-package.sh, which does everything in Docker)"
+            throw GradleException("libmpv isn't bundled: ${lib.path} is missing. Run $how first.")
+        }
+    }
+}
+tasks.matching { it.name in setOf("packageMsi", "packageExe", "packageLinuxDeb", "packageLinuxRpm") }.configureEach {
+    dependsOn(checkBundledLibmpv)
+}
+
+// Linux packages (PLAN.md A11): jpackage from Compose's app image (`createDistributable`: the trimmed runtime, the jars
+// and the resources with libmpv), with our own `.desktop` file (`packaging/linux/`), which registers the
+// `togethertunes:` scheme (`MimeType=x-scheme-handler/togethertunes`, `Exec=… %u`). Compose's own packageDeb /
+// packageRpm can't take a resource folder, so these replace them. Run on Linux (tools/linux-package.sh: in Docker).
+val jpackageTool = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) }
+    .map { it.metadata.installationPath.file("bin/jpackage").asFile.path }
+fun registerLinuxPackage(taskName: String, type: String, category: String) = tasks.register<Exec>(taskName) {
+    group = "compose desktop"
+    description = "Builds the Linux .$type package (libmpv bundled, the togethertunes: scheme registered)."
+    val linux = isLinuxHost
+    onlyIf("Linux packages are built on Linux") { linux }
+    dependsOn("createDistributable")
+    val appImage = layout.buildDirectory.dir("compose/binaries/main/app/TogetherTunes")
+    val resources = layout.projectDirectory.dir("packaging/linux")
+    val dest = layout.buildDirectory.dir("compose/binaries/main/$type")
+    val tool = jpackageTool
+    inputs.dir(resources)
+    inputs.files(appImage).withPropertyName("appImage")
+    outputs.dir(dest)
+    val version = rootProject.extra["appVersion"] as String
+    val build = rootProject.extra["appBuild"].toString()
+    args(
+        "--type", type,
+        "--app-image", appImage.get().asFile.path,
+        "--dest", dest.get().asFile.path,
+        "--name", "TogetherTunes",
+        "--app-version", version,
+        "--linux-app-release", build,
+        "--description", "Shared listening rooms for your own media server",
+        "--vendor", "Siggi",
+        "--linux-package-name", "togethertunes",
+        "--linux-app-category", category,
+        "--linux-menu-group", "AudioVideo;Audio;Player;",
+        "--linux-shortcut",
+        "--icon", layout.projectDirectory.file("icons/TogetherTunes.png").asFile.path,
+        "--resource-dir", resources.asFile.path,
+        "--verbose",
+    )
+    // The system libraries the bundled libmpv needs (collect-linux.sh): Debian package names for the .deb, sonames for
+    // the .rpm.
+    val deps = layout.projectDirectory.file(
+        "native/libmpv/${libmpvFolder ?: "linux-x64"}/" + (if (type == "deb") "deb-depends.txt" else "rpm-requires.txt"),
+    ).asFile
+    doFirst {
+        dest.get().asFile.deleteRecursively()
+        executable = tool.get()
+        val list = if (deps.isFile) deps.readText().trim() else ""
+        if (list.isNotEmpty()) args("--linux-package-deps", list)
+    }
+}
+val packageLinuxDeb = registerLinuxPackage("packageLinuxDeb", "deb", "sound")
+val packageLinuxRpm = registerLinuxPackage("packageLinuxRpm", "rpm", "Applications/Multimedia")
+if (isLinuxHost) {
+    tasks.matching { it.name == "packageDistributionForCurrentOS" }.configureEach { dependsOn(packageLinuxDeb, packageLinuxRpm) }
+}
 
 compose.desktop {
     application {
@@ -79,7 +169,14 @@ compose.desktop {
 
         nativeDistributions {
             appResourcesRootDir.set(layout.buildDirectory.dir("app-resources"))
-            targetFormats(TargetFormat.Msi, TargetFormat.Deb, TargetFormat.Rpm, TargetFormat.Dmg)
+            // Linux: packageLinuxDeb / packageLinuxRpm above (with the scheme's .desktop file) instead of Compose's own.
+            targetFormats(TargetFormat.Msi, TargetFormat.Dmg)
+            // The trimmed runtime (jlink): `suggestRuntimeModules` plus what it can't see (TLS's elliptic curves, the
+            // screen reader bridge on Windows). `--self-test` checks an installed copy.
+            modules(
+                "java.instrument", "java.management", "java.sql", "jdk.security.auth", "jdk.unsupported",
+                "jdk.crypto.ec", "jdk.accessibility",
+            )
             // The app's identity (PLAN.md A11): name, IDs, icons (tools/app-icon.sh) and the version from
             // gradle.properties `app.version` (one place for every app).
             packageName = "TogetherTunes"
@@ -91,11 +188,31 @@ compose.desktop {
                 bundleID = "io.siggi.togethertunes.desktop"
                 appCategory = "public.app-category.music"
                 iconFile.set(layout.projectDirectory.file("icons/TogetherTunes.icns"))
+                // The togethertunes: scheme (links arrive as Apple events: Desktop's open-URI handler).
+                infoPlist {
+                    extraKeysRawXml = """
+                        <key>CFBundleURLTypes</key>
+                        <array>
+                            <dict>
+                                <key>CFBundleURLName</key>
+                                <string>io.siggi.togethertunes.desktop</string>
+                                <key>CFBundleURLSchemes</key>
+                                <array><string>togethertunes</string></array>
+                            </dict>
+                        </array>
+                    """.trimIndent()
+                }
             }
             windows {
                 // Never change it: MSI upgrades find the installed app by it.
                 upgradeUuid = "6df82ea9-6700-4ed5-ba94-7bed7de6f8ff"
                 menuGroup = "TogetherTunes"
+                // Installed for the current user (no administrator; %LOCALAPPDATA%), like the scheme's registration,
+                // which the app writes itself at each start (WindowsUrlScheme: jpackage has no option for it).
+                perUserInstall = true
+                dirChooser = true
+                shortcut = true
+                menu = true
                 iconFile.set(layout.projectDirectory.file("icons/TogetherTunes.ico"))
             }
             linux {

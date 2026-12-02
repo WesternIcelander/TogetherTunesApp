@@ -13,7 +13,7 @@ All logic lives in one Kotlin Multiplatform module, `shared/`.
 | `desktopApp/` | The Windows / Linux desktop app (Compose Desktop, libmpv). |
 | `apple/` | The iOS and macOS apps (SwiftUI, AVFoundation); the Xcode project is generated from `apple/project.yml`. |
 | `build-logic/` | Gradle build logic (the UI strings check, the test server service). |
-| `tools/` | `testserver.sh`, a throwaway server for tests; `ios-uitests.sh`, the iOS test rounds; `sync-graphics.sh`, Siggi's icons and missing-cover pictures from the web; `app-icon.sh`, the app icons from the web's logo; `linux-mpris-check.sh`, the desktop app's MPRIS test in a Linux container. |
+| `tools/` | `testserver.sh`, a throwaway server for tests; `ios-uitests.sh`, the iOS test rounds; `sync-graphics.sh`, Siggi's icons and missing-cover pictures from the web; `app-icon.sh`, the app icons from the web's logo; `linux-mpris-check.sh`, the desktop app's MPRIS test in a Linux container; `linux-package.sh` / `windows-package.ps1`, the desktop installers. |
 
 Requires **JDK 21**. Versions of every dependency are in `gradle/libs.versions.toml`.
 
@@ -28,16 +28,32 @@ All from the repository root:
   (`androidApp/src/main/generated/baselineProfiles/`, committed) is regenerated with
   `tools/android-baselineprofile.sh` on a running emulator; scrolling is measured with
   `tools/testserver.sh -- /usr/bin/python3 -I tools/android-scrollperf.py [--compile profile|none]`.
-- **Desktop:** `./gradlew :desktopApp:run`; installers with `./gradlew :desktopApp:packageDistributionForCurrentOS`.
+- **Desktop:** `./gradlew :desktopApp:run`; installers: see **Desktop installers** below.
   Until A4 every app opens on the A3 debug screen (add a server, sign in, pick a room, listen with the debug overlay).
   The desktop app keeps its data in Application Support / `%APPDATA%` / `$XDG_DATA_HOME`, or in
   `-Dtogethertunes.dataDir=<dir>` / `TOGETHERTUNES_APP_DATA` (e.g. a throwaway folder for a test server).
   Needs libmpv (client API 2.x): on macOS `brew install mpv` (found in `/opt/homebrew/lib` or `/usr/local/lib`);
-  on Linux the distribution's `libmpv.so.2`; the installers bundle it (A11). Another build can be picked with
+  on Linux the distribution's `libmpv.so.2`; the installers bundle it. Another build can be picked with
   `-Dtogethertunes.libmpv=<file or folder>` or `TOGETHERTUNES_LIBMPV` (order: `LibMpvLocator`). `:desktopApp:test`
   runs the libmpv tests, including the desktop player (`MpvPlatformPlayer`) against the shared sync engine in real
   time with test media made by ffmpeg (skipped where libmpv or ffmpeg isn't installed; no sound by default,
   `MPV_TEST_AO=coreaudio` plays through the real output, `MPVSYNC_VERBOSE=1` prints every drift sample).
+- **Desktop installers** (jpackage with a trimmed `jlink` runtime and libmpv bundled; no Android SDK needed):
+  - **Windows** (on Windows): `powershell -ExecutionPolicy Bypass -File tools\windows-package.ps1` builds the media
+    controls helper, fetches libmpv (`desktopApp\native\libmpv\fetch-windows.ps1`: a pinned, hash-checked
+    shinchiro/mpv-winbuild-cmake build; `-Latest` when the pinned one is gone) and runs `gradlew :desktopApp:packageMsi`
+    (per-user MSI in `desktopApp\build\compose\binaries\main\msi\`), then the app's `--self-test`. Needs JDK 21,
+    the WiX Toolset 3.14 on the `PATH`, 7-Zip (or Windows 11's `tar`), CMake and Visual Studio 2022 (the helper).
+    The installed app registers the `togethertunes:` scheme for the user at each start (`HKCU\Software\Classes`).
+  - **Linux** (from any machine with Docker): `tools/linux-package.sh [--arch amd64|arm64] [--test]` builds the
+    `.deb` and `.rpm` in an Ubuntu 24.04 container into `desktopApp/build/linux-packages/<arch>/` (they need glibc 2.39+:
+    Ubuntu 24.04, Debian 13, Fedora 40 and newer); `--test` installs each in a clean Ubuntu / Fedora container without
+    libmpv and runs the self-test there. On a Linux machine: `desktopApp/native/libmpv/collect-linux.sh` (bundles the
+    system's libmpv with the libraries a desktop may lack), then `./gradlew :desktopApp:packageLinuxDeb
+    :desktopApp:packageLinuxRpm`. The menu entry (`desktopApp/packaging/linux/`) registers the `togethertunes:` scheme.
+  - A link opened while the app runs reaches the running app (one app per user: `SingleInstance`, a socket in the data
+    folder). `TogetherTunes --self-test` checks an installed copy (libmpv and its decoders, the runtime, SQLite, TLS).
+  - macOS: `./gradlew :desktopApp:createDistributable` / `packageDmg` (development only; the Mac app is the SwiftUI one).
 - **Desktop media controls:** MPRIS on Linux (`dbus-java`, session bus at a `unix:path=` address), the Windows
   helper `desktopApp/native/windows-smtc/` (C++/WinRT, built on Windows with its `build.ps1`, never committed; see its
   README) and a tray menu with Play / Pause and Next on both. `tools/linux-mpris-check.sh` runs `MprisDbusTest` in a

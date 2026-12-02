@@ -10,6 +10,8 @@ import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import io.siggi.togethertunes.desktop.instance.SingleInstance
+import io.siggi.togethertunes.desktop.instance.WindowsUrlScheme
 import io.siggi.togethertunes.desktop.media.DesktopMediaControls
 import io.siggi.togethertunes.desktop.mpv.LibMpvLocator
 import io.siggi.togethertunes.desktop.presence.DiscordStatus
@@ -34,6 +36,7 @@ import io.siggi.togethertunes.ui.library.ItemToolsEnv
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -46,13 +49,21 @@ import java.util.Locale
 import kotlin.system.exitProcess
 
 fun main(args: Array<String>) {
+    // `--self-test`: checks the runtime and the bundled libraries of an installed copy, then quits (PLAN.md A11).
+    if (SelfTest.ARG in args) exitProcess(SelfTest.run())
+    val dataDir = dataDir()
+    // One app per user: a later start (a `togethertunes:` link opened by the OS) hands its arguments to this one.
+    val instance = SingleInstance.claim(SingleInstance.socketPath(dataDir.toPath()), args.toList()) ?: exitProcess(0)
+    // Ended some other way than the window (logout, kill): the socket file goes too.
+    Runtime.getRuntime().addShutdownHook(Thread { instance.close() })
+    // Windows: the `togethertunes:` scheme, registered by the installed app itself (no installer option for it).
+    WindowsUrlScheme.registerIfInstalled()
     val loaded = try {
         LibMpvLocator.load()
     } catch (e: UnsatisfiedLinkError) {
         System.err.println(e.message)
         exitProcess(3)
     }
-    val dataDir = dataDir()
     val opened = runBlocking { DesktopTokenStore.open(dataDir.path) }
     // The fallback is noted to the user by the real settings screen (A8); the debug screen only logs it.
     opened.systemStoreProblem?.let { System.err.println("Token store: encrypted file ($it)") } // not-ui
@@ -87,9 +98,25 @@ fun main(args: Array<String>) {
     )
     app.start()
     // A `togethertunes://` link the app was started with (the scheme is registered by the installers, A11): opened once
-    // the server list is read (PLAN.md A9 "Links into the app"). A link while the app runs starts a second one for now.
-    args.firstOrNull { it.startsWith(io.siggi.togethertunes.shared.nav.APP_LINK_SCHEME + ":", ignoreCase = true) }?.let { link ->
-        scope.launch { app.openExternalLink(link) }
+    // the server list is read (PLAN.md A9 "Links into the app"). A link opened while the app runs starts the launcher
+    // again, which hands it over here (SingleInstance); on macOS it comes as an Apple event. Either brings the window up.
+    val raise = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val openLink = { arguments: List<String> ->
+        arguments.firstOrNull { it.startsWith(io.siggi.togethertunes.shared.nav.APP_LINK_SCHEME + ":", ignoreCase = true) }?.let { link ->
+            scope.launch { app.openExternalLink(link) }
+        }
+        Unit
+    }
+    openLink(args.toList())
+    instance.listen { arguments ->
+        openLink(arguments)
+        raise.tryEmit(Unit)
+    }
+    if (java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.APP_OPEN_URI)) {
+        java.awt.Desktop.getDesktop().setOpenURIHandler { e ->
+            openLink(listOf(e.uri.toString()))
+            raise.tryEmit(Unit)
+        }
     }
     // The system media controls (MPRIS / the Windows controls) and the tray, followed outside the composition.
     val mediaControls = DesktopMediaControls.start()
@@ -99,7 +126,7 @@ fun main(args: Array<String>) {
     discord?.let { DiscordStatus.follow(scope, app, it) }
     // Sleep / wake and network changes: the room checks its socket and redoes the sync (PLAN.md A9 "Lifecycle").
     val lifecycle = io.siggi.togethertunes.desktop.lifecycle.DesktopLifecycle.start(scope, app)
-    desktopApp(app, players, previews, fullscreen, mediaControls, discord, lifecycle)
+    desktopApp(app, players, previews, fullscreen, mediaControls, discord, lifecycle, raise, instance)
 }
 
 /**
@@ -114,6 +141,8 @@ private fun desktopApp(
     mediaControls: DesktopMediaControls,
     discord: PresenceController?,
     lifecycle: io.siggi.togethertunes.desktop.lifecycle.DesktopLifecycle,
+    raise: MutableSharedFlow<Unit>,
+    instance: SingleInstance,
 ) = application {
     val windowState = rememberWindowState(width = 1280.dp, height = 820.dp)
     val full by fullscreen.collectAsState()
@@ -128,6 +157,7 @@ private fun desktopApp(
             app.close()
             players.execute { players.release() }
             previews.execute { previews.release() }
+            instance.close()
             exitApplication()
         },
         title = io.siggi.togethertunes.shared.AppVersion.NAME,
@@ -137,6 +167,17 @@ private fun desktopApp(
         window.minimumSize = java.awt.Dimension(640, 480)
         // The Windows media controls belong to the window.
         LaunchedEffect(window) { mediaControls.attachWindow(window) }
+        // A link (or a second start) while the app runs: the window comes to the front.
+        LaunchedEffect(window) {
+            raise.collect {
+                if (window.extendedState and java.awt.Frame.ICONIFIED != 0) {
+                    window.extendedState = window.extendedState and java.awt.Frame.ICONIFIED.inv()
+                }
+                window.isVisible = true
+                window.toFront()
+                window.requestFocus()
+            }
+        }
         // The OS's reduced motion: read at the start and whenever the window comes back (the settings may have changed).
         val reduceMotion = androidx.compose.runtime.remember { kotlinx.coroutines.flow.MutableStateFlow(false) }
         val motionScope = androidx.compose.runtime.rememberCoroutineScope()

@@ -43,3 +43,8 @@ apple/Local.xcconfig
 
 # The Windows media-controls helper is a build output (desktopApp/native/windows-smtc/out/), never committed
 *.dll
+
+# libmpv for the desktop installers (desktopApp/native/libmpv/fetch-windows.ps1, collect-linux.sh), never committed
+desktopApp/native/libmpv/windows-x64/
+desktopApp/native/libmpv/linux-*/
+desktopApp/native/libmpv/download/
