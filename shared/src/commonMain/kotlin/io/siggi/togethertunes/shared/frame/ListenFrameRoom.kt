@@ -12,7 +12,7 @@ import io.siggi.togethertunes.shared.auth.TokenStore
 import io.siggi.togethertunes.shared.listen.ListenController
 import io.siggi.togethertunes.shared.listen.SignedMediaUrls
 import io.siggi.togethertunes.shared.listen.bearerMedia
-import io.siggi.togethertunes.shared.listen.cachedOr
+import io.siggi.togethertunes.shared.listen.PlaybackCache
 import io.siggi.togethertunes.shared.offline.MediaDownloads
 import io.siggi.togethertunes.shared.room.RoomClient
 import io.siggi.togethertunes.shared.room.RoomMode
@@ -107,13 +107,15 @@ class ListenFrameRoom(
         val c = ListenController(
             room = client,
             players = playback.players,
-            // Read through the app's range cache when the account has one, else streamed (signed URLs or the bearer header).
-            media = cachedOr(session.baseUrl, downloads, s?.let { it::media } ?: bearerMedia(session.baseUrl) { mediaToken }),
+            media = s?.let { it::media } ?: bearerMedia(session.baseUrl) { mediaToken },
             scope = playerScope,
             prefs = playback.prefs,
             canPlay = playback.canPlay,
             maxGain = playback.maxGain,
             mediaFailed = s?.let { it::failed },
+            // A local copy, else read through the app's range cache when the account has one (the next entries
+            // pre-cached), else streamed (signed URLs or the bearer header).
+            cache = PlaybackCache(session.baseUrl, downloads, playerScope),
         )
         s?.onChange = c::refreshSources
         signed = s

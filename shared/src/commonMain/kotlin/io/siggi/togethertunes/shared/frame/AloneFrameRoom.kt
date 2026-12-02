@@ -10,9 +10,11 @@ import io.siggi.togethertunes.shared.api.ApiException
 import io.siggi.togethertunes.shared.api.model.ItemSummary
 import io.siggi.togethertunes.shared.api.model.RoomItem
 import io.siggi.togethertunes.shared.api.model.RoomState
+import io.siggi.togethertunes.shared.listen.PlaybackCache
 import io.siggi.togethertunes.shared.player.PlatformPlayerFactory
 import io.siggi.togethertunes.shared.room.RoomMode
 import io.siggi.togethertunes.shared.sync.AudioOnlyToggle
+import io.siggi.togethertunes.shared.sync.SourceChoice
 import io.siggi.togethertunes.shared.sync.SourceResolver
 import io.siggi.togethertunes.shared.time.CoroutineScheduler
 import io.siggi.togethertunes.shared.time.MonotonicClock
@@ -34,14 +36,16 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlin.concurrent.Volatile
 
 /**
- * Where local alone mode's media come from: the [resolver] (bearer header or signed URLs, local copies in
- * A10), whether an entry without a source yet should [waitForSource] (signed URLs still on their way), and
- * [clear] when the playback stops.
+ * Where local alone mode's media come from: the [resolver] (local copies, the range cache, bearer header or signed
+ * URLs), whether an entry without a source yet should [waitForSource] (signed URLs or a local lookup still on their
+ * way), [clear] when the playback stops, and the [cache] that pre-caches the next queue entries (PLAN.md A10; null:
+ * none).
  */
 class AloneMedia(
     val resolver: SourceResolver,
     val waitForSource: (entryId: String, item: RoomItem) -> Boolean = { _, _ -> false },
     val clear: () -> Unit = {},
+    val cache: PlaybackCache? = null,
 )
 
 /**
@@ -67,7 +71,9 @@ class AloneFrameRoom(
 ) : FrameRoom {
     private val playerScope: CoroutineScope = dispatcher?.let { CoroutineScope(SupervisorJob() + it) } ?: CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
     private var playback: AlonePlayback? = null
+    @Volatile
     private var sources: AloneMedia? = null
+    private var cacheJob: Job? = null
 
     @Volatile
     private var closed = false
@@ -111,9 +117,23 @@ class AloneFrameRoom(
         p.volume = if (muted) 0.0 else gain
         playback = p
         p.start()
+        val cache = m.cache
+        if (cache != null) {
+            cacheJob = playerScope.launch { session.state.collect { refreshCache() } }
+        }
+    }
+
+    /** The next queue entries are pre-cached as the playback would choose their files (on the players' thread). */
+    private fun refreshCache() {
+        val m = sources ?: return
+        val p = playback ?: return
+        m.cache?.update(session.state.value) { entryId, item -> m.resolver.sourceFor(entryId, item, SourceChoice(audioOnly = p.audioOnly)) }
     }
 
     private fun stopPlayback() {
+        cacheJob?.cancel()
+        cacheJob = null
+        sources?.cache?.close()
         playback?.stop()
         playback = null
         sources?.clear?.invoke()
@@ -157,7 +177,10 @@ class AloneFrameRoom(
     override fun setAudioOnly(on: Boolean) {
         mutableAudioOnly.value = on
         mutableToggle.value = mutableToggle.value.copy(checked = on)
-        onPlayerThread { playback?.audioOnly = on }
+        onPlayerThread {
+            playback?.audioOnly = on
+            refreshCache()
+        }
     }
 
     override fun setRequestsOnly(on: Boolean) {
@@ -174,6 +197,8 @@ class AloneFrameRoom(
     }
 
     override fun onForeground() = Unit
+
+    override fun diagnostics(): List<String> = sources?.cache?.status?.value.orEmpty().map { it.line }
 
     override fun close() {
         if (closed) return

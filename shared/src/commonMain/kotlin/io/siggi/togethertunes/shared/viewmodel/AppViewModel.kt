@@ -39,7 +39,7 @@ import io.siggi.togethertunes.shared.frame.SessionOverlayLayoutApi
 import io.siggi.togethertunes.shared.frame.SessionRoomOutputsApi
 import io.siggi.togethertunes.shared.listen.SignedUrlsStatus
 import io.siggi.togethertunes.shared.listen.bearerMedia
-import io.siggi.togethertunes.shared.listen.cachedOr
+import io.siggi.togethertunes.shared.listen.PlaybackCache
 import io.siggi.togethertunes.shared.prefs.MemoryKeyValueStore
 import io.siggi.togethertunes.shared.prefs.PrefixedKeyValueStore
 import io.siggi.togethertunes.shared.upload.UploadTransport
@@ -930,14 +930,18 @@ class AppViewModel(
     private fun aloneMedia(session: AccountSession): (CoroutineScope) -> AloneMedia = { playerScope ->
         val maxGainDb = maxGainDbOf(playback.maxGain)
         val downloads = downloadsOf(session)
+        val cache = PlaybackCache(session.baseUrl, downloads, playerScope)
         if (playback.signedUrls) {
             val signed = session.signedMedia(playerScope)
-            val media = cachedOr(session.baseUrl, downloads, signed::media)
+            val media = cache.media(signed::media)
             val resolver = ChosenSourceResolver(playback.canPlay, maxGainDb, media).also { it.onFailed = signed::failed }
             AloneMedia(
                 resolver,
-                waitForSource = { _, item -> downloads() == null && signedPending(signed.status(item.id, item.audioUrl ?: item.videoUrl ?: "")) },
+                waitForSource = { _, item ->
+                    cache.waiting(item.id) || downloads() == null && signedPending(signed.status(item.id, item.audioUrl ?: item.videoUrl ?: ""))
+                },
                 clear = signed::clear,
+                cache = cache,
             )
         } else {
             val token = TokenHolder()
@@ -952,9 +956,9 @@ class AppViewModel(
                 token.read = true
             }
             val bearer = bearerMedia(session.baseUrl) { token.value }
-            val media = cachedOr(session.baseUrl, downloads) { item: RoomItem, chosen -> if (token.read) bearer(item, chosen) else null }
+            val media = cache.media { item: RoomItem, chosen -> if (token.read) bearer(item, chosen) else null }
             val resolver = ChosenSourceResolver(playback.canPlay, maxGainDb, media)
-            AloneMedia(resolver, waitForSource = { _, _ -> downloads() == null && !token.read })
+            AloneMedia(resolver, waitForSource = { _, item -> cache.waiting(item.id) || downloads() == null && !token.read }, cache = cache)
         }
     }
 

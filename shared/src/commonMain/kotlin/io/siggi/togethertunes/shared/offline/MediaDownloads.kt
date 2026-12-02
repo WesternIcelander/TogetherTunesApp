@@ -89,6 +89,12 @@ data class DownloadStatus(
     val urgent: Boolean = false,
 )
 
+/**
+ * What the device has of a file ([MediaDownloads.lookup]): a complete copy ([local], possibly of another version of
+ * the item), else [presentBytes] of [length] (null: not known) in the cache's partial file.
+ */
+data class CachedCopy(val local: LocalMediaFile?, val presentBytes: Long = 0, val length: Long? = null)
+
 /** What happened to a download ([MediaDownloads.events]). */
 sealed interface DownloadEvent {
     val ref: MediaRef
@@ -243,6 +249,17 @@ class MediaDownloads(
 
     private val mutableBackground = MutableStateFlow(0)
 
+    /** Files players and pre-caches hold ([hold]) by their owner: never evicted. On control. */
+    private val held = HashMap<Any, Set<MediaRef>>()
+
+    private val mutableSettings = MutableStateFlow(CacheSettings())
+
+    /** The cache settings (the pre-cache counts, "Download on mobile data"), read at [start] and on [settingsChanged]. */
+    val settings: StateFlow<CacheSettings> = mutableSettings.asStateFlow()
+
+    /** The device's network, as the downloads follow it. */
+    val networkState: StateFlow<NetworkState> get() = network.state
+
     /**
      * How many offline-playlist downloads are waiting to run or running (not waiting for a network): Android keeps
      * the app in the foreground (a `dataSync` service) while this isn't 0.
@@ -255,7 +272,9 @@ class MediaDownloads(
             if (started) return@launch
             started = true
             val kept = withContext(io) {
-                downloadOnMobileData = index.cacheSettings.downloadOnMobileData
+                val settings = index.cacheSettings
+                mutableSettings.value = settings
+                downloadOnMobileData = settings.downloadOnMobileData
                 index.downloadJobs()
             }
             for (k in kept) {
@@ -350,8 +369,62 @@ class MediaDownloads(
     /** The cache settings changed ("Download on mobile data"). */
     fun settingsChanged() {
         scope.launch {
-            downloadOnMobileData = withContext(io) { index.cacheSettings.downloadOnMobileData }
+            val settings = withContext(io) { index.cacheSettings }
+            mutableSettings.value = settings
+            downloadOnMobileData = settings.downloadOnMobileData
             schedule()
+        }
+    }
+
+    /**
+     * The files [owner] (a room's or alone mode's playback cache) plays or pre-caches: kept by eviction, partial or
+     * complete, until [owner] holds others (an empty set lets them go).
+     */
+    fun hold(owner: Any, refs: Set<MediaRef>) {
+        scope.launch {
+            if (refs.isEmpty()) held.remove(owner) else held[owner] = refs
+        }
+    }
+
+    /** [ref] starts playing: the cache's least-recently-played order counts it as just played. */
+    fun played(ref: MediaRef) {
+        scope.launch {
+            withContext(io) {
+                try {
+                    store.played(ref)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Only the eviction order.
+                }
+            }
+        }
+    }
+
+    /**
+     * What the device has of [ref]: its complete copy, else a complete copy of another version of the item with the
+     * same file name (newest first; every version shares one timeline), else how much of it the cache holds.
+     */
+    suspend fun lookup(ref: MediaRef): CachedCopy = withContext(control) {
+        shared[ref]?.local?.let { return@withContext CachedCopy(it, it.size, it.size) }
+        val job = jobs[ref]
+        val local = withContext(io) {
+            store.local(ref) ?: store.localCopies(ref.itemId).firstOrNull { it.ref.fileName == ref.fileName }
+        }
+        when {
+            local != null -> CachedCopy(local, local.size, local.size)
+            job != null && job.length != null -> CachedCopy(null, job.present, job.length)
+            else -> {
+                val open = shared[ref]?.partial
+                if (open != null) {
+                    CachedCopy(null, open.presentBytes, open.length)
+                } else {
+                    withContext(io) {
+                        val (length, etag) = store.savedPartial(ref) ?: return@withContext CachedCopy(null)
+                        CachedCopy(null, store.partialMap(ref, length, etag)?.presentBytes ?: 0, length)
+                    }
+                }
+            }
         }
     }
 
@@ -407,7 +480,7 @@ class MediaDownloads(
             try {
                 do {
                     evictAgain = false
-                    val keep = jobs.keys + shared.keys
+                    val keep = jobs.keys + shared.keys + held.values.flatten()
                     withContext(io) {
                         try {
                             store.evict(keep)

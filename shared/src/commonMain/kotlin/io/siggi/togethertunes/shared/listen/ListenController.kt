@@ -116,6 +116,8 @@ const val LISTEN_DEBUG_MS = 250.0
  * @param maxGain the players' highest linear gain ([io.siggi.togethertunes.shared.player.PlatformPlayer.maxGain]);
  *     an original needing more plays `audio.m4a`
  * @param chosenMode the mode the listener chose when joining (the room may still force requests-only)
+ * @param cache the account's playback cache (PLAN.md A10): the server's files play from a complete local copy or
+ *     through the range cache (else [media]), and the next queue entries are pre-cached; null: [media] only
  */
 class ListenController(
     private val room: ListenRoom,
@@ -130,8 +132,18 @@ class ListenController(
     now: () -> Double = MonotonicClock::nowMs,
     chosenMode: RoomMode = room.mode.value,
     mediaFailed: ((itemId: String, media: MediaSource, error: PlayerError) -> Unit)? = null,
+    private val cache: PlaybackCache? = null,
 ) {
-    private val resolver = ChosenSourceResolver(canPlay, maxGainDbOf(maxGain), media).also { it.onFailed = mediaFailed }
+    private val resolver = ChosenSourceResolver(canPlay, maxGainDbOf(maxGain), cache?.media(media) ?: media).also {
+        it.onFailed = if (cache == null) {
+            mediaFailed
+        } else {
+            { itemId, m, error ->
+                cache.failed(m)
+                mediaFailed?.invoke(itemId, m, error)
+            }
+        }
+    }
 
     /** The sync engine (for tests and the debug screen; the controller drives it). */
     val engine: SyncEngine = SyncEngine(
@@ -179,6 +191,7 @@ class ListenController(
     init {
         engine.audioOnly = mutableAudioOnly.value
         engine.loadsMedia = false // until the first state and sound holder are applied
+        cache?.onChange = { if (!closed) engine.tick() }
     }
 
     /** Starts following the room. */
@@ -201,6 +214,7 @@ class ListenController(
         debugTimer?.cancel()
         debugTimer = null
         engine.release()
+        cache?.close()
         mutableDebug.value = snapshot()
     }
 
@@ -227,6 +241,7 @@ class ListenController(
         prefs?.setQuietly(AUDIO_ONLY_KEY, if (on) "1" else "0")
         engine.audioOnly = on
         updateToggle()
+        refreshCache()
     }
 
     /** The listener's volume (0..1, a linear gain on top of the entry's). */
@@ -272,6 +287,7 @@ class ListenController(
         }
         engine.update(s)
         updateToggle()
+        refreshCache()
     }
 
     private fun applyMode() {
@@ -296,6 +312,14 @@ class ListenController(
     private fun applyLoads() {
         if (closed || !started) return
         engine.loadsMedia = loadsMedia(mutableMode.value, room.soundHolder.value)
+        refreshCache()
+    }
+
+    /** The cache follows what plays here: nothing while no media load (requests-only, the sound elsewhere). */
+    private fun refreshCache() {
+        val c = cache ?: return
+        if (closed || !started) return
+        c.update(if (engine.loadsMedia) roomState else null) { entryId, item -> resolver.sourceFor(entryId, item, engine.choiceFor(item)) }
     }
 
     private fun applyGain() {
@@ -333,6 +357,7 @@ class ListenController(
             source = e.source?.let { describeSource(it.media, it.original, it.gainDb) },
             lastError = lastError ?: e.lastError,
             engine = e,
+            cache = cache?.status?.value.orEmpty(),
         )
     }
 }

@@ -406,8 +406,10 @@ class SyncEngine(
         }
     }
 
-    private fun sourceFor(entryId: String, item: RoomItem): PlaySource? =
-        sources.sourceFor(entryId, item, SourceChoice(audioOnly = audioOnly, avoidOriginal = item.id in fallback))
+    private fun sourceFor(entryId: String, item: RoomItem): PlaySource? = sources.sourceFor(entryId, item, choiceFor(item))
+
+    /** How [item]'s file is chosen now: the listener's audio-only mode, and whether its original was given up. */
+    fun choiceFor(item: RoomItem): SourceChoice = SourceChoice(audioOnly = audioOnly, avoidOriginal = item.id in fallback)
 
     /** One tick of a switch: both players follow the timeline; the gains move once `to` is in sync. */
     private fun crossfade(sw: Switch, t: Timeline, target: Double) {

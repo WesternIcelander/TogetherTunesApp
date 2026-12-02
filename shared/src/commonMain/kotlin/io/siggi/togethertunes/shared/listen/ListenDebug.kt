@@ -18,6 +18,8 @@ import kotlin.math.floor
  * @property outputLatencyMs the playing player's output latency
  * @property source the playing file's name, e.g. `mezz.mp4` or `original (original, +3.0 dB)`
  * @property engine the sync engine's full state
+ * @property cache the current entry and the pre-cache window as they are on the device ([PlaybackCache.status]):
+ *     "local", "partial n %" or "stream" each; empty without a playback cache
  */
 data class ListenDebug(
     val connected: Boolean,
@@ -33,6 +35,7 @@ data class ListenDebug(
     val source: String?,
     val lastError: String?,
     val engine: SyncDebug,
+    val cache: List<EntryCacheStatus> = emptyList(),
 ) {
     /** The overlay's lines (debug scaffolding, English only). */
     fun lines(): List<String> {
@@ -54,6 +57,7 @@ data class ListenDebug(
             out += "Output latency " + formatFixed(outputLatencyMs ?: 0.0, 0) + " ms · " +
                 (engine.player?.lastAction ?: "") + " · seeks " + (engine.player?.seeks ?: 0)
         }
+        for (c in cache) out += c.line
         if (lastError != null) out += "Error: $lastError"
         return out
     }
