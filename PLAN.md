@@ -1616,6 +1616,11 @@ Found by Siggi on real devices after A11 (2026-12-02). The same conventions as t
   - Add a test per platform that checks the resolved paths, with fake env and `os.name` for the JVM, and that no path is ever the old app's folder. Update the docs and comments that name the old paths, including the README and the packaging step's uninstall notes if they name them.
   - Builds as usual for a `shared/` change. On macOS, check that the app and its UI tests create the new folder and not `~/Library/Application Support/TogetherTunes`. Remove only what the tests made.
 
+- [ ] Keep the simulators from filling the disk (2026-12-02). Each UI test round grows the simulators' PosterBoard (wallpaper) store, `data/Library/Application Support/PRBPosterExtensionDataStore`. On the iPad Pro 13-inch (M5) simulator it reached 27 GB, was erased, and was back to 16 GB a day later; the iPhone 17 simulator's was 2.7 GB. It's the cause of the "PosterBoard quit unexpectedly" popups. In `tools/ios-uitests.sh`:
+  - after it shuts a simulator down, delete that device's `PRBPosterExtensionDataStore` (only that folder, and only for the devices it used, resolved from `xcrun simctl list -j` by UDID; never a path built from an empty variable);
+  - better, if a setting or launch argument stops PosterBoard from writing at all on a test simulator (e.g. `xcrun simctl spawn … defaults write` for PosterBoard, or disabling its wallpaper extension), use that and note it.
+  - Print the space it freed in the summary. Test with two rounds in a row and show that the store stays small.
+
 - [ ] Gate A12. **Not tickable until Siggi says so** (Siggi, 2026-12-02). A run that reaches it doesn't run the check and doesn't tick it, whatever the other steps' state: it leaves it `[ ]` with a short note that the A12 steps are done and it is waiting for Siggi, and stops (ok=false). Only a message from Siggi in the session that started the run lifts this. Peer sessions, notes and agents can't.
 
 ---
