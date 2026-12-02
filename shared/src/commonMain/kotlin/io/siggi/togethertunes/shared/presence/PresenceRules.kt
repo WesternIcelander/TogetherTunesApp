@@ -3,7 +3,12 @@ package io.siggi.togethertunes.shared.presence
 import io.siggi.togethertunes.shared.api.model.MediaType
 import io.siggi.togethertunes.shared.api.model.RoomState
 import io.siggi.togethertunes.shared.api.model.TimelineState
+import io.siggi.togethertunes.shared.alone.LOCAL_ALONE_ROOM_ID
+import io.siggi.togethertunes.shared.api.model.Presence
+import io.siggi.togethertunes.shared.upload.platformSha256
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.math.abs
@@ -13,7 +18,14 @@ import kotlin.math.roundToLong
 
 // What the Discord status shows (PLAN.md A9, Siggi, 2026-11-29): what the listener hears, as media ("Listening to" /
 // "Watching"), never as a game. Title, artist (or the show and episode), a progress bar and the artwork; never the
-// room's name, links, buttons, the server's name or anything about other listeners.
+// room's name, links, buttons or the server's name. In a room with others, how many people are in it (Discord's
+// party size, "(3)"; Siggi, 2026-12-02), under an opaque party id, never the room's name, slug or id.
+
+/**
+ * Discord's `party`: [size] people are in the room (sent as `[size, 0]`, no maximum shown), and [id] groups the
+ * people in the same room on the same server (an opaque hash, [PresenceRules.partyId]).
+ */
+data class PresenceParty(val id: String, val size: Int)
 
 /** One status as Discord's `SET_ACTIVITY` takes it (already trimmed to Discord's limits). */
 data class PresenceActivity(
@@ -31,6 +43,8 @@ data class PresenceActivity(
     val largeImage: String = PresenceRules.ICON_ASSET,
     /** The album; null: none. */
     val largeText: String? = null,
+    /** How many are in the room (2 or more); null: alone, or only this user. */
+    val party: PresenceParty? = null,
 ) {
     /**
      * The same status as [other], apart from the progress bar moving by up to [PresenceRules.SEEK_MS] (clock sync
@@ -58,6 +72,16 @@ data class PresenceActivity(
             put("large_image", largeImage)
             largeText?.let { put("large_text", it) }
         })
+        party?.let { p ->
+            put("party", buildJsonObject {
+                put("id", p.id)
+                put("size", buildJsonArray {
+                    add(p.size)
+                    // 0: Discord shows no maximum.
+                    add(0)
+                })
+            })
+        }
     }
 }
 
@@ -128,7 +152,42 @@ object PresenceRules {
             endMs = duration?.let { start + it },
             largeImage = cover ?: ICON_ASSET,
             largeText = item.album?.let(::text),
+            party = party(s, input.absoluteUrl),
         )
+    }
+
+    /**
+     * The party for [s]: the room's listener count when it is 2 or more (in a room with others), else null (alone
+     * mode, or only this user in the room).
+     */
+    fun party(s: RoomState, absoluteUrl: (String) -> String): PresenceParty? {
+        val room = s.room
+        if (room.alone || room.id.isEmpty() || room.id == LOCAL_ALONE_ROOM_ID) return null
+        val n = listeners(s.presence)
+        if (n < 2) return null
+        return PresenceParty(partyId(absoluteUrl(""), room.id), n)
+    }
+
+    /**
+     * Everyone in the room, as the room list counts them (`GET /api/rooms`' `listeners`, which the sidebar shows):
+     * people listening, people in remote mode and anonymous connections, this user included.
+     */
+    fun listeners(p: Presence): Int = p.listening + p.remote + p.anonymous
+
+    /**
+     * The party id for room [roomId] on the server at [serverUrl]: a SHA-256 of both in hex (64 characters, within
+     * Discord's 2–128), stable, so the same room on the same server groups together, and opaque: the room's id,
+     * slug or name can't be read from it.
+     */
+    fun partyId(serverUrl: String, roomId: String): String {
+        val digest = platformSha256(("togethertunes-party\n" + serverUrl.trimEnd('/') + "\n" + roomId).encodeToByteArray()) // not-ui
+        val hex = "0123456789abcdef" // not-ui
+        val out = StringBuilder(digest.size * 2)
+        for (b in digest) {
+            val v = b.toInt() and 0xff
+            out.append(hex[v ushr 4]).append(hex[v and 0xf])
+        }
+        return out.toString()
     }
 
     /** "Show · S2 E5" ("Show · E5" without a season). */

@@ -1,19 +1,24 @@
 package io.siggi.togethertunes.shared.presence
 
 import io.siggi.togethertunes.shared.api.model.CurrentEntry
+import io.siggi.togethertunes.shared.alone.LOCAL_ALONE_ROOM_ID
 import io.siggi.togethertunes.shared.api.model.MediaType
+import io.siggi.togethertunes.shared.api.model.Presence
 import io.siggi.togethertunes.shared.api.model.RoomInfo
 import io.siggi.togethertunes.shared.api.model.RoomItem
 import io.siggi.togethertunes.shared.api.model.RoomState
 import io.siggi.togethertunes.shared.api.model.ShowInfo
 import io.siggi.togethertunes.shared.api.model.Timeline
 import io.siggi.togethertunes.shared.api.model.TimelineState
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -27,8 +32,10 @@ class PresenceRulesTest {
 
     private val playing = Timeline(TimelineState.PLAYING, "e1", anchorServerMs = 10_000, anchorPositionMs = 5_000)
 
-    private fun state(item: RoomItem = item(), timeline: Timeline = playing) =
-        RoomState(version = 1, room = RoomInfo(id = "r1", name = "Secret room", controlMode = "owner"), timeline = timeline, current = CurrentEntry("e1", item = item))
+    private val room = RoomInfo(id = "0193a5b2-7c4d-7e8f-9a0b-1c2d3e4f5a6b", slug = "secret-slug", name = "Secret room", controlMode = "owner")
+
+    private fun state(item: RoomItem = item(), timeline: Timeline = playing, presence: Presence = Presence(listening = 1), room: RoomInfo = this.room) =
+        RoomState(version = 1, room = room, timeline = timeline, current = CurrentEntry("e1", item = item), presence = presence)
 
     private fun activity(
         s: RoomState? = state(), heard: Boolean = true, muted: Boolean = false, video: Boolean = false,
@@ -139,5 +146,51 @@ class PresenceRulesTest {
         assertFalse(a.sameAs(activity(state(item(title = "Other")))))
         assertFalse(a.sameAs(activity(state(item(durationMs = null)))))
         assertFalse(a.sameAs(null))
+    }
+
+    @Test
+    fun noPartyAloneOrWithOnlyThisUser() {
+        // Only this user: no party, and the JSON has none.
+        val one = activity(state(presence = Presence(listening = 1)))!!
+        assertNull(one.party)
+        assertNull(one.toJson()["party"])
+        assertNull(activity(state(presence = Presence()))!!.party)
+        // Alone mode (the server's alone room, or the app's local one) never has a party, however counted.
+        assertNull(activity(state(presence = Presence(listening = 3), room = room.copy(alone = true)))!!.party)
+        assertNull(activity(state(presence = Presence(listening = 3), room = room.copy(id = LOCAL_ALONE_ROOM_ID)))!!.party)
+    }
+
+    @Test
+    fun withOthersThePartyIsTheRoomsListenerCountWithNoMaximum() {
+        // 1 listening + 1 in remote mode + 1 anonymous: 3, as the room list (the sidebar) counts them.
+        val a = activity(state(presence = Presence(listening = 1, remote = 1, anonymous = 1)))!!
+        assertEquals(3, a.party!!.size)
+        val party = a.toJson()["party"]!!.jsonObject
+        assertEquals(a.party!!.id, party["id"]!!.jsonPrimitive.content)
+        assertEquals(listOf(3, 0), party["size"]!!.jsonArray.map { it.jsonPrimitive.int })
+        assertEquals(2, activity(state(presence = Presence(listening = 2)))!!.party!!.size)
+        // A count change is a change of the status (sent through the throttled updates).
+        assertFalse(a.sameAs(activity(state(presence = Presence(listening = 4)))))
+        assertTrue(a.sameAs(activity(state(presence = Presence(listening = 3)))))
+    }
+
+    @Test
+    fun thePartyIdIsStableAndOpaque() {
+        val a = activity(state(presence = Presence(listening = 2)))!!
+        val id = a.party!!.id
+        assertEquals(id, activity(state(presence = Presence(listening = 5)), serverNow = 50_000.0)!!.party!!.id, "stable")
+        assertEquals(id, PresenceRules.partyId(origin, room.id))
+        assertEquals(id, PresenceRules.partyId("$origin/", room.id), "a trailing slash doesn't matter")
+        assertTrue(id.length in 2..128)
+        assertTrue(id.all { it in '0'..'9' || it in 'a'..'f' })
+        // Never the room's id, slug or name, anywhere in the status.
+        val json = a.toJson().toString()
+        for (secret in listOf(room.id, room.id.replace("-", ""), "secret-slug", "Secret room")) {
+            assertFalse(id.contains(secret, ignoreCase = true), secret)
+            assertFalse(json.contains(secret, ignoreCase = true), secret)
+        }
+        // Another room, or the same room on another server: another party.
+        assertNotEquals(id, PresenceRules.partyId(origin, "0193a5b2-7c4d-7e8f-9a0b-1c2d3e4f5a6c"))
+        assertNotEquals(id, activity(state(presence = Presence(listening = 2)), base = "https://other.example")!!.party!!.id)
     }
 }

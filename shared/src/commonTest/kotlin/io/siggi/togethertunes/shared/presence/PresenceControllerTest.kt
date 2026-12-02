@@ -12,6 +12,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -24,13 +25,19 @@ import kotlin.test.assertTrue
 class PresenceControllerTest {
     private val appId = "1576739349901606933"
 
-    private fun song(title: String = "Song", start: Long = 1_000_000) =
-        PresenceActivity(type = PresenceRules.LISTENING, details = title, state = "Band", startMs = start, endMs = start + 200_000)
+    private fun song(title: String = "Song", start: Long = 1_000_000, listeners: Int? = null) =
+        PresenceActivity(
+            type = PresenceRules.LISTENING, details = title, state = "Band", startMs = start, endMs = start + 200_000,
+            party = listeners?.let { PresenceParty("p".repeat(64), it) },
+        )
 
     /** A fake Discord on one of the sockets: answers the handshake, records every SET_ACTIVITY with its time. */
     private class FakeDiscord(val test: TestScope, var slot: Int = 3) : PresenceTransport {
         var running = true
         var refuseHandshake = false
+
+        /** Answers a status with a `party` with an error, as Discord does for one it won't take. */
+        var refuseParty = false
         val opened = mutableListOf<Int>()
         val activities = mutableListOf<Pair<Long, JsonObject?>>()
         val pongs = mutableListOf<String>()
@@ -82,7 +89,14 @@ class PresenceControllerTest {
                             val activity = args["activity"]
                             activities += test.testScheduler.currentTime to (if (activity is JsonNull) null else activity!!.jsonObject)
                             val nonce = p["nonce"]!!.jsonPrimitive.content
-                            send(IpcFrame(DiscordIpc.OP_FRAME, buildJsonObject { put("cmd", "SET_ACTIVITY"); put("nonce", nonce) }.toString()))
+                            if (refuseParty && activity is JsonObject && activity["party"] != null) {
+                                send(IpcFrame(DiscordIpc.OP_FRAME, buildJsonObject {
+                                    put("cmd", "SET_ACTIVITY"); put("evt", "ERROR"); put("nonce", nonce)
+                                    put("data", buildJsonObject { put("code", 4000); put("message", "child \"party\" fails") })
+                                }.toString()))
+                            } else {
+                                send(IpcFrame(DiscordIpc.OP_FRAME, buildJsonObject { put("cmd", "SET_ACTIVITY"); put("nonce", nonce) }.toString()))
+                            }
                         }
                         DiscordIpc.OP_PONG -> pongs += json
                     }
@@ -110,12 +124,16 @@ class PresenceControllerTest {
         val discord = FakeDiscord(test)
         val scope = CoroutineScope(StandardTestDispatcher(test.testScheduler))
         val store = store
-        val controller = PresenceController(appId(), discord, store, scope, pid = 4242, nowMs = { test.testScheduler.currentTime })
+        val logs = mutableListOf<String>()
+        val controller = PresenceController(appId(), discord, store, scope, pid = 4242, nowMs = { test.testScheduler.currentTime }, log = { logs += it })
 
         companion object {
             fun appId() = "1576739349901606933"
         }
     }
+
+    private fun sizes(d: FakeDiscord) =
+        d.activities.map { a -> a.second?.get("party")?.jsonObject?.get("size")?.jsonArray?.map { it.jsonPrimitive.content.toInt() } }
 
     private fun titles(d: FakeDiscord) = d.activities.map { it.second?.get("details")?.jsonPrimitive?.content }
 
@@ -306,5 +324,77 @@ class PresenceControllerTest {
         assertFalse(c.connected.value)
         assertTrue(env.discord.current!!.closed)
         env.scope.cancel()
+    }
+
+    @Test
+    fun aChangedListenerCountIsSentThroughTheThrottledUpdates() = runTest {
+        val env = Env(this, MemoryKeyValueStore(mapOf(PresenceController.SETTING_KEY to "on")))
+        val c = env.controller
+        c.show(song(listeners = 2))
+        c.start()
+        runCurrent()
+        assertEquals(listOf(listOf(2, 0)), sizes(env.discord))
+        // Someone joins 1 s later: sent once the 4 s are over, not before.
+        advanceTimeBy(1_000)
+        c.show(song(listeners = 3))
+        runCurrent()
+        assertEquals(1, env.discord.activities.size)
+        advanceTimeBy(3_001)
+        runCurrent()
+        assertEquals(listOf(listOf(2, 0), listOf(3, 0)), sizes(env.discord))
+        assertEquals(4_000L, env.discord.activities[1].first)
+        // Everyone else leaves: the status without a party.
+        advanceTimeBy(5_000)
+        c.show(song())
+        runCurrent()
+        assertEquals(listOf(listOf(2, 0), listOf(3, 0), null), sizes(env.discord))
+        env.scope.cancel()
+    }
+
+    @Test
+    fun aRefusedPartyIsResentWithoutItAndLeftOutUntilARestart() = runTest {
+        val env = Env(this, MemoryKeyValueStore(mapOf(PresenceController.SETTING_KEY to "on")))
+        val d = env.discord
+        d.refuseParty = true
+        val c = env.controller
+        c.show(song("A", listeners = 3))
+        c.start()
+        runCurrent()
+        // The refused one, then the same status without the party at once.
+        assertEquals(listOf<String?>("A", "A"), titles(d))
+        assertEquals(listOf(listOf(3, 0), null), sizes(d))
+        assertTrue(c.partyRefused)
+        assertTrue(env.logs.any { it.contains("without") }, env.logs.toString())
+        assertEquals("A", c.lastSent!!.details)
+        assertNull(c.lastSent!!.party)
+        // Later statuses (a new song, a new count) leave it out, also after Discord restarts.
+        advanceTimeBy(5_000)
+        c.show(song("B", listeners = 4))
+        runCurrent()
+        assertEquals(listOf(listOf(3, 0), null, null), sizes(d))
+        // Only the count changing isn't a change any more.
+        advanceTimeBy(5_000)
+        c.show(song("B", listeners = 5))
+        runCurrent()
+        assertEquals(3, d.activities.size)
+        d.quit()
+        advanceTimeBy(15_001)
+        runCurrent()
+        d.running = true
+        d.refuseParty = false
+        advanceTimeBy(15_001)
+        runCurrent()
+        assertTrue(c.connected.value)
+        assertEquals(listOf<String?>("A", "A", "B", "B"), titles(d))
+        assertNull(sizes(d).last())
+        // A new controller (the app restarted) tries the party again.
+        val again = Env(this, MemoryKeyValueStore(mapOf(PresenceController.SETTING_KEY to "on")))
+        again.controller.show(song("C", listeners = 2))
+        again.controller.start()
+        runCurrent()
+        assertEquals(listOf(listOf(2, 0)), sizes(again.discord))
+        assertFalse(again.controller.partyRefused)
+        env.scope.cancel()
+        again.scope.cancel()
     }
 }

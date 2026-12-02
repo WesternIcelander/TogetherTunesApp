@@ -62,6 +62,13 @@ class PresenceController(
     private var nonce = 0L
     private var closed = false
 
+    /**
+     * Discord refused a status with a party (the room's listener count): it is left out from then on, until the app
+     * restarts (a status without the count is better than none).
+     */
+    var partyRefused = false
+        private set
+
     /** The setting (shown in Settings on desktop). */
     val setting: StateFlow<PresenceSetting> = mutableSetting.asStateFlow()
 
@@ -200,7 +207,7 @@ class PresenceController(
                 if (sent != null) send(conn, null)
                 return
             }
-            val target = if (s == PresenceSetting.ON) desired.value else null
+            val target = (if (s == PresenceSetting.ON) desired.value else null)?.let { if (partyRefused) it.copy(party = null) else it }
             val due = if (!sentAny) target != null else if (target == null) sent != null else !target.sameAs(sent)
             if (due) {
                 val wait = sentAt + minIntervalMs - nowMs()
@@ -209,9 +216,16 @@ class PresenceController(
                     waitForChange(seen, wait)
                     continue
                 }
-                send(conn, target)
+                var shown = target
+                if (!send(conn, target) && target?.party != null) {
+                    // Refused with the party: the same status again without it, and no party until a restart.
+                    partyRefused = true
+                    log("Discord status: refused with the listener count, sent without it from now on") // not-ui
+                    shown = target.copy(party = null)
+                    send(conn, shown)
+                }
                 sentAny = true
-                sent = target
+                sent = shown
                 sentAt = nowMs()
                 continue
             }
@@ -219,26 +233,28 @@ class PresenceController(
         }
     }
 
-    /** Sends one `SET_ACTIVITY` and reads its reply. */
-    private suspend fun send(conn: PresenceConnection, activity: PresenceActivity?) = withContext(NonCancellable) {
+    /** Sends one `SET_ACTIVITY` and reads its reply; false when Discord answered with an error. */
+    private suspend fun send(conn: PresenceConnection, activity: PresenceActivity?): Boolean = withContext(NonCancellable) {
         val n = (++nonce).toString()
         DiscordIpc.write(conn, DiscordIpc.setActivity(pid, activity?.toJson(), n))
         lastSent = activity
         // The reply carries the nonce; a ping on the way is answered.
-        while (true) {
+        var accepted: Boolean? = null
+        while (accepted == null) {
             val frame = DiscordIpc.read(conn)
             when (frame.op) {
                 DiscordIpc.OP_FRAME -> {
                     val p = DiscordIpc.payload(frame)
                     if (DiscordIpc.field(p, "nonce") == n) {
-                        if (DiscordIpc.field(p, "evt") == "ERROR") log("Discord status: refused (${frame.json})") // not-ui
-                        return@withContext
+                        accepted = DiscordIpc.field(p, "evt") != "ERROR" // not-ui
+                        if (!accepted) log("Discord status: refused (${frame.json})") // not-ui
                     }
                 }
                 DiscordIpc.OP_PING -> DiscordIpc.write(conn, IpcFrame(DiscordIpc.OP_PONG, frame.json))
                 DiscordIpc.OP_CLOSE -> throw DiscordIpcClosed(frame.json)
             }
         }
+        accepted
     }
 
     companion object {
