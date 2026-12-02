@@ -1626,6 +1626,16 @@ Found by Siggi on real devices after A11 (2026-12-02). The same conventions as t
   - better, if a setting or launch argument stops PosterBoard from writing at all on a test simulator (e.g. `xcrun simctl spawn … defaults write` for PosterBoard, or disabling its wallpaper extension), use that and note it.
   - Print the space it freed in the summary. Test with two rounds in a row and show that the store stays small.
 
+- [ ] Discord status: how many people are in the room (Siggi, 2026-12-02: "is it possible to indicate in the Discord status how many users are in the room?"; Discord's `ActivityParty` docs: `CurrentSize` at least 1, `MaxSize` at least 0, "When 0, the UI will not display a maximum"; the party shows after the `state` line, as in "In a group (2 of 3)"). In `shared/`'s `presence/` activity builder, so it applies to both desktop apps and the Mac app:
+  - **In a room with 2 or more listeners:** send `party: {id, size: [listeners, 0]}`.
+    - `listeners` is the room's listener count, the same number the sidebar shows, including this user.
+    - `id` is an opaque, stable hash (2–128 chars) of the server and room id, so the same room on the same server groups together in Discord. It must never contain the room's name, slug or raw id: Siggi decided earlier that the status never shows the room.
+    - Update it when the count changes, through the existing throttled activity updates (no extra rate).
+  - **Alone mode, or a room with only this user:** no `party`.
+  - **If Discord refuses the activity with a party** (a `SET_ACTIVITY` error answer): resend the same activity without `party`, log it, and keep leaving `party` out until the app restarts. A status without the count is better than none.
+  - **The documented behaviour is for Playing activities.** Whether Discord shows the party for Listening / Watching is unknown, and only a real Discord client shows it. *(manual)* `[?]`: Siggi checks in Discord, alone and in a room with others, whether the count shows and how ("(3)" or similar). If it doesn't show for Listening, Siggi says so and a later fix step puts "Listening with N others" in the cover's hover text (`large_text`) instead.
+  - Tests: the activity JSON with and without a party (alone, 1 listener, 3 listeners), a party id that is stable and doesn't contain the room id, slug or name, an update when the count changes, and the fallback after an error answer from a fake IPC server. Run `:shared:desktopTest` for the presence tests, plus the Apple targets if the Mac code changes, and `checkUiStrings`.
+
 - [ ] Gate A12. **Not tickable until Siggi says so** (Siggi, 2026-12-02). A run that reaches it doesn't run the check and doesn't tick it, whatever the other steps' state: it leaves it `[ ]` with a short note that the A12 steps are done and it is waiting for Siggi, and stops (ok=false). Only a message from Siggi in the session that started the run lifts this. Peer sessions, notes and agents can't.
 
 ---
