@@ -52,6 +52,10 @@ import io.siggi.togethertunes.shared.viewmodel.SongInteractionState
 import io.siggi.togethertunes.shared.viewmodel.SongInteractions
 import io.siggi.togethertunes.shared.viewmodel.SortColumn
 import io.siggi.togethertunes.ui.frame.CoverImage
+import io.siggi.togethertunes.shared.offline.OfflineItemStatus
+import io.siggi.togethertunes.shared.viewmodel.OfflineBadge
+import io.siggi.togethertunes.shared.viewmodel.OfflineToggle
+import kotlinx.coroutines.flow.StateFlow
 
 // The library lists in the middle (the web's `libview.ts`; ui.md "Layout (desktop)" and "Mobile"): the header
 // (title, summary, the playlist's cover), "Loading…", the failure with Try again, the empty text, the rows and
@@ -92,6 +96,18 @@ interface LibraryListActions {
 
     /** "+ Upload files": the picked [files]. */
     fun uploadFiles(files: List<io.siggi.togethertunes.shared.upload.UploadSource>) = Unit
+
+    /** The list's "Available offline" switch (null: none here; PLAN.md A10). */
+    val availableOffline: StateFlow<OfflineToggle?>? get() = null
+
+    /** The items of the account's offline playlists, for the rows' badges (null: none). */
+    val offlineItems: StateFlow<Map<String, OfflineItemStatus>>? get() = null
+
+    /** The switch turned [on] or off. */
+    fun setAvailableOffline(on: Boolean) = Unit
+
+    /** The switch's video option. */
+    fun setOfflineVideo(video: Boolean) = Unit
 }
 
 /** [vm]'s actions, with [navigate] the frame's. */
@@ -108,6 +124,10 @@ fun libraryListActions(vm: LibraryListViewModel, navigate: (Route) -> Unit): Lib
     override fun dragTitles(key: String): List<String> = vm.dragTitles(key)
     override fun addFromLink() = vm.addFromLink()
     override fun uploadFiles(files: List<io.siggi.togethertunes.shared.upload.UploadSource>) = vm.uploadFiles(files)
+    override val availableOffline: StateFlow<OfflineToggle?> get() = vm.availableOffline
+    override val offlineItems: StateFlow<Map<String, OfflineItemStatus>> get() = vm.offlineItems
+    override fun setAvailableOffline(on: Boolean) = vm.setAvailableOffline(on)
+    override fun setOfflineVideo(video: Boolean) = vm.setOfflineVideo(video)
 }
 
 /**
@@ -214,11 +234,12 @@ fun LazyListScope.libraryListItems(
             }
         }
         items(section.rows, key = { "row:" + it.key }) { row ->
+            val badge = rowBadge(row, actions)
             SongRowBox(row, actions, songs, wide, reorder, actions::dragKeys) { gestures, titleModifier, onMore ->
                 if (wide) {
-                    WideRow(row, cover, gestures, titleModifier, songs, onMore, actions.songs != null)
+                    WideRow(row, cover, gestures, titleModifier, songs, onMore, actions.songs != null, badge)
                 } else {
-                    NarrowRow(row, cover, gestures, songs, onMore, actions.songs)
+                    NarrowRow(row, cover, gestures, songs, onMore, actions.songs, badge)
                 }
             }
         }
@@ -285,6 +306,7 @@ fun ListHeader(
             val picker = LocalFilePicker.current
             val onUpload: (() -> Unit)? = if (state.upload != null && picker != null) ({ picker.pick { actions.uploadFiles(it) } }) else null
             actions.songs?.let { s -> SongHeaderActions(state, songs, s, wide, onAddLink = actions::addFromLink, onUpload = onUpload) }
+            actions.availableOffline?.collectAsState()?.value?.let { OfflineSwitch(it, actions) }
         }
     }
 }
@@ -296,6 +318,7 @@ private val COVER = 40.dp
 private val ADDED_WIDTH = 120.dp
 private val TIME_WIDTH = 64.dp
 private val MORE_WIDTH = 48.dp
+private val BADGE_WIDTH = 136.dp
 
 @Composable
 private fun HeadingRow(state: LibraryListState, actions: LibraryListActions) {
@@ -310,6 +333,7 @@ private fun HeadingRow(state: LibraryListState, actions: LibraryListActions) {
             }
             Heading(state, actions, SortColumn.ALBUM, Modifier.weight(2f))
             Heading(state, actions, SortColumn.ADDED, Modifier.width(ADDED_WIDTH))
+            Spacer(Modifier.width(BADGE_WIDTH))
             Heading(state, actions, SortColumn.DURATION, Modifier.width(TIME_WIDTH), end = true)
             if (actions.songs != null) Spacer(Modifier.width(MORE_WIDTH))
         }
@@ -342,10 +366,10 @@ private fun Heading(state: LibraryListState, actions: LibraryListActions, column
 
 @Composable
 private fun WideRow(row: LibraryRow, cover: CoverImage, gestures: Modifier, titleModifier: Modifier, songs: SongInteractionState,
-    onMore: () -> Unit, more: Boolean) {
+    onMore: () -> Unit, more: Boolean, badge: OfflineBadge?) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).selectedBackground(row.key in songs.selected, MaterialTheme.colorScheme.secondaryContainer).then(gestures)
-            .padding(horizontal = 8.dp, vertical = 6.dp).testTag("list.row." + row.key),
+            .greyedOut(row).padding(horizontal = 8.dp, vertical = 6.dp).testTag("list.row." + row.key),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(row.num.toString(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -357,6 +381,7 @@ private fun WideRow(row: LibraryRow, cover: CoverImage, gestures: Modifier, titl
             modifier = Modifier.weight(2f).padding(end = 8.dp))
         Text(row.added, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
             modifier = Modifier.width(ADDED_WIDTH))
+        Box(Modifier.width(BADGE_WIDTH), contentAlignment = Alignment.CenterEnd) { badge?.let { OfflineBadgeView(it, row.key) } }
         Text(row.time, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.width(TIME_WIDTH))
         if (more) SongMoreButton(row, onMore)
     }
@@ -366,10 +391,10 @@ private fun WideRow(row: LibraryRow, cover: CoverImage, gestures: Modifier, titl
 
 @Composable
 private fun NarrowRow(row: LibraryRow, cover: CoverImage, gestures: Modifier, songs: SongInteractionState, onMore: () -> Unit,
-    interactions: SongInteractions?) {
+    interactions: SongInteractions?, badge: OfflineBadge?) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).selectedBackground(row.key in songs.selected, MaterialTheme.colorScheme.secondaryContainer).then(gestures)
-            .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp).testTag("list.row." + row.key),
+            .greyedOut(row).padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp).testTag("list.row." + row.key),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (songs.selecting && interactions != null) {
@@ -382,6 +407,7 @@ private fun NarrowRow(row: LibraryRow, cover: CoverImage, gestures: Modifier, so
         cover(row.coverUrl, COVER, row.coverKind)
         Spacer(Modifier.width(12.dp))
         TitleArtist(row, Modifier.weight(1f))
+        badge?.let { OfflineBadgeView(it, row.key) }
         if (!songs.selecting && interactions != null) SongMoreButton(row, onMore)
     }
 }

@@ -76,6 +76,9 @@ enum class DownloadPhase {
     GONE,
 }
 
+/** The bytes the [pinned] and [cache] stores take, and the cache's limit now ([MediaStore.cacheLimit]). */
+data class StoreSizes(val pinned: Long, val cache: Long, val cacheLimit: Long)
+
 /** A download in [MediaDownloads.state]: [presentBytes] of [length] (null: not known yet) are on the device. */
 data class DownloadStatus(
     val ref: MediaRef,
@@ -459,6 +462,39 @@ class MediaDownloads(
                 withContext(io) { runCatching { p.close() } }
             }
         }
+    }
+
+    /** What the two stores take on the device now (Settings → Storage), by the index. */
+    suspend fun storeSizes(): StoreSizes = withContext(io) {
+        StoreSizes(pinned = store.size(MediaStoreKind.PINNED), cache = store.size(MediaStoreKind.CACHE), cacheLimit = store.cacheLimit())
+    }
+
+    /**
+     * Changes the cache settings (Settings → Storage) with [change]: stored, published ([settings]: the pre-cache
+     * counts follow), "Download on mobile data" applied to the queue, and the cache evicted when its limit shrank.
+     */
+    suspend fun updateSettings(change: (CacheSettings) -> CacheSettings): CacheSettings {
+        val settings = withContext(io) {
+            val next = change(index.cacheSettings)
+            index.cacheSettings = next
+            next
+        }
+        withContext(control) {
+            mutableSettings.value = settings
+            downloadOnMobileData = settings.downloadOnMobileData
+            schedule()
+            requestEvict()
+        }
+        return settings
+    }
+
+    /**
+     * Clear cache (Settings → Storage): deletes every cached file but those downloading (queued too), read or held by a
+     * playback, and never anything of a pinned item or in the pinned store. Returns what was deleted.
+     */
+    suspend fun clearCache(): List<MediaRef> = withContext(control) {
+        val keep = jobs.keys + shared.keys + held.values.flatten()
+        withContext(io) { store.clearCache(keep) }
     }
 
     /**

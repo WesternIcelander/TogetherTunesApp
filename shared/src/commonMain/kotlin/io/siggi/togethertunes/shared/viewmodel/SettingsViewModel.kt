@@ -28,6 +28,9 @@ enum class SettingsTab(val label: String, val section: String) {
     ACCOUNT("Account", "account"), // not-ui (section)
     SESSIONS("Sessions", "sessions"), // not-ui (section)
     INVITES("Invites", Route.INVITES),
+
+    /** This device's offline storage (the app's own; PLAN.md A10): only where the frame has [SettingsViewModel.storage]. */
+    STORAGE(StorageRules.TAB, "storage"), // not-ui (section)
 }
 
 /** Settings → Preferences. */
@@ -180,6 +183,8 @@ class SettingsViewModel(
     private val api: SettingsApi,
     private val scope: CoroutineScope,
     private val host: SettingsHost,
+    /** Settings → Storage (null: no offline storage here, no tab). */
+    val storage: StorageViewModel? = null,
 ) {
     private val mutable = MutableStateFlow(SettingsState())
 
@@ -232,6 +237,8 @@ class SettingsViewModel(
     private fun show(tab: SettingsTab) {
         update { it.copy(tab = tab) }
         redraw()
+        // The sizes are read each time the tab shows.
+        if (tab == SettingsTab.STORAGE) storage?.let { it.start(); it.refresh() }
         if (!tabsLoaded.add(tab)) {
             // Back on Account: a login may have been linked in the browser meanwhile.
             if (tab == SettingsTab.ACCOUNT) loadIdentities()
@@ -242,12 +249,14 @@ class SettingsViewModel(
             SettingsTab.SESSIONS -> loadSessions(reset = true)
             SettingsTab.INVITES -> loadInvites(reset = true)
             SettingsTab.PREFERENCES -> Unit
+            SettingsTab.STORAGE -> Unit
         }
     }
 
     private fun tabs(): List<SettingsTab> {
         val me = host.me
-        return if (me != null && canInvite(me)) SettingsTab.entries else SettingsTab.entries - SettingsTab.INVITES
+        val all = if (storage != null) SettingsTab.entries else SettingsTab.entries - SettingsTab.STORAGE
+        return if (me != null && canInvite(me)) all else all - SettingsTab.INVITES
     }
 
     // ---- Preferences ----

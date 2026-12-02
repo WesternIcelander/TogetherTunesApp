@@ -186,7 +186,8 @@ fun NarrowFrame(
     items: ItemPages? = null,
     manage: ManageRooms? = null,
 ) {
-    CompositionLocalProvider(LocalPlayingSong provides state.playing) {
+    val availability = actions.availability?.collectAsState()?.value ?: io.siggi.togethertunes.shared.offline.Availability.ONLINE
+    CompositionLocalProvider(LocalPlayingSong provides state.playing, io.siggi.togethertunes.ui.LocalDeviceAvailability provides availability) {
         NarrowFrameBody(state, progress, nav, actions, video, modifier, cover, lists, items, manage)
     }
 }
@@ -226,6 +227,7 @@ private fun NarrowFrameBody(
         Column(Modifier.fillMaxSize()) {
             TopBar(nav, title, titleShown, searchBar, actions, cover)
             HorizontalDivider()
+            ConnectionBanner(state.connection, actions::switchToAlone)
             RoomSubTabs(nav, state, actions)
             Box(Modifier.weight(1f).fillMaxWidth().testTag("narrow.screen")) {
                 NarrowScreen(top, title, state, progress, list, actions, video, cover, listVm, listState, itemVm, manageVm)

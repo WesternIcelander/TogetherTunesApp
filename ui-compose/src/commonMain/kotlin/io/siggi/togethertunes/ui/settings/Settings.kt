@@ -77,6 +77,8 @@ import io.siggi.togethertunes.shared.viewmodel.SettingsRules as R
 import io.siggi.togethertunes.shared.viewmodel.SettingsTab
 import io.siggi.togethertunes.shared.viewmodel.SettingsViewModel
 import io.siggi.togethertunes.shared.viewmodel.SliderState
+import io.siggi.togethertunes.shared.viewmodel.StorageRules
+import io.siggi.togethertunes.shared.viewmodel.StorageViewModel
 import io.siggi.togethertunes.ui.frame.CoverImage
 import io.siggi.togethertunes.ui.frame.UserAvatar
 import io.siggi.togethertunes.ui.library.LocalItemToolsEnv
@@ -120,6 +122,7 @@ fun SettingsContent(vm: SettingsViewModel, cover: CoverImage, wide: Boolean) {
             SettingsTab.ACCOUNT -> AccountView(s.account, vm, cover)
             SettingsTab.SESSIONS -> SessionsView(s.sessions, vm)
             SettingsTab.INVITES -> InvitesView(s.invites, vm)
+            SettingsTab.STORAGE -> vm.storage?.let { StorageView(it) }
         }
     }
     SettingsDialogs(s.dialog, vm)
@@ -559,6 +562,55 @@ private fun PasswordField(value: String, onChange: (String) -> Unit, label: Stri
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
         modifier = Modifier.fillMaxWidth().testTag(tag),
     )
+}
+
+// ---- Storage (this device's; PLAN.md A10) ----
+
+@Composable
+private fun StorageView(vm: StorageViewModel) {
+    val p by vm.state.collectAsState()
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.testTag("settings.storage")) {
+        if (!p.available) {
+            Muted(FrameViewModel.LOADING, "settings.storage.loading")
+            return
+        }
+        Field {
+            SectionTitle(StorageRules.OFFLINE)
+            Text(p.pinnedText, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("settings.storage.pinned"))
+            Small(StorageRules.OFFLINE_HINT)
+        }
+        Field {
+            SectionTitle(StorageRules.CACHE)
+            Text(p.cacheText, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("settings.storage.cache"))
+            Small(StorageRules.CACHE_HINT)
+            Choice(StorageRules.CACHE_LIMIT, p.cacheLimitOptions, p.cacheLimit, "settings.storage.limit", vm::setCacheLimit)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton(onClick = vm::clearCache, enabled = !p.clearing, modifier = Modifier.testTag("settings.storage.clear")) {
+                    Text(StorageRules.CLEAR_CACHE)
+                }
+            }
+            Small(StorageRules.CLEAR_CACHE_HINT)
+        }
+        Field {
+            Choice(StorageRules.PRECACHE_UNMETERED, p.precacheUnmeteredOptions, p.precacheUnmetered, "settings.storage.precacheUnmetered", vm::setPrecacheUnmetered)
+            Choice(StorageRules.PRECACHE_METERED, p.precacheMeteredOptions, p.precacheMetered, "settings.storage.precacheMetered", vm::setPrecacheMetered)
+            Small(StorageRules.PRECACHE_HINT)
+        }
+        Field {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Switch(
+                    checked = p.settings.downloadOnMobileData,
+                    onCheckedChange = vm::setDownloadOnMobileData,
+                    modifier = Modifier.semantics { contentDescription = StorageRules.DOWNLOAD_ON_MOBILE_DATA }.testTag("settings.storage.mobileData"),
+                )
+                Spacer(Modifier.width(12.dp))
+                Text(StorageRules.DOWNLOAD_ON_MOBILE_DATA)
+            }
+            Small(StorageRules.DOWNLOAD_ON_MOBILE_DATA_HINT)
+        }
+        p.status?.let { Muted(it, "settings.storage.status") }
+        p.error?.let { ErrorLine(it, "settings.storage.error") }
+    }
 }
 
 // ---- Parts ----

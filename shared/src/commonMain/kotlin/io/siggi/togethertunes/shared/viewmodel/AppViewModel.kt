@@ -841,6 +841,8 @@ class AppViewModel(
             offlinePlaylists = offlinePlaylists,
             offline = session.reachability.offline,
             availability = avail.state,
+            downloads = if (media != null && offline != null) downloads else null,
+            onCacheCleared = { avail.refresh() },
         )
         mutableInUse.value = shown
         mutableScreen.value = AppScreen.Frame(frame, server?.name.orEmpty())

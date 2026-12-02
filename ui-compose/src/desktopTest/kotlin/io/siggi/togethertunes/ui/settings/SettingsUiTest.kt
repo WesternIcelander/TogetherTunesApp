@@ -5,9 +5,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -53,6 +57,7 @@ import kotlinx.serialization.json.JsonObject
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
 import org.jetbrains.skia.Surface
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -272,5 +277,88 @@ class SettingsUiTest {
         waitForIdle()
         onNodeWithTag("settings").assertExists()
         env.scope.cancel()
+    }
+
+    @Test
+    fun theStorageTabShowsTheSizesSettingsAndClearsTheCache() = runDesktopComposeUiTest(width = 1000, height = 1200) {
+        val dir = java.nio.file.Files.createTempDirectory("tt-storage").toFile()
+        val index = io.siggi.togethertunes.shared.offline.OfflineStore(
+            io.siggi.togethertunes.shared.offline.JdbcOfflineDriverFactory().open(File(dir, "offline.db").path),
+        )
+        val store = io.siggi.togethertunes.shared.offline.MediaStore(
+            io.siggi.togethertunes.shared.offline.platformMediaFileSystem(), File(dir, "pinned").path, File(dir, "cache").path, index,
+        )
+        fun put(ref: io.siggi.togethertunes.shared.offline.MediaRef, size: Int) {
+            val partial = store.openPartial(ref, size.toLong())
+            partial.write(0, ByteArray(size) { it.toByte() })
+            store.completePartial(ref, partial)
+        }
+        val pinned = io.siggi.togethertunes.shared.offline.MediaRef("a", 1, "audio.m4a")
+        val cached = io.siggi.togethertunes.shared.offline.MediaRef("b", 1, "audio.m4a")
+        put(pinned, 3 shl 20)
+        put(cached, 2 shl 20)
+        index.pin("a", "p1")
+        store.moveTo(pinned, io.siggi.togethertunes.shared.offline.MediaStoreKind.PINNED)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val source = object : io.siggi.togethertunes.shared.offline.MediaDownloadSource {
+            override suspend fun <R> fetch(ref: io.siggi.togethertunes.shared.offline.MediaRef, from: Long, to: Long?, background: Boolean,
+                handle: suspend (io.siggi.togethertunes.shared.api.MediaResponse) -> R): R = throw java.io.IOException("offline")
+            override suspend fun currentVersion(itemId: String): io.siggi.togethertunes.shared.offline.ItemVersion? = null
+        }
+        val downloads = io.siggi.togethertunes.shared.offline.MediaDownloads(
+            store, index, source, io.siggi.togethertunes.shared.offline.FixedNetworkMonitor(), scope,
+        )
+        downloads.start()
+        var cleared = 0
+        val storage = io.siggi.togethertunes.shared.viewmodel.StorageViewModel(kotlinx.coroutines.flow.MutableStateFlow(downloads), scope) { cleared++ }
+        val env = Env()
+        val vm = SettingsViewModel(env.api, env.scope, env.host, storage = storage)
+        setContent { TogetherTunesTheme { SettingsContent(vm, { _, _, _ -> }, wide = true) } }
+        vm.hostChanged()
+        waitForIdle()
+        onNodeWithTag("settings.tab.STORAGE").performClick()
+        waitUntil(timeoutMillis = 5_000) { storage.state.value.cacheBytes != null }
+        waitForIdle()
+        onNodeWithTag("settings.storage.pinned").assertTextContains("3 MB")
+        onNodeWithTag("settings.storage.cache").assertTextContains("2 MB of 2 GB")
+        onNodeWithTag("settings.storage.limit").assertTextContains("2 GB")
+        onNodeWithTag("settings.storage.precacheUnmetered").assertTextContains("3 songs")
+        onNodeWithTag("settings.storage.precacheMetered").assertTextContains("1 song")
+        onNodeWithTag("settings.storage.mobileData").assertIsOff()
+        screenshot("a10-settings-storage.png")
+
+        onNodeWithTag("settings.storage.limit").performClick()
+        onNodeWithTag("settings.storage.limit.${5L shl 30}").performClick()
+        onNodeWithTag("settings.storage.precacheMetered").performClick()
+        onNodeWithTag("settings.storage.precacheMetered.0").performClick()
+        onNodeWithTag("settings.storage.mobileData").performClick()
+        waitUntil(timeoutMillis = 5_000) { index.cacheSettings.downloadOnMobileData && index.cacheSettings.precacheMetered == 0 }
+        assertEquals(5L shl 30, index.cacheSettings.maxBytes)
+        waitForIdle()
+        onNodeWithTag("settings.storage.limit").assertTextContains("5 GB")
+        onNodeWithTag("settings.storage.precacheMetered").assertTextContains("Off")
+        onNodeWithTag("settings.storage.mobileData").assertIsOn()
+
+        onNodeWithTag("settings.storage.clear").performClick()
+        waitUntil(timeoutMillis = 5_000) { storage.state.value.status == io.siggi.togethertunes.shared.viewmodel.StorageRules.CLEARED && storage.state.value.cacheBytes == 0L }
+        waitForIdle()
+        onNodeWithTag("settings.storage.cache").assertTextContains("0 kB of 5 GB")
+        onNodeWithTag("settings.storage.pinned").assertTextContains("3 MB")
+        onNodeWithTag("settings.storage.status").assertTextContains("Cache cleared.")
+        assertEquals(1, cleared)
+        assertNotNull(store.local(pinned), "Clear cache never touches what's available offline")
+        assertEquals(null, store.local(cached))
+
+        storage.close()
+        downloads.close()
+        scope.cancel()
+        env.scope.cancel()
+        index.close()
+        dir.deleteRecursively()
+    }
+
+    private fun androidx.compose.ui.test.DesktopComposeUiTest.screenshot(name: String) {
+        val out = System.getProperty("screenshots.dir") ?: System.getenv("SCREENSHOTS_DIR") ?: return
+        javax.imageio.ImageIO.write(captureToImage().toAwtImage(), "png", File(out, name))
     }
 }

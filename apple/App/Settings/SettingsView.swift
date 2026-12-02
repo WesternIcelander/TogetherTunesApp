@@ -29,7 +29,7 @@ struct SettingsScreen: View {
             #endif
             Section {
                 Picker("", selection: Binding(get: { s.tab }, set: { t in settings.run { $0.selectTab(tab: t) } })) {
-                    ForEach(s.tabs, id: \.self) { t in
+                    ForEach(s.tabs.filter { $0 != .storage }, id: \.self) { t in
                         Text(t.label).tag(t)
                     }
                 }
@@ -74,7 +74,8 @@ private struct SettingsWindowTabs: View {
     var body: some View {
         let s = settings.state
         TabView(selection: Binding(get: { s.tab }, set: { t in settings.run { $0.selectTab(tab: t) } })) {
-            ForEach(s.tabs, id: \.self) { t in
+            // Storage is drawn by the SwiftUI offline step (PLAN.md A10 "Offline UI, SwiftUI"); not shown until then.
+            ForEach(s.tabs.filter { $0 != .storage }, id: \.self) { t in
                 Form {
                     SettingsTabContent(settings: settings, frame: frame, tab: t)
                 }
@@ -98,6 +99,7 @@ private struct SettingsWindowTabs: View {
         case .account: return "person.crop.circle"
         case .sessions: return "laptopcomputer.and.iphone"
         case .invites: return "envelope"
+        case .storage: return "internaldrive"
         }
     }
 }
@@ -116,6 +118,7 @@ private struct SettingsTabContent: View {
         case .account: AccountSections(a: s.account, settings: settings, headers: frame.imageHeaders)
         case .sessions: SessionsSections(p: s.sessions, settings: settings)
         case .invites: InvitesSections(p: s.invites, settings: settings)
+        case .storage: EmptyView()
         }
     }
 }

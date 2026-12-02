@@ -335,10 +335,25 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun theStorageTabShowsWhereTheFrameHasOfflineStorage() = runTest {
+        val api = FakeApi()
+        val host = Host(api)
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler))
+        val storage = StorageViewModel(kotlinx.coroutines.flow.MutableStateFlow(null), scope)
+        val vm = SettingsViewModel(api, scope, host, storage = storage)
+        vm.hostChanged()
+        assertEquals(SettingsTab.entries, vm.state.value.tabs)
+        vm.open("storage")
+        assertEquals(SettingsTab.STORAGE, vm.state.value.tab)
+        assertFalse(storage.state.value.available, "no downloads yet: Loading…")
+        storage.close()
+    }
+
+    @Test
     fun invitesCreateShowsTheLinkOnceRevokeAndTheTab() = runTest {
         val env = Env(this)
         env.vm.hostChanged()
-        assertEquals(SettingsTab.entries, env.s.tabs)
+        assertEquals(SettingsTab.entries - SettingsTab.STORAGE, env.s.tabs, "no Storage tab without offline storage")
         env.api.invitePages[null] = CursorPage(listOf(Invite("old", "used", 1, 2, "for Bob", usedBy = Actor("user", "u2", "Bob"))))
         env.vm.open(Route.INVITES)
         assertEquals(SettingsTab.INVITES, env.s.tab)

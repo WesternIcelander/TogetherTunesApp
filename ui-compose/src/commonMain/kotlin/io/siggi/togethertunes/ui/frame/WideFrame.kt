@@ -3,6 +3,7 @@ package io.siggi.togethertunes.ui.frame
 import io.siggi.togethertunes.ui.icons.AppLogo
 import androidx.compose.runtime.CompositionLocalProvider
 import io.siggi.togethertunes.ui.LocalPlayingSong
+import io.siggi.togethertunes.ui.LocalDeviceAvailability
 import io.siggi.togethertunes.ui.LocalTTColours
 import io.siggi.togethertunes.ui.icons.TTIcon
 import io.siggi.togethertunes.ui.icons.MissingCover
@@ -231,6 +232,12 @@ interface FrameActions {
 
     /** A playback key nobody inside used ([io.siggi.togethertunes.shared.viewmodel.PlaybackKeys]); true: it did something. */
     fun playbackKey(key: io.siggi.togethertunes.shared.viewmodel.PlaybackKey): Boolean = false
+
+    /** What can play on this device now (PLAN.md A10; null: everything, always online). */
+    val availability: kotlinx.coroutines.flow.StateFlow<io.siggi.togethertunes.shared.offline.Availability>? get() = null
+
+    /** "Switch to alone mode" while the room plays its fork (the connection lost). */
+    fun switchToAlone() {}
 }
 
 /** [vm]'s actions. */
@@ -276,6 +283,8 @@ fun frameActions(vm: FrameViewModel): FrameActions = object : FrameActions {
     override val encodes: io.siggi.togethertunes.shared.viewmodel.EncodesViewModel? get() = vm.encodes
     override val admin: io.siggi.togethertunes.shared.viewmodel.AdminViewModel? get() = vm.admin
     override fun playbackKey(key: io.siggi.togethertunes.shared.viewmodel.PlaybackKey): Boolean = vm.playbackKey(key)
+    override val availability get() = vm.availability
+    override fun switchToAlone() = vm.switchToAlone()
 }
 
 /**
@@ -319,7 +328,8 @@ fun WideFrame(
     items: ItemPages? = null,
     manage: ManageRooms? = null,
 ) {
-    CompositionLocalProvider(LocalPlayingSong provides state.playing) {
+    val availability = actions.availability?.collectAsState()?.value ?: io.siggi.togethertunes.shared.offline.Availability.ONLINE
+    CompositionLocalProvider(LocalPlayingSong provides state.playing, LocalDeviceAvailability provides availability) {
         WideFrameBody(state, progress, route, actions, video, modifier, cover, lists, items, manage)
     }
 }
@@ -353,6 +363,7 @@ private fun WideFrameBody(
             Column(Modifier.fillMaxSize()) {
                 Header(state, route, actions, cover)
                 HorizontalDivider()
+                ConnectionBanner(state.connection, actions::switchToAlone)
                 Row(Modifier.weight(1f).fillMaxWidth()) {
                     if (wide) {
                         Sidebar(state.sidebar, actions, Modifier.width(SIDEBAR_WIDTH).fillMaxHeight())

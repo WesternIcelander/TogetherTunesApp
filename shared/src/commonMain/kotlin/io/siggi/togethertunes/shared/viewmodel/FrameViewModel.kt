@@ -392,6 +392,10 @@ class FrameViewModel(
     private val offlineBannerMs: Long = OFFLINE_BANNER_DELAY_MS,
     /** What can play on this device now (PLAN.md A10 "Alone mode offline"); null: everything, always online. */
     availability: StateFlow<io.siggi.togethertunes.shared.offline.Availability>? = null,
+    /** The account's download manager, for Settings → Storage (null: no offline storage, no Storage tab). */
+    downloads: StateFlow<io.siggi.togethertunes.shared.offline.MediaDownloads?>? = null,
+    /** After Clear cache: what can play offline is read again. */
+    onCacheCleared: () -> Unit = {},
 ) {
     /**
      * What can play on this device now: while offline, the lists grey out songs without a local copy
@@ -423,7 +427,9 @@ class FrameViewModel(
     private var debugMode = false
 
     /** The user settings (Preferences, Account, Sessions, Invites), or null without a [SettingsApi]. */
-    val settings: SettingsViewModel? = settingsApi?.let { SettingsViewModel(it, scope, settingsHost()) }
+    val settings: SettingsViewModel? = settingsApi?.let {
+        SettingsViewModel(it, scope, settingsHost(), storage = downloads?.let { d -> StorageViewModel(d, scope, onCacheCleared) })
+    }
 
     /** The Encodes screen (the encode jobs of the user's library items), or null without a [JobsApi]. */
     val encodes: EncodesViewModel? = jobsApi?.let { EncodesViewModel(it, scope) }
@@ -615,6 +621,7 @@ class FrameViewModel(
         mutableMediaSession.value = SessionPlan.EMPTY
         mutablePresence.value = null
         roomsList.close()
+        settings?.storage?.close()
         addLink?.cancel()
         uploads?.stop()
         searchDrop?.stop()

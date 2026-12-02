@@ -68,6 +68,12 @@ data class TTColours(
 /** The song playing for this user ([FrameState.playing]): its titles in the lists are drawn in the accent. */
 val LocalPlayingSong = staticCompositionLocalOf<PlayingSong?> { null }
 
+/**
+ * What can play on this device now (PLAN.md A10): offline, the lists grey out songs without a local copy, and the rows'
+ * cached badges read its local copies. The frames provide the frame's.
+ */
+val LocalDeviceAvailability = staticCompositionLocalOf { io.siggi.togethertunes.shared.offline.Availability.ONLINE }
+
 /** The colour of a song title in a list: the accent when [LocalPlayingSong] marks the row, else the text colour around. */
 @Composable
 fun songTitleColor(itemId: String, entryId: String? = null, text: Color = Color.Unspecified): Color =

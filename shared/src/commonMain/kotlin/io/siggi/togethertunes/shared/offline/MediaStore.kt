@@ -291,12 +291,16 @@ class MediaStore(
         return evicted
     }
 
-    /** Clear cache: deletes every cached file but [keep] (never touches the pinned store). */
+    /**
+     * Clear cache: deletes every cached file but [keep] and the files of pinned items (as [evict]; never touches the
+     * pinned store).
+     */
     fun clearCache(keep: Set<MediaRef> = emptySet()): List<MediaRef> {
+        val pinned = index.pinnedItems().toSet()
         val cleared = ArrayList<MediaRef>()
         for (row in index.mediaFilesLeastRecentlyPlayed(MediaStoreKind.CACHE)) {
             val ref = MediaRef(row.itemId, row.mediaVersion, row.fileName)
-            if (ref in keep) continue
+            if (ref in keep || row.itemId in pinned) continue
             delete(ref)
             cleared += ref
         }
