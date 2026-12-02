@@ -3,6 +3,8 @@ import SwiftUI
 
 let SR = SettingsRules.shared
 let CF = ColourFields.shared
+/// Settings → Storage's texts (shared).
+let STR = StorageRules.shared
 
 /// The user settings for SwiftUI: the shared `SettingsViewModel` and its state, plus the crop dialog's picture (the
 /// picture chosen, until it is saved or cancelled). One per frame; the wide middle, the narrow Account tab and the
@@ -18,10 +20,13 @@ final class SettingsModel: ObservableObject {
     @Published var legacyPhotoPicker = false
     /// The file dialog shows.
     @Published var fileImporter = false
+    /// Settings → Storage (nil: no offline storage here, no tab).
+    let storage: StorageModel?
     private var task: Task<Void, Never>?
 
     init(vm: SettingsViewModel) {
         self.vm = vm
+        storage = vm.storage.map { StorageModel(vm: $0) }
         state = vm.state.value
         task = Task { [weak self, vm] in
             // The newest state, not the one emitted (a typed field keeps its text).
@@ -106,4 +111,28 @@ final class SettingsModel: ObservableObject {
 struct CroppingPicture: Identifiable {
     let id = UUID()
     let image: CGImage
+}
+
+/// Settings → Storage for SwiftUI: the shared `StorageViewModel` and its state (this device's offline storage).
+@MainActor
+final class StorageModel: ObservableObject {
+    let vm: StorageViewModel
+    @Published private(set) var state: StoragePane
+    private var task: Task<Void, Never>?
+
+    init(vm: StorageViewModel) {
+        self.vm = vm
+        state = vm.state.value
+        task = Task { [weak self, vm] in
+            for await _ in vm.state { self?.state = vm.state.value }
+        }
+    }
+
+    /// Calls `action` on the view model and takes its state at once.
+    func run(_ action: (StorageViewModel) -> Void) {
+        action(vm)
+        state = vm.state.value
+    }
+
+    deinit { task?.cancel() }
 }

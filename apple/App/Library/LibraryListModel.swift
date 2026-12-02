@@ -24,6 +24,10 @@ final class LibraryListModel: ObservableObject {
     @Published private(set) var songs: SongInteractionState
     /// The search screen's Online results (`Route.Search` with a query), else nil.
     @Published private(set) var online: OnlineResultsModel?
+    /// The list's "Available offline" switch (an own playlist or Liked Songs; PLAN.md A10), else nil.
+    @Published private(set) var offlineToggle: OfflineToggle?
+    /// The items of the account's offline playlists, for the rows' badges.
+    @Published private(set) var offlineItems: [String: OfflineItemStatus] = [:]
     private var tasks: [Task<Void, Never>] = []
 
     /// `route` must be a library list (`isLibraryList`).
@@ -55,12 +59,20 @@ final class LibraryListModel: ObservableObject {
     private func observe() {
         for t in tasks { t.cancel() }
         let vm = viewModel
+        offlineToggle = vm.availableOffline.value
+        offlineItems = vm.offlineItems.value
         tasks = [
             Task { [weak self] in
                 for await s in vm.state { self?.state = s }
             },
             Task { [weak self] in
                 for await s in vm.songs.state { self?.songs = s }
+            },
+            Task { [weak self] in
+                for await t in vm.availableOffline { self?.offlineToggle = t }
+            },
+            Task { [weak self] in
+                for await i in vm.offlineItems { self?.offlineItems = i }
             },
         ]
     }

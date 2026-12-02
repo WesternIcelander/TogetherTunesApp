@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 import PhotosUI
 #endif
 
-// The user settings (the web's `/account/`; ui.md): the tabs Preferences | Account | Sessions | Invites, drawn from the
+// The user settings (the web's `/account/`; ui.md): the tabs Preferences | Account | Sessions | Invites | Storage (this device's), drawn from the
 // shared SettingsViewModel as a native `Form` (grouped sections, menu pickers, toggles, sliders; sheets for the
 // password, delete account and crop questions). The wide layout shows them in the middle (the account menu's Settings
 // and Invites), the narrow one as the Account tab's screen, and the Mac also in its Settings window (⌘,).
@@ -29,7 +29,7 @@ struct SettingsScreen: View {
             #endif
             Section {
                 Picker("", selection: Binding(get: { s.tab }, set: { t in settings.run { $0.selectTab(tab: t) } })) {
-                    ForEach(s.tabs.filter { $0 != .storage }, id: \.self) { t in
+                    ForEach(s.tabs, id: \.self) { t in
                         Text(t.label).tag(t)
                     }
                 }
@@ -74,8 +74,7 @@ private struct SettingsWindowTabs: View {
     var body: some View {
         let s = settings.state
         TabView(selection: Binding(get: { s.tab }, set: { t in settings.run { $0.selectTab(tab: t) } })) {
-            // Storage is drawn by the SwiftUI offline step (PLAN.md A10 "Offline UI, SwiftUI"); not shown until then.
-            ForEach(s.tabs.filter { $0 != .storage }, id: \.self) { t in
+            ForEach(s.tabs, id: \.self) { t in
                 Form {
                     SettingsTabContent(settings: settings, frame: frame, tab: t)
                 }
@@ -118,7 +117,8 @@ private struct SettingsTabContent: View {
         case .account: AccountSections(a: s.account, settings: settings, headers: frame.imageHeaders)
         case .sessions: SessionsSections(p: s.sessions, settings: settings)
         case .invites: InvitesSections(p: s.invites, settings: settings)
-        case .storage: EmptyView()
+        case .storage:
+            if let storage = settings.storage { StorageSections(storage: storage) }
         }
     }
 }
@@ -789,6 +789,59 @@ private struct SettingsQuestionSheet: View {
                 .interactiveDismissDisabled(q.busy)
             case .removePicture:
                 EmptyView()
+            }
+        }
+    }
+}
+
+// ---- Storage (this device's; PLAN.md A10) ----
+
+/// Settings → Storage: what the offline playlists and the cache take, the cache size, Clear cache, the pre-cache
+/// counts and "Download on mobile data".
+private struct StorageSections: View {
+    @ObservedObject var storage: StorageModel
+
+    var body: some View {
+        let p = storage.state
+        if !p.available {
+            Section { Muted(FT.LOADING, id: "settings.storage.loading") }
+        } else {
+            Section {
+                ValueRow(label: STR.OFFLINE, value: p.pinnedText, id: "settings.storage.pinned")
+            } footer: {
+                Text(STR.OFFLINE_HINT)
+            }
+            Section {
+                ValueRow(label: STR.CACHE, value: p.cacheText, id: "settings.storage.cache")
+                ChoicePicker(label: STR.CACHE_LIMIT, options: p.cacheLimitOptions, value: p.cacheLimit, id: "settings.storage.limit") { v in
+                    storage.run { $0.setCacheLimit(value: v) }
+                }
+                Button(STR.CLEAR_CACHE, role: .destructive) { storage.run { $0.clearCache() } }
+                    .disabled(p.clearing)
+                    .accessibilityIdentifier("settings.storage.clear")
+                // What the last change or Clear cache did (here, where it shows on a phone too).
+                if let st = p.status { Muted(st, id: "settings.storage.status") }
+                if let e = p.error { ErrorText(e, id: "settings.storage.error") }
+            } footer: {
+                Text(STR.CACHE_HINT + " " + STR.CLEAR_CACHE_HINT)
+            }
+            Section {
+                ChoicePicker(label: STR.PRECACHE_UNMETERED, options: p.precacheUnmeteredOptions, value: p.precacheUnmetered, id: "settings.storage.precacheUnmetered") { v in
+                    storage.run { $0.setPrecacheUnmetered(value: v) }
+                }
+                ChoicePicker(label: STR.PRECACHE_METERED, options: p.precacheMeteredOptions, value: p.precacheMetered, id: "settings.storage.precacheMetered") { v in
+                    storage.run { $0.setPrecacheMetered(value: v) }
+                }
+            } footer: {
+                Text(STR.PRECACHE_HINT)
+            }
+            Section {
+                Toggle(STR.DOWNLOAD_ON_MOBILE_DATA, isOn: Binding(get: { p.settings.downloadOnMobileData }, set: { on in
+                    storage.run { $0.setDownloadOnMobileData(on: on) }
+                }))
+                .accessibilityIdentifier("settings.storage.mobileData")
+            } footer: {
+                Text(STR.DOWNLOAD_ON_MOBILE_DATA_HINT)
             }
         }
     }

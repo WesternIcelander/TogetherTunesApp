@@ -191,6 +191,9 @@ final class FrameModel: ObservableObject {
     var handledFocusCreate: Int32 = 0
     /// The account's bearer header for covers (nil until known).
     @Published private(set) var imageHeaders: [String: String]?
+    /// What can play on this device now (PLAN.md A10): offline, the lists grey out songs without a local copy, and
+    /// the rows' cached badges read its local copies.
+    @Published private(set) var availability: Availability
     /// The Add from link dialog (nil when the frame has none).
     let addLink: AddLinkModel?
     /// The search field's dropdown (nil when the frame has none).
@@ -225,6 +228,7 @@ final class FrameModel: ObservableObject {
         progress = viewModel.progress.value
         nav = viewModel.nav.state.value
         rooms = viewModel.roomsList.state.value
+        availability = viewModel.availability.value
         handledFocusCreate = rooms.focusCreate
         tasks.append(Task { [weak self, viewModel] in
             // The newest state, not the one emitted: `roomsRun` may already have taken a newer one (a typed
@@ -239,6 +243,9 @@ final class FrameModel: ObservableObject {
         })
         tasks.append(Task { [weak self, viewModel] in
             for await n in viewModel.nav.state { self?.nav = n }
+        })
+        tasks.append(Task { [weak self, viewModel] in
+            for await a in viewModel.availability { self?.availability = a }
         })
         tasks.append(Task { [weak self, viewModel] in
             let headers = (try? await viewModel.imageHeaders()) ?? [:]

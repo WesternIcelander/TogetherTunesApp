@@ -89,6 +89,8 @@ struct WideFrameView: View {
     @ViewBuilder
     private var detail: some View {
         let middle = MiddleView(model: model)
+            // The offline banner under the toolbar (PLAN.md A10).
+            .connectionBanner(model)
             .navigationTitle(model.title(model.route))
             .searchField(frame: model, shown: searchRouteQuery, wide: true)
             .toolbar {

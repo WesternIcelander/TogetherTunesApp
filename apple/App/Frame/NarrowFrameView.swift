@@ -94,8 +94,10 @@ private struct TabStackView: View {
         if #available(iOS 16, *) {
             NavigationStack(path: path(entries)) {
                 NarrowScreenView(entry: entries[0], tab: tab, model: model, menuShown: $menuShown)
+                    .connectionBanner(model)
                     .navigationDestination(for: NavEntry.self) { entry in
                         NarrowScreenView(entry: entry, tab: tab, model: model, menuShown: $menuShown)
+                            .connectionBanner(model)
                     }
             }
         } else {
@@ -103,6 +105,7 @@ private struct TabStackView: View {
             // or one screen back).
             NavigationView {
                 NarrowScreenView(entry: entries.last ?? entries[0], tab: tab, model: model, menuShown: $menuShown)
+                    .connectionBanner(model)
                     .toolbar {
                         ToolbarItem(placement: .navigationBarLeading) {
                             if let back = model.nav.tab == tab ? model.nav.back : nil {

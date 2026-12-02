@@ -291,6 +291,7 @@ private struct ListHeaderView: View {
         let s = list.state
         return s.backToShows || s.playlistHeader || list.songs.addAll || s.addLink != nil || s.upload != nil || !s.summary.isEmpty || (frame.state.error != nil && !(wide && frame.state.panel != nil))
             || list.songs.notice != nil || list.songs.error != nil || s.loadingText != nil || s.failure != nil || s.isEmpty
+            || list.offlineToggle != nil
         #endif
     }
 
@@ -367,6 +368,10 @@ private struct ListHeaderView: View {
                         .buttonStyle(.bordered)
                         .padding(.top, 2)
                 }
+            }
+            if let toggle = list.offlineToggle {
+                // An own playlist or Liked Songs: "Available offline" (PLAN.md A10).
+                OfflineSwitchView(toggle: toggle, list: list)
             }
             if let error = frame.state.error, !(wide && frame.state.panel != nil) {
                 Text(error).font(.callout).foregroundColor(.red).accessibilityIdentifier("middle.error")
@@ -512,30 +517,43 @@ private struct SongTable: View {
             Text("\(item.num)")
                 .font(.callout.monospacedDigit())
                 .foregroundColor(.secondary)
+                .greyedOut(greyed(item))
                 .onAppear { if item.id == last { loadMore() } }
         }
         .width(min: 24, ideal: 40, max: 60)
         TableColumn(SortColumn.title.label, value: \SongItem.title) { item in
             TitleCell(row: item.row, frame: frame, actions: actions)
+                .greyedOut(greyed(item))
         }
         .width(min: 80, ideal: 300)
         TableColumn(SortColumn.artist.label, value: \SongItem.artist) { item in
-            Text(item.artist).lineLimit(1)
+            Text(item.artist).lineLimit(1).greyedOut(greyed(item))
         }
         .width(min: 48, ideal: 180)
         TableColumn(SortColumn.album.label, value: \SongItem.album) { item in
-            Text(item.album).lineLimit(1)
+            Text(item.album).lineLimit(1).greyedOut(greyed(item))
         }
         .width(min: 40, ideal: 180)
         TableColumn(SortColumn.added.label, value: \SongItem.added) { item in
-            Text(item.added).foregroundColor(.secondary).lineLimit(1)
+            Text(item.added).foregroundColor(.secondary).lineLimit(1).greyedOut(greyed(item))
         }
         .width(min: 48, ideal: 110, max: 140)
+        // The time, with the offline / cached badge before it (PLAN.md A10; in the time's column rather than its own,
+        // so the table still fits the portrait iPad's middle).
         TableColumn(SortColumn.duration.label, value: \SongItem.time) { item in
-            Text(item.time).font(.callout.monospacedDigit()).lineLimit(1)
+            let time = Text(item.time).font(.callout.monospacedDigit()).lineLimit(1).fixedSize().greyedOut(greyed(item))
+            if let badge = offlineBadge(item.row, list: list, frame: frame) {
+                // The badge only where it fits whole (a portrait iPad's narrow middle shows the time alone).
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) { OfflineBadgeView(badge: badge, key: item.id).fixedSize(); time }
+                    time
+                }
                 .frame(maxWidth: .infinity, alignment: .trailing)
+            } else {
+                time.frame(maxWidth: .infinity, alignment: .trailing)
+            }
         }
-        .width(min: 36, ideal: 56, max: 80)
+        .width(min: 36, ideal: 120, max: 190)
         TableColumn("") { item in
             if !list.songs.selecting { MoreMenu(row: item.row, actions: actions) }
         }
@@ -546,6 +564,9 @@ private struct SongTable: View {
         let s = list.state
         if s.canLoadMore && s.moreError == nil && !s.loadingMore { list.viewModel.loadMore() }
     }
+
+    /// Offline, a song without a copy on this device is greyed out.
+    private func greyed(_ item: SongItem) -> Bool { frame.availability.greyed(itemId: item.row.itemId) }
 
     /// The table's selection is the shared one.
     private var selection: Binding<Set<String>> {
@@ -721,10 +742,16 @@ private struct SongListRow: View {
             Spacer(minLength: 0)
             if actions.wide {
                 Text(row.album).font(.callout).foregroundColor(.secondary).lineLimit(1).frame(maxWidth: 200, alignment: .leading)
+            }
+            if let badge = offlineBadge(row, list: list, frame: frame) {
+                OfflineBadgeView(badge: badge, key: row.key)
+            }
+            if actions.wide {
                 Text(row.time).font(.callout.monospacedDigit()).lineLimit(1).frame(minWidth: 44, alignment: .trailing)
             }
             if !selecting { MoreMenu(row: row, actions: actions) }
         }
+        .greyedOut(frame.availability.greyed(itemId: row.itemId))
         .contentShape(Rectangle())
         if #available(iOS 16, macOS 13, *) {
             swipes(content)
