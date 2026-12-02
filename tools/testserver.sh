@@ -20,6 +20,10 @@
 #   --no-build         never build the jar (fails when it is missing)
 #   --rebuild-fixture  rebuild the server's test fixture even when it is up to date
 #   --port N           listen on port N instead of a free one
+#   --lan ADDR         listen on this Mac's address ADDR (e.g. its Wi-Fi address) instead of 127.0.0.1 and use
+#                      http://ADDR:port as the base URL, so a phone or tablet on the same network reaches it (a
+#                      device measurement, tools/ios-scrollperf.sh). The fixture's users have known passwords:
+#                      only on a network you trust, and only while the run lasts
 #   --info-file FILE   once the server is up, write baseUrl=… and manifest=… (Java properties) to FILE
 #   --keep             keep the temp dir (server.log, config.json, the data copy) afterwards
 #   -h, --help         this text
@@ -42,6 +46,7 @@ build=auto
 rebuild_fixture=
 port=
 info_file=
+host=127.0.0.1
 keep=
 cmd=()
 while [ $# -gt 0 ]; do
@@ -51,6 +56,7 @@ while [ $# -gt 0 ]; do
     --rebuild-fixture) rebuild_fixture=--rebuild ;;
     --port) [ $# -ge 2 ] || { usage >&2; exit 2; }; port="$2"; shift ;;
     --info-file) [ $# -ge 2 ] || { usage >&2; exit 2; }; info_file="$2"; shift ;;
+    --lan) [ $# -ge 2 ] || { usage >&2; exit 2; }; host="$2"; shift ;;
     --keep) keep=1 ;;
     -h|--help) usage; exit 0 ;;
     --) shift; cmd=("$@"); break ;;
@@ -126,10 +132,10 @@ if [ -z "$port" ]; then
   port="$("$NODE" -e "const s=require('net').createServer();s.listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})")" \
     || die "can't find a free port"
 fi
-BASE="http://127.0.0.1:$port"
+BASE="http://$host:$port"
 cat > "$WORK/config.json" <<EOF
 {
-  "http": { "bind": "127.0.0.1", "port": $port, "publicBaseUrl": "$BASE" },
+  "http": { "bind": "$host", "port": $port, "publicBaseUrl": "$BASE" },
   "data": { "dir": "$WORK/data" }
 }
 EOF

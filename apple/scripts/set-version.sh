@@ -19,3 +19,11 @@ PLIST="$TARGET_BUILD_DIR/$INFOPLIST_PATH"
 plutil -replace CFBundleShortVersionString -string "$VERSION" "$PLIST"
 plutil -replace CFBundleVersion -string "$BUILD" "$PLIST"
 echo "Version $VERSION ($BUILD)"
+
+# tools/ios-scrollperf.sh's measurement build only (TT_ALLOW_HTTP=YES on its xcodebuild command line, with the bundle
+# id .scrollperf; never a build that ships): plain http:// to the test server on this Mac's network address, which the
+# app's ATS (no exception) refuses otherwise ("Could not reach the server").
+if [ "${TT_ALLOW_HTTP:-}" = YES ]; then
+    plutil -replace NSAppTransportSecurity -json '{"NSAllowsArbitraryLoads":true}' "$PLIST"
+    echo "ATS: arbitrary loads allowed (measurement build)"
+fi

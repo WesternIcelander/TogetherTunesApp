@@ -1,8 +1,10 @@
-#if DEBUG
+// Also in the scroll measurement's Release build (TT_TEST_HOOKS, tools/ios-scrollperf.sh only; never in a build
+// that ships).
+#if DEBUG || TT_TEST_HOOKS
 import Foundation
 import Shared
 
-/// Debug builds only, for an agent driving the simulator or the Mac app: with the launch arguments
+/// Debug builds only (and the scroll measurement's TT_TEST_HOOKS build), for an agent driving the simulator or the Mac app: with the launch arguments
 /// `-tokenSignIn <baseUrl> <token>` the sign-in screen adds that server and signs in with the token (one the test
 /// server handed out), so the frame opens without the browser; `-openLink <path>` then opens that screen (e.g.
 /// `/rooms/testroom`, which joins the room). `-addAccount <token>` then signs in a second account on the same server

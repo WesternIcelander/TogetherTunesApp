@@ -38,7 +38,7 @@ struct RootView: View {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         case .signIn:
             ServersScreen(model: app.servers, onClose: nil)
-                #if DEBUG
+                #if DEBUG || TT_TEST_HOOKS
                 .task { await TokenSignInCheck.run(on: app.servers.viewModel) }
                 #endif
         case .debug(let s):
@@ -62,7 +62,7 @@ struct RootView: View {
                             .ttAppearance()
                             .environment(\.ttAppearance, app.appearance)
                     }
-                    #if DEBUG
+                    #if DEBUG || TT_TEST_HOOKS
                     .task { await TokenSignInCheck.addAccount(on: app.servers.viewModel) }
                     #endif
             }
@@ -103,7 +103,7 @@ struct FrameView: View {
             )) {
                 OpenLinkSheet(model: model)
             }
-            #if DEBUG
+            #if DEBUG || TT_TEST_HOOKS
             .onAppear { TokenSignInCheck.openLink(on: model.viewModel) }
             #endif
     }

@@ -92,7 +92,10 @@ All from the repository root:
   are the one place for every app: Android's versionName / versionCode, the desktop packages, the Apple apps'
   Info.plist (Xcode's "Set the version" phase, `apple/scripts/set-version.sh`) and Settings → About.
 - **Install on your own device:** `tools/install-device.sh ios` / `tools/install-device.sh android` (`--device NAME`
-  when more than one is connected; `--help`). See [Signing for your own devices](#signing-for-your-own-devices).
+  when more than one is connected; `--help`). `ios --release` builds the Release configuration (still signed for
+  development) and `android --profile` the profile build: judge smoothness with those, not the debug builds. iOS
+  scrolling is measured with `tools/ios-scrollperf.sh [--device NAME --lan ADDR]` (Release, XCTest's hitch metrics on
+  a device). See [Signing for your own devices](#signing-for-your-own-devices).
 - **Release builds:** `tools/release.sh android|ios|macos` (`--test` for a trial build; `--help`). See
   [Release builds](#release-builds).
 - **UI strings check:** `./gradlew checkUiStrings` (also part of `check`).

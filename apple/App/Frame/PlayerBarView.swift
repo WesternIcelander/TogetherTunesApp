@@ -20,7 +20,7 @@ struct PlayerBarView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             VStack(spacing: 2) {
                 ControlsView(player: player, vm: model.viewModel)
-                SeekBarView(player: player, progress: model.progress, vm: model.viewModel)
+                SeekBarView(player: player, source: model.progress, vm: model.viewModel)
             }
             .frame(maxWidth: 560)
             .layoutPriority(1)
@@ -96,14 +96,16 @@ private struct ControlsView: View {
     }
 }
 
+/// The seek bar: the only part of the bar that observes the position (redrawn on every tick while playing).
 private struct SeekBarView: View {
     let player: PlayerBarState
-    let progress: PlayerProgress
+    @ObservedObject var source: ProgressModel
     let vm: FrameViewModel
     /// Where the knob is while it is dragged (the room isn't told until it is let go).
     @State private var dragging: Double?
 
     var body: some View {
+        let progress = source.progress
         let duration = max(progress.durationMs, 1)
         HStack(spacing: 8) {
             Text(progress.position).font(.caption2.monospacedDigit()).foregroundColor(.secondary)

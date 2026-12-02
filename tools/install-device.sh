@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the app and installs it on a connected device of your own.
 #
-# Usage: tools/install-device.sh ios|android [--profile] [--device NAME] [-h|--help]
+# Usage: tools/install-device.sh ios|android [--release|--profile] [--device NAME] [-h|--help]
 #
 #   ios       builds TogetherTunes-iOS for a device (xcodebuild, generic/platform=iOS,
 #             -allowProvisioningUpdates; Debug) and installs it with `xcrun devicectl device install app`
@@ -12,6 +12,9 @@
 #             otherwise run the app from Xcode on it.
 #   android   ./gradlew :androidApp:installDebug on the connected phone (USB debugging).
 #
+#   --release       (ios) the Release configuration instead of Debug, signed for development with the same
+#                   team (the same app: it replaces a Debug build in place, data kept), for judging how smooth
+#                   the app is (Debug builds of SwiftUI and the shared framework are much slower)
 #   --profile       (android) the `profile` build instead of debug: release-like (not debuggable, R8),
 #                   signed with the debug key, for judging how smooth the app is (debug builds of Compose
 #                   are much slower). It replaces a debug build in place (same key, data kept).
@@ -30,10 +33,12 @@ usage() { sed -n '/^# Usage:/,/^# *-h, --help/s/^# \{0,1\}//p' "${BASH_SOURCE[0]
 PLATFORM=""
 DEVICE=""
 PROFILE=""
+RELEASE=""
 while [ $# -gt 0 ]; do
   case "$1" in
     ios|android) PLATFORM="$1" ;;
     --profile) PROFILE=1 ;;
+    --release) RELEASE=1 ;;
     --device) [ $# -ge 2 ] || die "--device needs a name"; DEVICE="$2"; shift ;;
     --device=*) DEVICE="${1#--device=}" ;;
     -h|--help) usage; exit 0 ;;
@@ -42,6 +47,8 @@ while [ $# -gt 0 ]; do
   shift
 done
 [ -n "$PLATFORM" ] || { usage >&2; exit 2; }
+[ -z "$RELEASE" ] || [ "$PLATFORM" = ios ] || die "--release is for ios (android: --profile)"
+[ -z "$PROFILE" ] || [ "$PLATFORM" = android ] || die "--profile is for android (ios: --release)"
 
 # --- iOS -------------------------------------------------------------------------------------------
 
@@ -107,11 +114,15 @@ ios_build() {
     log "warning: apple/Local.xcconfig is missing, so no team is set and signing fails (README.md, \"Signing for your own devices\")."
   command -v xcodegen >/dev/null || die "xcodegen is missing (brew install xcodegen)"
   (cd "$APP_ROOT/apple" && xcodegen generate --quiet) || die "xcodegen generate failed"
-  log "building TogetherTunes-iOS for a device (Debug)…"
-  xcodebuild -project "$APP_ROOT/apple/TogetherTunes.xcodeproj" -scheme TogetherTunes-iOS -configuration Debug \
+  local config=Debug
+  [ -n "$RELEASE" ] && config=Release
+  log "building TogetherTunes-iOS for a device ($config)…"
+  # Release here is still signed for development (the team's development certificate and profile, as Debug), so
+  # it installs on your own registered devices; App Store / TestFlight signing is tools/release.sh's.
+  xcodebuild -project "$APP_ROOT/apple/TogetherTunes.xcodeproj" -scheme TogetherTunes-iOS -configuration "$config" \
     -destination 'generic/platform=iOS' -derivedDataPath "$dd" -allowProvisioningUpdates build >&2 ||
     die "the device build failed (see above). \"No Account for Team\": sign in to Xcode > Settings > Accounts with the team's Apple account."
-  APP_PATH="$dd/Build/Products/Debug-iphoneos/TogetherTunes.app"
+  APP_PATH="$dd/Build/Products/$config-iphoneos/TogetherTunes.app"
   [ -d "$APP_PATH" ] || die "the build made no $APP_PATH"
 }
 

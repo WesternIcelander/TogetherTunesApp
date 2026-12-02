@@ -74,7 +74,9 @@ targetTemplates:
     settings:
       base:
         PRODUCT_NAME: TogetherTunes
-        PRODUCT_BUNDLE_IDENTIFIER: io.siggi.togethertunes
+        # TT_APP_ID_SUFFIX is empty except in tools/ios-scrollperf.sh's measurement build (".scrollperf"), a separate app on
+        # the device next to the installed one, so its test server never lands in that app's server list.
+        PRODUCT_BUNDLE_IDENTIFIER: io.siggi.togethertunes$(TT_APP_ID_SUFFIX)
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: TogetherTunes
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.music
@@ -176,6 +178,15 @@ schemes:
         - TogetherTunesUITests-iOS
     archive:
       config: Release
+  # The scrolling measurement (tools/ios-scrollperf.sh): ScrollPerfUITests against the Release build.
+  TogetherTunes-iOS-ScrollPerf:
+    build:
+      targets:
+        TogetherTunes-iOS: all
+    test:
+      config: Release
+      targets:
+        - TogetherTunesUITests-iOS
   TogetherTunes-macOS:
     build:
       targets:

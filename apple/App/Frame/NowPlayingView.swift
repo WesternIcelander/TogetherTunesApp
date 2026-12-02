@@ -291,12 +291,8 @@ struct NowPlayerScreen: View {
 private struct NowControlsView: View {
     @ObservedObject var model: FrameModel
     @Binding var menuShown: Bool
-    /// Where the knob is while it is dragged (the room isn't told until it is let go).
-    @State private var dragging: Double?
-
     var body: some View {
         let player = model.state.player
-        let progress = model.progress
         let vm = model.viewModel
         let controls = player.controls == .controls
         VStack(spacing: 6) {
@@ -327,30 +323,7 @@ private struct NowControlsView: View {
                 .accessibilityLabel(FT.MORE)
                 .accessibilityIdentifier("narrow.np.more")
             }
-            let duration = max(progress.durationMs, 1)
-            Slider(
-                value: Binding(
-                    get: { dragging ?? min(max(progress.positionMs, 0), duration) },
-                    set: { dragging = $0 }
-                ),
-                in: 0...duration,
-                onEditingChanged: { editing in
-                    if !editing, let d = dragging {
-                        vm.seek(positionMs: d)
-                        dragging = nil
-                    }
-                }
-            )
-            .disabled(!player.canSeek)
-            .accessibilityLabel(FT.POSITION)
-            .accessibilityIdentifier("narrow.np.seek")
-            HStack {
-                Text(progress.position).accessibilityIdentifier("narrow.np.pos")
-                Spacer()
-                Text(progress.duration).accessibilityIdentifier("narrow.np.dur")
-            }
-            .font(.caption.monospacedDigit())
-            .foregroundColor(.secondary)
+            NowSeekView(canSeek: player.canSeek, source: model.progress, vm: vm)
             HStack(spacing: 36) {
                 Button { vm.previous() } label: {
                     TTIcon(.prev, size: npIcon).frame(minWidth: 56, minHeight: 56)
@@ -392,6 +365,43 @@ private struct NowControlsView: View {
         .buttonStyle(.borderless)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("narrow.np.controls")
+    }
+}
+
+/// Now Playing's seek bar and times: the only part of the screen that observes the position.
+private struct NowSeekView: View {
+    let canSeek: Bool
+    @ObservedObject var source: ProgressModel
+    let vm: FrameViewModel
+    /// Where the knob is while it is dragged (the room isn't told until it is let go).
+    @State private var dragging: Double?
+
+    var body: some View {
+        let progress = source.progress
+        let duration = max(progress.durationMs, 1)
+        Slider(
+            value: Binding(
+                get: { dragging ?? min(max(progress.positionMs, 0), duration) },
+                set: { dragging = $0 }
+            ),
+            in: 0...duration,
+            onEditingChanged: { editing in
+                if !editing, let d = dragging {
+                    vm.seek(positionMs: d)
+                    dragging = nil
+                }
+            }
+        )
+        .disabled(!canSeek)
+        .accessibilityLabel(FT.POSITION)
+        .accessibilityIdentifier("narrow.np.seek")
+        HStack {
+            Text(progress.position).accessibilityIdentifier("narrow.np.pos")
+            Spacer()
+            Text(progress.duration).accessibilityIdentifier("narrow.np.dur")
+        }
+        .font(.caption.monospacedDigit())
+        .foregroundColor(.secondary)
     }
 }
 #endif

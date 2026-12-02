@@ -174,8 +174,20 @@ final class AppModel: ObservableObject {
     }
 }
 
-/// One frame (`FrameViewModel`) for SwiftUI: its state, the seek bar's progress and the navigation, and the headers
-/// the covers load with.
+/// The seek bar's position (`FrameViewModel.progress`, about every 250 ms while something plays), apart from
+/// `FrameModel` so that only the views that draw it (the player bar's seek bar, Now Playing's) observe it: in
+/// `FrameModel` every tick redrew every view observing the frame, the lists' rows among them (as Compose's
+/// `ProgressReader`).
+@MainActor
+final class ProgressModel: ObservableObject {
+    @Published fileprivate(set) var progress: PlayerProgress
+
+    init(_ progress: PlayerProgress) { self.progress = progress }
+}
+
+/// One frame (`FrameViewModel`) for SwiftUI: its state and the navigation, and the headers the covers load with.
+/// Observed by most of the frame's views, so it publishes only what changed (an equal state assigned again would
+/// redraw them all).
 @MainActor
 final class FrameModel: ObservableObject {
     let viewModel: FrameViewModel
@@ -183,7 +195,8 @@ final class FrameModel: ObservableObject {
     /// The item page's player's factory (its picture).
     let previews: AVPreviewPlayers
     @Published private(set) var state: FrameState
-    @Published private(set) var progress: PlayerProgress
+    /// The seek bar's position, for the views that draw it only.
+    let progress: ProgressModel
     @Published private(set) var nav: NavState
     /// The room list and New Room's form (the shared `RoomsViewModel`).
     @Published private(set) var rooms: RoomsState
@@ -225,7 +238,7 @@ final class FrameModel: ObservableObject {
         encodes = viewModel.encodes.map { EncodesModel(vm: $0) }
         admin = viewModel.admin.map { AdminModel(vm: $0) }
         state = viewModel.state.value
-        progress = viewModel.progress.value
+        progress = ProgressModel(viewModel.progress.value)
         nav = viewModel.nav.state.value
         rooms = viewModel.roomsList.state.value
         availability = viewModel.availability.value
@@ -233,19 +246,20 @@ final class FrameModel: ObservableObject {
         tasks.append(Task { [weak self, viewModel] in
             // The newest state, not the one emitted: `roomsRun` may already have taken a newer one (a typed
             // character must not be undone by an older emission arriving late).
-            for await _ in viewModel.roomsList.state { self?.rooms = viewModel.roomsList.state.value }
+            for await _ in viewModel.roomsList.state { self?.setRooms(viewModel.roomsList.state.value) }
         })
         tasks.append(Task { [weak self, viewModel] in
-            for await _ in viewModel.state { self?.state = viewModel.state.value }
+            for await _ in viewModel.state { self?.setState(viewModel.state.value) }
+        })
+        let source = progress
+        tasks.append(Task { [viewModel, source] in
+            for await p in viewModel.progress where p != source.progress { source.progress = p }
         })
         tasks.append(Task { [weak self, viewModel] in
-            for await p in viewModel.progress { self?.progress = p }
+            for await n in viewModel.nav.state where n != self?.nav { self?.nav = n }
         })
         tasks.append(Task { [weak self, viewModel] in
-            for await n in viewModel.nav.state { self?.nav = n }
-        })
-        tasks.append(Task { [weak self, viewModel] in
-            for await a in viewModel.availability { self?.availability = a }
+            for await a in viewModel.availability where a != self?.availability { self?.availability = a }
         })
         tasks.append(Task { [weak self, viewModel] in
             let headers = (try? await viewModel.imageHeaders()) ?? [:]
@@ -261,13 +275,22 @@ final class FrameModel: ObservableObject {
     /// Calls `action` on the room list and takes its state at once (a typed field keeps its text and cursor).
     func roomsRun(_ action: (RoomsViewModel) -> Void) {
         action(viewModel.roomsList)
-        rooms = viewModel.roomsList.state.value
+        setRooms(viewModel.roomsList.state.value)
     }
 
     /// Calls `action` on the frame and takes its state at once.
     func run(_ action: (FrameViewModel) -> Void) {
         action(viewModel)
-        state = viewModel.state.value
+        setState(viewModel.state.value)
+    }
+
+    // The flows' newest value is taken after each emission (and after `run`), so the same state often comes twice.
+    private func setState(_ s: FrameState) {
+        if s !== state && s != state { state = s }
+    }
+
+    private func setRooms(_ r: RoomsState) {
+        if r !== rooms && r != rooms { rooms = r }
     }
 
     deinit {
