@@ -31,6 +31,9 @@ enum class SettingsTab(val label: String, val section: String) {
 
     /** This device's offline storage (the app's own; PLAN.md A10): only where the frame has [SettingsViewModel.storage]. */
     STORAGE(StorageRules.TAB, "storage"), // not-ui (section)
+
+    /** The app's and the server's versions (the app's own; PLAN.md A11). */
+    ABOUT(AboutRules.TAB, "about"), // not-ui (section)
 }
 
 /** Settings → Preferences. */
@@ -149,11 +152,12 @@ sealed class SettingsDialog {
 /** What the settings show. */
 data class SettingsState(
     val tab: SettingsTab = SettingsTab.PREFERENCES,
-    val tabs: List<SettingsTab> = listOf(SettingsTab.PREFERENCES, SettingsTab.ACCOUNT, SettingsTab.SESSIONS),
+    val tabs: List<SettingsTab> = listOf(SettingsTab.PREFERENCES, SettingsTab.ACCOUNT, SettingsTab.SESSIONS, SettingsTab.ABOUT),
     val prefs: PrefsPane = PrefsPane(),
     val account: AccountPane = AccountPane(),
     val sessions: SessionsPane = SessionsPane(),
     val invites: InvitesPane = InvitesPane(),
+    val about: AboutPane = AboutPane(),
     val dialog: SettingsDialog? = null,
 )
 
@@ -239,6 +243,8 @@ class SettingsViewModel(
         redraw()
         // The sizes are read each time the tab shows.
         if (tab == SettingsTab.STORAGE) storage?.let { it.start(); it.refresh() }
+        // The server's version is read each time the tab shows (it may have been updated meanwhile).
+        if (tab == SettingsTab.ABOUT) loadAbout()
         if (!tabsLoaded.add(tab)) {
             // Back on Account: a login may have been linked in the browser meanwhile.
             if (tab == SettingsTab.ACCOUNT) loadIdentities()
@@ -250,6 +256,7 @@ class SettingsViewModel(
             SettingsTab.INVITES -> loadInvites(reset = true)
             SettingsTab.PREFERENCES -> Unit
             SettingsTab.STORAGE -> Unit
+            SettingsTab.ABOUT -> Unit
         }
     }
 
@@ -258,6 +265,28 @@ class SettingsViewModel(
         val all = if (storage != null) SettingsTab.entries else SettingsTab.entries - SettingsTab.STORAGE
         return if (me != null && canInvite(me)) all else all - SettingsTab.INVITES
     }
+
+    // ---- About ----
+
+    private fun loadAbout() {
+        update { it.copy(about = it.about.copy(server = serverAddress(), serverError = null)) }
+        scope.launch {
+            try {
+                val info = api.serverInfo()
+                update { it.copy(about = it.about.copy(serverVersion = AboutRules.serverVersion(info), serverError = null)) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // A version read earlier stays; else it's unknown.
+                update {
+                    val known = it.about.serverVersion.takeIf { v -> v != FrameViewModel.LOADING } ?: AboutRules.UNKNOWN
+                    it.copy(about = it.about.copy(serverVersion = known, serverError = message(e)))
+                }
+            }
+        }
+    }
+
+    private fun serverAddress(): String = api.absoluteUrl("/").trimEnd('/')
 
     // ---- Preferences ----
 

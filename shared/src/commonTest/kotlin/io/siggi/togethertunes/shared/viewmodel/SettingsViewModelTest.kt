@@ -4,6 +4,8 @@ import io.siggi.togethertunes.shared.api.ApiException
 import io.siggi.togethertunes.shared.api.model.Actor
 import io.siggi.togethertunes.shared.api.model.CursorPage
 import io.siggi.togethertunes.shared.api.model.Me
+import io.siggi.togethertunes.shared.api.model.ServerInfo
+import io.siggi.togethertunes.shared.AppVersion
 import io.siggi.togethertunes.shared.colour.ColourPref
 import io.siggi.togethertunes.shared.colour.HeartPref
 import io.siggi.togethertunes.shared.colour.LogoPref
@@ -130,6 +132,15 @@ class SettingsViewModelTest {
 
         override suspend fun sendDiagnostics(report: JsonObject) {
             reports += report
+        }
+
+        var serverInfo = ServerInfo(name = ServerInfo.SERVER_NAME, version = "1.4.2", apiVersion = 1)
+        var serverInfoFail: Exception? = null
+
+        override suspend fun serverInfo(): ServerInfo {
+            calls += "serverInfo"
+            serverInfoFail?.let { throw it }
+            return serverInfo
         }
 
         override fun absoluteUrl(path: String) = "https://tunes.example$path"
@@ -389,5 +400,61 @@ class SettingsViewModelTest {
         assertEquals(1, env.api.reports.size)
         assertEquals(SettingsRules.DIAGNOSTICS_SENT, env.s.prefs.diagnosticsStatus)
         assertNotNull(env.api.reports.single()["client"])
+    }
+
+    @Test
+    fun aboutShowsTheAppsVersionAndReadsTheServersEachTimeItShows() = runTest {
+        val env = Env(this)
+        assertEquals(SettingsTab.ABOUT, env.s.tabs.last(), "About is always the last tab")
+        // Before it shows: the app's version is known, the server's not read yet.
+        assertEquals("TogetherTunes", env.s.about.appName)
+        assertEquals(AppVersion.VERSION + " (" + AppVersion.BUILD + ")", env.s.about.appVersion)
+        assertEquals(FrameViewModel.LOADING, env.s.about.serverVersion)
+        assertFalse("serverInfo" in env.api.calls)
+
+        env.vm.open("about")
+        assertEquals(SettingsTab.ABOUT, env.s.tab)
+        assertEquals("https://tunes.example", env.s.about.server)
+        assertEquals("1.4.2", env.s.about.serverVersion)
+        assertEquals(null, env.s.about.serverError)
+
+        // The server was updated meanwhile: shown again, read again.
+        env.api.serverInfo = env.api.serverInfo.copy(version = "1.5.0")
+        env.vm.selectTab(SettingsTab.PREFERENCES)
+        env.vm.selectTab(SettingsTab.ABOUT)
+        assertEquals("1.5.0", env.s.about.serverVersion)
+        assertEquals(2, env.api.calls.count { it == "serverInfo" })
+    }
+
+    @Test
+    fun aboutKeepsAVersionReadEarlierWhenTheServerCantBeReached() = runTest {
+        val env = Env(this)
+        env.api.serverInfoFail = ApiException(0, "network", "Can't reach the server.")
+        env.vm.selectTab(SettingsTab.ABOUT)
+        assertEquals(AboutRules.UNKNOWN, env.s.about.serverVersion)
+        assertEquals("Can't reach the server.", env.s.about.serverError)
+
+        env.api.serverInfoFail = null
+        env.vm.selectTab(SettingsTab.ABOUT)
+        assertEquals("1.4.2", env.s.about.serverVersion)
+        assertEquals(null, env.s.about.serverError)
+
+        env.api.serverInfoFail = ApiException(0, "network", "Can't reach the server.")
+        env.vm.selectTab(SettingsTab.ABOUT)
+        assertEquals("1.4.2", env.s.about.serverVersion, "the version read earlier stays")
+        assertEquals("Can't reach the server.", env.s.about.serverError)
+
+        // A server that sends no version.
+        env.api.serverInfoFail = null
+        env.api.serverInfo = env.api.serverInfo.copy(version = " ")
+        env.vm.selectTab(SettingsTab.ABOUT)
+        assertEquals(AboutRules.UNKNOWN, env.s.about.serverVersion)
+    }
+
+    @Test
+    fun theAppVersionIsGeneratedFromGradleProperties() {
+        assertTrue(Regex("""[1-9][0-9]*\.[0-9]+\.[0-9]+""").matches(AppVersion.VERSION), AppVersion.VERSION)
+        assertTrue(AppVersion.BUILD >= 1)
+        assertEquals("2.3.4 (56)", AboutRules.appVersion("2.3.4", 56))
     }
 }

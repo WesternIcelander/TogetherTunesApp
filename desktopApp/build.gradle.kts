@@ -80,8 +80,30 @@ compose.desktop {
         nativeDistributions {
             appResourcesRootDir.set(layout.buildDirectory.dir("app-resources"))
             targetFormats(TargetFormat.Msi, TargetFormat.Deb, TargetFormat.Rpm, TargetFormat.Dmg)
+            // The app's identity (PLAN.md A11): name, IDs, icons (tools/app-icon.sh) and the version from
+            // gradle.properties `app.version` (one place for every app).
             packageName = "TogetherTunes"
-            packageVersion = "1.0.0"
+            packageVersion = rootProject.extra["appVersion"] as String
+            description = "Shared listening rooms for your own media server"
+            vendor = "Siggi"
+            macOS {
+                // Not the SwiftUI Mac app's ID (io.siggi.togethertunes): the Compose build on a Mac is for development only.
+                bundleID = "io.siggi.togethertunes.desktop"
+                appCategory = "public.app-category.music"
+                iconFile.set(layout.projectDirectory.file("icons/TogetherTunes.icns"))
+            }
+            windows {
+                // Never change it: MSI upgrades find the installed app by it.
+                upgradeUuid = "6df82ea9-6700-4ed5-ba94-7bed7de6f8ff"
+                menuGroup = "TogetherTunes"
+                iconFile.set(layout.projectDirectory.file("icons/TogetherTunes.ico"))
+            }
+            linux {
+                packageName = "togethertunes"
+                appCategory = "AudioVideo"
+                menuGroup = "AudioVideo;Audio;Player;"
+                iconFile.set(layout.projectDirectory.file("icons/TogetherTunes.png"))
+            }
         }
     }
 }

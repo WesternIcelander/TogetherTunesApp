@@ -6,6 +6,8 @@ import io.siggi.togethertunes.shared.api.ApiClient
 import io.siggi.togethertunes.shared.api.model.Actor
 import io.siggi.togethertunes.shared.api.model.CursorPage
 import io.siggi.togethertunes.shared.api.model.Me
+import io.siggi.togethertunes.shared.api.model.ServerInfo
+import io.siggi.togethertunes.shared.servers.ServerChecker
 import io.siggi.togethertunes.shared.session.AccountSession
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
@@ -130,6 +132,9 @@ interface SettingsApi {
     /** `POST /api/diagnostics`. */
     suspend fun sendDiagnostics(report: JsonObject)
 
+    /** `GET /api/server-info` (Settings → About: the server's version). */
+    suspend fun serverInfo(): ServerInfo
+
     /** The absolute URL of a server path (a picture, a provider's link start). */
     fun absoluteUrl(path: String): String
 }
@@ -179,6 +184,8 @@ class SessionSettingsApi(private val api: ApiClient) : SettingsApi {
     override suspend fun deleteAccount(body: JsonObject) = api.send(HttpMethod.Delete, ME, body)
 
     override suspend fun sendDiagnostics(report: JsonObject) = api.send(HttpMethod.Post, "/api/diagnostics", report)
+
+    override suspend fun serverInfo(): ServerInfo = api.request(HttpMethod.Get, ServerChecker.SERVER_INFO_PATH, ServerInfo.serializer())
 
     override fun absoluteUrl(path: String): String = api.absoluteUrl(path)
 

@@ -21,3 +21,19 @@ plugins {
 tasks.named("check") {
     dependsOn(gradle.includedBuild("build-logic").task(":check"))
 }
+
+// The app's version, in one place (gradle.properties `app.version` / `app.build`; PLAN.md A11), checked here once and
+// read by the modules as `rootProject.extra["appVersion"]` / `["appBuild"]`: Android's versionName / versionCode, the
+// desktop packages, shared's AppVersion (the About screen) and the Apple apps' Info.plist (version.env).
+run {
+    val version = providers.gradleProperty("app.version").orNull?.trim().orEmpty()
+    val build = providers.gradleProperty("app.build").orNull?.trim().orEmpty()
+    val parts = version.split(".").map { it.toIntOrNull() }
+    require(parts.size == 3 && parts.all { it != null } && parts[0]!! in 1..255 && parts[1]!! in 0..255 && parts[2]!! in 0..65535) {
+        "app.version must be MAJOR.MINOR.PATCH (MAJOR 1 to 255, MINOR 0 to 255, PATCH 0 to 65535), not \"$version\""
+    }
+    val code = build.toIntOrNull()
+    require(code != null && code in 1..2_100_000_000) { "app.build must be a whole number from 1, not \"$build\"" }
+    extra["appVersion"] = version
+    extra["appBuild"] = code
+}

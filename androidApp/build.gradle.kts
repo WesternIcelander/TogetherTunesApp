@@ -16,8 +16,9 @@ android {
         applicationId = "io.siggi.togethertunes"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        // gradle.properties `app.version` / `app.build` (one place for every app; the root build checks them).
+        versionCode = rootProject.extra["appBuild"] as Int
+        versionName = rootProject.extra["appVersion"] as String
         // Instrumented checks on an emulator (`:androidApp:connectedDebugAndroidTest`), e.g. the media session's mirror.
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

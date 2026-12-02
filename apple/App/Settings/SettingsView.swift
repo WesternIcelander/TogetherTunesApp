@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 import PhotosUI
 #endif
 
-// The user settings (the web's `/account/`; ui.md): the tabs Preferences | Account | Sessions | Invites | Storage (this device's), drawn from the
+// The user settings (the web's `/account/`; ui.md): the tabs Preferences | Account | Sessions | Invites | Storage (this device's) | About, drawn from the
 // shared SettingsViewModel as a native `Form` (grouped sections, menu pickers, toggles, sliders; sheets for the
 // password, delete account and crop questions). The wide layout shows them in the middle (the account menu's Settings
 // and Invites), the narrow one as the Account tab's screen, and the Mac also in its Settings window (⌘,).
@@ -99,6 +99,7 @@ private struct SettingsWindowTabs: View {
         case .sessions: return "laptopcomputer.and.iphone"
         case .invites: return "envelope"
         case .storage: return "internaldrive"
+        case .about: return "info.circle"
         }
     }
 }
@@ -119,6 +120,7 @@ private struct SettingsTabContent: View {
         case .invites: InvitesSections(p: s.invites, settings: settings)
         case .storage:
             if let storage = settings.storage { StorageSections(storage: storage) }
+        case .about: AboutSections(p: s.about)
         }
     }
 }
@@ -843,6 +845,33 @@ private struct StorageSections: View {
             } footer: {
                 Text(STR.DOWNLOAD_ON_MOBILE_DATA_HINT)
             }
+        }
+    }
+}
+
+// ---- About (the app's and the server's versions; PLAN.md A11) ----
+
+/// Settings → About: the app's name and version, the server's address and version.
+private struct AboutSections: View {
+    let p: AboutPane
+
+    var body: some View {
+        Section {
+            HStack(spacing: 12) {
+                TTLogo(size: 48)
+                Text(p.appName)
+                    .font(.title2.weight(.semibold))
+                    .accessibilityIdentifier("settings.about.name")
+            }
+            .padding(.vertical, 4)
+        }
+        Section(AboutRules.shared.APP) {
+            ValueRow(label: AboutRules.shared.VERSION, value: p.appVersion, id: "settings.about.appVersion")
+        }
+        Section(AboutRules.shared.SERVER) {
+            ValueRow(label: AboutRules.shared.ADDRESS, value: p.server, id: "settings.about.server")
+            ValueRow(label: AboutRules.shared.VERSION, value: p.serverVersion, id: "settings.about.serverVersion")
+            if let e = p.serverError { ErrorText(e, id: "settings.about.error") }
         }
     }
 }

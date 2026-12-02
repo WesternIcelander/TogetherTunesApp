@@ -13,7 +13,7 @@ All logic lives in one Kotlin Multiplatform module, `shared/`.
 | `desktopApp/` | The Windows / Linux desktop app (Compose Desktop, libmpv). |
 | `apple/` | The iOS and macOS apps (SwiftUI, AVFoundation); the Xcode project is generated from `apple/project.yml`. |
 | `build-logic/` | Gradle build logic (the UI strings check, the test server service). |
-| `tools/` | `testserver.sh`, a throwaway server for tests; `ios-uitests.sh`, the iOS test rounds; `sync-graphics.sh`, Siggi's icons and missing-cover pictures from the web; `linux-mpris-check.sh`, the desktop app's MPRIS test in a Linux container. |
+| `tools/` | `testserver.sh`, a throwaway server for tests; `ios-uitests.sh`, the iOS test rounds; `sync-graphics.sh`, Siggi's icons and missing-cover pictures from the web; `app-icon.sh`, the app icons from the web's logo; `linux-mpris-check.sh`, the desktop app's MPRIS test in a Linux container. |
 
 Requires **JDK 21**. Versions of every dependency are in `gradle/libs.versions.toml`.
 
@@ -68,6 +68,13 @@ All from the repository root:
   light / dark PNGs in `ui-compose/src/commonMain/composeResources/drawable/`, SVG image sets (template rendering)
   and Any / Dark cover sets in `apple/App/Assets.xcassets/`. Rerun it after the web's graphics change and commit the
   result. Compose draws them with `TTIcon` / `CoverPlaceholder`, SwiftUI with `TTIcon` / `CoverView`.
+- **App icons:** `tools/app-icon.sh` builds the app icons from the web's logo (`../web/static/img/logo-flat.svg`):
+  `apple/App/Assets.xcassets/AppIcon.appiconset/`, Android's adaptive icon (`androidApp/src/main/res/mipmap-*`) and
+  the desktop icons (`desktopApp/icons/`, the window icon). Needs `rsvg-convert` and `magick`
+  (`brew install librsvg imagemagick`). Rerun it after the logo changes and commit the result.
+- **Version:** `app.version` (MAJOR.MINOR.PATCH) and `app.build` (rises with every release) in `gradle.properties`
+  are the one place for every app: Android's versionName / versionCode, the desktop packages, the Apple apps'
+  Info.plist (Xcode's "Set the version" phase, `apple/scripts/set-version.sh`) and Settings → About.
 - **Install on your own device:** `tools/install-device.sh ios` / `tools/install-device.sh android` (`--device NAME`
   when more than one is connected; `--help`). See [Signing for your own devices](#signing-for-your-own-devices).
 - **UI strings check:** `./gradlew checkUiStrings` (also part of `check`).

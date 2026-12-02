@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
@@ -111,6 +112,8 @@ class SettingsUiTest {
         override suspend fun revokeInvite(id: String) = Invite(id, "revoked")
         override suspend fun deleteAccount(body: JsonObject) {}
         override suspend fun sendDiagnostics(report: JsonObject) {}
+        override suspend fun serverInfo() = io.siggi.togethertunes.shared.api.model.ServerInfo(name = "TogetherTunes", version = "1.4.2", apiVersion = 1)
+
         override fun absoluteUrl(path: String) = "https://tunes.example$path"
     }
 
@@ -360,5 +363,25 @@ class SettingsUiTest {
     private fun androidx.compose.ui.test.DesktopComposeUiTest.screenshot(name: String) {
         val out = System.getProperty("screenshots.dir") ?: System.getenv("SCREENSHOTS_DIR") ?: return
         javax.imageio.ImageIO.write(captureToImage().toAwtImage(), "png", File(out, name))
+    }
+
+    @Test
+    fun aboutShowsTheAppsAndTheServersVersions() = runDesktopComposeUiTest(width = 1000, height = 900) {
+        val env = Env()
+        setContent {
+            TogetherTunesTheme {
+                SettingsContent(env.vm, { _, _, _ -> }, wide = true)
+            }
+        }
+        env.vm.hostChanged()
+        onNodeWithTag("settings.tab.ABOUT").performClick()
+        waitForIdle()
+        onNodeWithTag("settings.about.name").assertTextEquals("TogetherTunes")
+        onNodeWithTag("settings.about.appVersion")
+            .assertTextEquals(io.siggi.togethertunes.shared.AppVersion.VERSION + " (" + io.siggi.togethertunes.shared.AppVersion.BUILD + ")")
+        onNodeWithTag("settings.about.server").assertTextEquals("https://tunes.example")
+        waitUntil(timeoutMillis = 5_000) { env.vm.state.value.about.serverVersion == "1.4.2" }
+        onNodeWithTag("settings.about.serverVersion").assertTextEquals("1.4.2")
+        env.scope.cancel()
     }
 }

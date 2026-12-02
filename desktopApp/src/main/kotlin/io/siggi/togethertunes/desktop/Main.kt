@@ -4,6 +4,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.Window
@@ -129,7 +130,8 @@ private fun desktopApp(
             previews.execute { previews.release() }
             exitApplication()
         },
-        title = "TogetherTunes",
+        title = io.siggi.togethertunes.shared.AppVersion.NAME,
+        icon = remember { windowIcon() },
         state = windowState,
     ) {
         window.minimumSize = java.awt.Dimension(640, 480)
@@ -215,3 +217,9 @@ private fun deviceName(): String? = try {
 
 /** The profile picture picker's dialog title. */
 private const val PROFILE_PICTURE = io.siggi.togethertunes.shared.viewmodel.SettingsRules.PROFILE_PICTURE
+
+/** The window's icon (tools/app-icon.sh: the logo on transparent), or null when the resource is missing. */
+private fun windowIcon(): androidx.compose.ui.graphics.painter.Painter? =
+    object {}.javaClass.getResourceAsStream("/io/siggi/togethertunes/desktop/icon.png")?.use { input ->
+        javax.imageio.ImageIO.read(input)?.let { androidx.compose.ui.graphics.painter.BitmapPainter(it.toComposeImageBitmap()) }
+    }

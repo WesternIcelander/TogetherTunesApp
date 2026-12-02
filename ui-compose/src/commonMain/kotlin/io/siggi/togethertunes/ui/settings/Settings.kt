@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -63,6 +64,8 @@ import io.siggi.togethertunes.shared.colour.ColourRole
 import io.siggi.togethertunes.shared.colour.Colours
 import io.siggi.togethertunes.shared.colour.Scheme
 import io.siggi.togethertunes.shared.colour.ThemeColour
+import io.siggi.togethertunes.shared.viewmodel.AboutPane
+import io.siggi.togethertunes.shared.viewmodel.AboutRules
 import io.siggi.togethertunes.shared.viewmodel.AccountPane
 import io.siggi.togethertunes.shared.viewmodel.ColourFieldState
 import io.siggi.togethertunes.shared.viewmodel.ColourFields
@@ -81,6 +84,7 @@ import io.siggi.togethertunes.shared.viewmodel.StorageRules
 import io.siggi.togethertunes.shared.viewmodel.StorageViewModel
 import io.siggi.togethertunes.ui.frame.CoverImage
 import io.siggi.togethertunes.ui.frame.UserAvatar
+import io.siggi.togethertunes.ui.icons.AppLogo
 import io.siggi.togethertunes.ui.library.LocalItemToolsEnv
 import io.siggi.togethertunes.ui.platformColorScheme
 import io.siggi.togethertunes.ui.rooms.rememberShareText
@@ -123,6 +127,7 @@ fun SettingsContent(vm: SettingsViewModel, cover: CoverImage, wide: Boolean) {
             SettingsTab.SESSIONS -> SessionsView(s.sessions, vm)
             SettingsTab.INVITES -> InvitesView(s.invites, vm)
             SettingsTab.STORAGE -> vm.storage?.let { StorageView(it) }
+            SettingsTab.ABOUT -> AboutView(s.about)
         }
     }
     SettingsDialogs(s.dialog, vm)
@@ -610,6 +615,40 @@ private fun StorageView(vm: StorageViewModel) {
         }
         p.status?.let { Muted(it, "settings.storage.status") }
         p.error?.let { ErrorLine(it, "settings.storage.error") }
+    }
+}
+
+// ---- About (the app's and the server's versions; PLAN.md A11) ----
+
+@Composable
+private fun AboutView(p: AboutPane) {
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.testTag("settings.about")) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            AppLogo(48.dp)
+            Text(p.appName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("settings.about.name"))
+        }
+        SelectionContainer {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Field {
+                    SectionTitle(AboutRules.APP)
+                    AboutRow(AboutRules.VERSION, p.appVersion, "settings.about.appVersion")
+                }
+                Field {
+                    SectionTitle(AboutRules.SERVER)
+                    AboutRow(AboutRules.ADDRESS, p.server, "settings.about.server")
+                    AboutRow(AboutRules.VERSION, p.serverVersion, "settings.about.serverVersion")
+                    p.serverError?.let { ErrorLine(it, "settings.about.error") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AboutRow(label: String, value: String, tag: String) {
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.widthIn(min = 80.dp))
+        Text(value, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag(tag))
     }
 }
 
