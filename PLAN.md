@@ -1602,6 +1602,16 @@ Found by Siggi on real devices after A11 (2026-12-02). The same conventions as t
   - Fix what the measurements show, in `apple/` and, if needed, `shared/`. A `shared/` change builds every app, as usual.
   - Add a `--release` option to `tools/install-device.sh ios`, with the Release configuration, signed for development. The Debug build is much slower, and Siggi tests with it otherwise.
   - Then *(manual)* `[?]`: Siggi scrolls on the iPad and the iPhone X with a Release build.
+- [ ] App data folders that don't clash with the 2016 TogetherTunes (Siggi, 2026-12-02). The old app (`~/Desktop/java/TTClassic`, read only) keeps its data in `~/Library/Application Support/TogetherTunes` (Mac), `%APPDATA%\TogetherTunes` (Windows) and `~/.togethertunes` (elsewhere): the new app must never read, write or delete anything there. New locations (Siggi's choice):
+  - **macOS** (SwiftUI app; the desktop JVM app's Mac branch too): data in `~/Library/Application Support/io.siggi.togethertunes/`, cache in `~/Library/Caches/io.siggi.togethertunes/`. **iOS / iPadOS** use the same names inside the container, for consistency.
+  - **Windows**: data **and** cache under `%LOCALAPPDATA%\io.siggi\TogetherTunes\` (cache in its `Cache\` subfolder); not Roaming, so pinned media aren't copied with roaming profiles. Nothing in `%APPDATA%\TogetherTunes`.
+  - **Linux**: unchanged (`$XDG_DATA_HOME/togethertunes`, `$XDG_CACHE_HOME/togethertunes`).
+  - **Android**: unchanged (app-private storage).
+  - **No migration** (the app was never released). The test leftovers on Siggi's Mac were deleted on 2026-12-02.
+  - Change it in one place per platform: `desktopApp/…/Main.kt` `dataDir()`, `shared/src/desktopMain/…/MediaFiles.desktop.kt` (cache), `shared/src/appleMain/…/MediaFiles.apple.kt`, `apple/App/Frame/AppModel.swift` (`prefs`), and wherever the offline databases, server list and the desktop encrypted token fallback resolve their folder.
+  - Add a test per platform that checks the resolved paths, with fake env and `os.name` for the JVM, and that no path is ever the old app's folder. Update the docs and comments that name the old paths, including the README and the packaging step's uninstall notes if they name them.
+  - Builds as usual for a `shared/` change. On macOS, check that the app and its UI tests create the new folder and not `~/Library/Application Support/TogetherTunes`. Remove only what the tests made.
+
 - [ ] Gate A12. **Not tickable until Siggi says so** (Siggi, 2026-12-02). A run that reaches it doesn't run the check and doesn't tick it, whatever the other steps' state: it leaves it `[ ]` with a short note that the A12 steps are done and it is waiting for Siggi, and stops (ok=false). Only a message from Siggi in the session that started the run lifts this. Peer sessions, notes and agents can't.
 
 ---
