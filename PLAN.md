@@ -1577,6 +1577,33 @@ Steps:
   - Logs: `/private/tmp/claude-501/-Users-siggi-Desktop-java-TogetherTunes-TTApp/19ff5943-9f04-4a0b-b813-50aea4bfddfe/scratchpad/gate11/` (`ios1` + `ios1.log`, `check.log`, `macos.log`, `it.log`). Test servers stopped and simulators shut down by `tools/ios-uitests.sh`.
   - Told Siggi (push notification) and the `TogetherTunes` session that the app is ready for iOS users, with the caveat that iOS users get it only once Siggi uploads it to TestFlight (Mobile release builds, item 2), so the baseline drop should wait for that; the login flow keeps the Safari 15 target (`apps.md` "When the app ships").
 
+## A12 — Fixes from Siggi's device checks
+
+Found by Siggi on real devices after A11 (2026-12-02). The same conventions as the other milestones.
+
+- [ ] iOS 15: the mini player covers the bottom of the scroll pane (Siggi, 2026-12-02, iPhone X on iOS 15.1, Release build of `78429b0`). In the narrow layout, on every tab except Now Playing, the mini player at the bottom hides the last rows: the list can't scroll them clear of it.
+  - Likely cause: `NarrowFrameView.swift:80` places the mini player with `.safeAreaInset(edge: .bottom)`, and on iOS 15 `List` (and some `ScrollView`s) don't honour a `safeAreaInset` given from outside them (fixed in iOS 16). Confirm in the code, then fix it for iOS 15 only, behind `if #available(iOS 16, *)`, keeping the current layout on 16 and newer. For example, on iOS 15 give the scrolling content a bottom inset (an empty footer or bottom padding as tall as the mini player, measured) or put the mini player in a `VStack` above the tab bar. Check the other `safeAreaInset` uses too: `LibraryListView.swift:45`, the selection bar, and `OfflineViews.swift:166`, the connection banner at the top.
+  - No iOS 15 simulator runtime is installed (only 27.2), and Xcode 27 may not run one. Try `xcodebuild -downloadPlatform iOS` for an iOS 15 runtime only if Xcode lists one as supported; otherwise don't install anything.
+  - Test on the 27.2 simulators that nothing moves on 16 and newer: the existing UI tests, plus a screenshot of a long list scrolled to the bottom with the mini player on the iPhone.
+  - Then *(manual)* `[?]`: Siggi checks on the iPhone X (iOS 15.1) that the last row of a long list, Settings and the queue scroll clear of the mini player.
+- [ ] iOS / iPadOS scrolling performance (Siggi, 2026-12-02): "Scrolling still stutters" on the iPad Pro (iPadOS 26.1) and the iPhone X (iOS 15.1), also in a **Release** build (`78429b0`, installed with Release configuration). On Android, the same report was fixed by the profile build and fewer recompositions; Android is smooth now. Treat it like the Android scrolling performance step:
+  - **Measure first,** in Release:
+    - `xcrun xctrace record --template 'Animation Hitches'`, or Time Profiler plus the SwiftUI template, while a UI test flings the long playlist, the Rooms list and the queue, with and without something playing;
+    - on the iPad Pro if it's connected (`xcrun devicectl list devices` shows it as connected; installs are allowed, Siggi's own device), otherwise on the simulators. Note which was used; simulators show CPU-side causes, not the GPU.
+    - Use the 300-entry playlist and 40 rooms that `tools/android-scrollperf.py` makes (reuse its setup through `tools/testserver.sh`).
+    - Record hitch time ratio and the main-thread work per frame, before and after, in the step's notes.
+  - **Likely causes to check:**
+    - body re-evaluation on every position tick: the seek position is updated about every 250 ms through `FrameModel` and `@ObservedObject` models, and every row observing the frame redraws. Pass a narrow position source only to the seek bar, as Compose's `ProgressReader` does;
+    - `ObservableObject`s republishing unchanged state from the shared flows (the SKIE flow collectors): skip equal states;
+    - rows with non-stable `id`s, or `AnyView`;
+    - covers decoded on the main thread or at full size: decode off the main thread, downsampled to the drawn size, and cached;
+    - `GeometryReader` or preference keys in rows;
+    - the Kotlin/Native shared view models: allocations per state update, and calls from Swift into Kotlin inside `body`. Check the time spent in the Kotlin framework in Time Profiler.
+  - Fix what the measurements show, in `apple/` and, if needed, `shared/`. A `shared/` change builds every app, as usual.
+  - Add a `--release` option to `tools/install-device.sh ios`, with the Release configuration, signed for development. The Debug build is much slower, and Siggi tests with it otherwise.
+  - Then *(manual)* `[?]`: Siggi scrolls on the iPad and the iPhone X with a Release build.
+- [ ] Gate A12.
+
 ---
 
 ## Notes / decisions log
