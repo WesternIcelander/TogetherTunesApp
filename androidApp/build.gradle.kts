@@ -1,5 +1,7 @@
 // The Android app: Jetpack Compose with Material 3 (screens from `ui-compose/`), Media3 / ExoPlayer for playback.
 // AGP 9 has Kotlin built in, so there is no kotlin-android plugin.
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.compiler)
@@ -7,6 +9,21 @@ plugins {
     // the release and profile builds from src/main/generated/baselineProfiles/.
     alias(libs.plugins.androidx.baselineprofile)
 }
+
+// The release signing key (PLAN.md A11) lives outside the repository: a properties file (storeFile, storePassword,
+// keyAlias, keyPassword; `tools/release.sh android-key` makes both) at ~/.togethertunes/android-signing.properties,
+// or wherever the Gradle property `togethertunes.androidSigning` or the environment variable
+// TOGETHERTUNES_ANDROID_SIGNING points. Without it the release build is left unsigned (and `tools/release.sh android`
+// refuses to run). A relative storeFile is relative to the properties file.
+val releaseSigningFile: File = file(
+    providers.gradleProperty("togethertunes.androidSigning")
+        .orElse(providers.environmentVariable("TOGETHERTUNES_ANDROID_SIGNING"))
+        .orElse(providers.systemProperty("user.home").map { "$it/.togethertunes/android-signing.properties" })
+        .get(),
+)
+val releaseSigning: Properties? = providers.fileContents(objects.fileProperty().fileValue(releaseSigningFile))
+    .asText.orNull
+    ?.let { text -> Properties().apply { load(text.reader()) } }
 
 android {
     namespace = "io.siggi.togethertunes.android"
@@ -23,20 +40,35 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (releaseSigning != null) {
+            create("release") {
+                fun prop(name: String): String = releaseSigning.getProperty(name)?.takeIf { it.isNotBlank() }
+                    ?: throw GradleException("$releaseSigningFile has no $name")
+                storeFile = releaseSigningFile.parentFile.resolve(prop("storeFile"))
+                storePassword = prop("storePassword")
+                keyAlias = prop("keyAlias")
+                keyPassword = prop("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
+        // The APK handed out (no store: `tools/release.sh android`). R8 and resource shrinking on; the libraries'
+        // own consumer rules plus proguard-rules.pro (checked with the minified app signing in, browsing, playing).
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.findByName("release")
         }
         // A release-like build to measure performance with (`tools/install-device.sh android --profile`):
-        // not debuggable, R8 and resource shrinking on, signed with the debug key. For local use only; the
-        // real release signing comes with A11. Debug builds of Compose are much slower (debuggable ART,
+        // not debuggable, R8 and resource shrinking on like the release, but signed with the debug key so it
+        // replaces a debug build in place. For local use only. Debug builds of Compose are much slower (debuggable ART,
         // no R8), so frame rates are measured only on this one.
         create("profile") {
             initWith(getByName("release"))
             isDebuggable = false
-            isMinifyEnabled = true
-            isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += listOf("release")
         }

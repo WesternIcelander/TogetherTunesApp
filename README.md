@@ -13,7 +13,7 @@ All logic lives in one Kotlin Multiplatform module, `shared/`.
 | `desktopApp/` | The Windows / Linux desktop app (Compose Desktop, libmpv). |
 | `apple/` | The iOS and macOS apps (SwiftUI, AVFoundation); the Xcode project is generated from `apple/project.yml`. |
 | `build-logic/` | Gradle build logic (the UI strings check, the test server service). |
-| `tools/` | `testserver.sh`, a throwaway server for tests; `ios-uitests.sh`, the iOS test rounds; `sync-graphics.sh`, Siggi's icons and missing-cover pictures from the web; `app-icon.sh`, the app icons from the web's logo; `linux-mpris-check.sh`, the desktop app's MPRIS test in a Linux container; `linux-package.sh` / `windows-package.ps1`, the desktop installers. |
+| `tools/` | `testserver.sh`, a throwaway server for tests; `ios-uitests.sh`, the iOS test rounds; `sync-graphics.sh`, Siggi's icons and missing-cover pictures from the web; `app-icon.sh`, the app icons from the web's logo; `linux-mpris-check.sh`, the desktop app's MPRIS test in a Linux container; `linux-package.sh` / `windows-package.ps1`, the desktop installers; `release.sh`, the Android APK, TestFlight and the notarized Mac DMG. |
 
 Requires **JDK 21**. Versions of every dependency are in `gradle/libs.versions.toml`.
 
@@ -93,6 +93,8 @@ All from the repository root:
   Info.plist (Xcode's "Set the version" phase, `apple/scripts/set-version.sh`) and Settings → About.
 - **Install on your own device:** `tools/install-device.sh ios` / `tools/install-device.sh android` (`--device NAME`
   when more than one is connected; `--help`). See [Signing for your own devices](#signing-for-your-own-devices).
+- **Release builds:** `tools/release.sh android|ios|macos` (`--test` for a trial build; `--help`). See
+  [Release builds](#release-builds).
 - **UI strings check:** `./gradlew checkUiStrings` (also part of `check`).
 - **Everything:** `./gradlew check` plus `xcodebuild test` for both Apple schemes.
 
@@ -123,7 +125,60 @@ installed, otherwise run the app from Xcode on it.
 `tools/install-device.sh android` runs `./gradlew :androidApp:installDebug` on the connected phone (USB debugging on;
 `--device SERIAL` picks one of several, as `adb devices` lists them).
 
-Release signing (TestFlight, notarization, store builds) isn't set up yet.
+## Release builds
+
+`tools/release.sh` builds what is handed out; the files land in `build/release/`. Before a release, raise `app.build`
+in `gradle.properties` (and `app.version` as needed) and commit: the script refuses a dirty working tree and a build
+number that isn't higher than every earlier release's, and tags the commit `release/<version>-<build>` (a local tag;
+push it with `git push origin <tag>`). All platforms of one release share the build number, so they can be built one
+after the other from the same commit. `--test` makes a trial build without those checks and without the tag.
+
+### Android (a signed APK; there is no store)
+
+1. **Once:** `tools/release.sh android-key` makes the release key: `~/.togethertunes/android-release.p12` (PKCS12,
+   RSA 4096, valid for 100 years) and `~/.togethertunes/android-signing.properties` (the keystore's file name, alias
+   and password), both outside the repository and readable only by you. It writes the certificate's SHA-256 to
+   `androidApp/release-cert.sha256`: commit that file, so a build signed with any other key is refused.
+   **Back up both files** (e.g. in a password manager). Android installs an update only over an app signed with the
+   same key: with the key lost, every user would have to uninstall (losing their downloads) and install again.
+   Builds on another machine point `TOGETHERTUNES_ANDROID_SIGNING` (or the Gradle property
+   `togethertunes.androidSigning`) at a copy of the properties file; the keystore is found next to it.
+2. **Each release:** `tools/release.sh android` builds `TogetherTunes-<version>-<build>.apk`: one universal APK
+   (every ABI; the app's only native code is a tiny AndroidX library, so per-ABI APKs would save nothing), minified
+   with R8, versionCode = `app.build`. Keep the `-mapping.txt` next to it: it turns stack traces from that release
+   back into names (`retrace`). Hand out the APK with its `.sha256`; install notes for users:
+   [docs/install-android.md](docs/install-android.md).
+
+Without the properties file, `./gradlew :androidApp:assembleRelease` still builds, but leaves the APK unsigned.
+
+### iOS and iPadOS (TestFlight)
+
+Once: the App ID `io.siggi.togethertunes` and the app in App Store Connect (My Apps → New App, bundle ID
+`io.siggi.togethertunes`, name TogetherTunes), and `apple/Local.xcconfig` with the team
+([Signing for your own devices](#signing-for-your-own-devices)). Xcode must be signed in to an account of that team
+with the Admin or App Manager role, or set `TOGETHERTUNES_ASC_KEY_PATH`, `TOGETHERTUNES_ASC_KEY_ID` and
+`TOGETHERTUNES_ASC_ISSUER_ID` to an App Store Connect API key (Users and Access → Integrations).
+
+`tools/release.sh ios` archives `TogetherTunes-iOS` (Release, iPhone and iPad) and uploads it; Xcode's automatic
+signing makes the Apple Distribution certificate and the App Store profile the first time. After processing (some
+minutes) the build is in TestFlight; add testers there. `--export-only` writes an `.ipa` instead (for Transporter).
+The app declares no non-exempt encryption (`ITSAppUsesNonExemptEncryption`) and has a privacy manifest
+(`apple/App/PrivacyInfo.xcprivacy`). Submitting it to the App Store is a separate decision, made in App Store Connect.
+
+### macOS (a notarized DMG)
+
+Once: a **Developer ID Application** certificate (Xcode → Settings → Accounts → Manage Certificates → + →
+Developer ID Application; only the team's Account Holder can make it), and a notarytool keychain profile with an
+app-specific password (appleid.apple.com → Sign-In and Security → App-Specific Passwords):
+
+```
+xcrun notarytool store-credentials togethertunes-notary --apple-id <your Apple ID> --team-id <Team ID>
+```
+
+(`TOGETHERTUNES_NOTARY_PROFILE` picks another profile name.) `tools/release.sh macos` archives
+`TogetherTunes-macOS` (Release, Apple silicon and Intel), exports it signed with Developer ID (hardened runtime),
+makes `TogetherTunes-<version>-<build>.dmg` with an Applications link, signs and notarizes it and staples the ticket,
+then checks it with `spctl`. Users open the DMG and drag the app into Applications.
 
 ## UI strings check
 

@@ -42,6 +42,8 @@ targetTemplates:
     info:
       path: Generated/${target_name}-Info.plist
       properties:
+        # Only the system's standard encryption (HTTPS, the Keychain): exempt, so App Store Connect asks nothing.
+        ITSAppUsesNonExemptEncryption: false
         # The app login's redirect, togethertunes://auth/callback (ASWebAuthenticationSession catches it itself).
         CFBundleURLTypes:
           - CFBundleURLName: io.siggi.togethertunes.auth
@@ -114,7 +116,7 @@ targets:
     platform: macOS
     settings:
       base:
-        # Ad-hoc signing for local builds; real signing and notarization come with the release builds.
+        # Ad-hoc signing for local builds; `tools/release.sh macos` archives with the team and exports with Developer ID.
         CODE_SIGN_IDENTITY: "-"
         ENABLE_HARDENED_RUNTIME: YES
 
