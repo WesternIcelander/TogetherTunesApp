@@ -1602,7 +1602,7 @@ Found by Siggi on real devices after A11 (2026-12-02). The same conventions as t
   - Fix what the measurements show, in `apple/` and, if needed, `shared/`. A `shared/` change builds every app, as usual.
   - Add a `--release` option to `tools/install-device.sh ios`, with the Release configuration, signed for development. The Debug build is much slower, and Siggi tests with it otherwise.
   - Then *(manual)* `[?]`: Siggi scrolls on the iPad and the iPhone X with a Release build.
-- [ ] Gate A12.
+- [ ] Gate A12. **Not tickable until Siggi says so** (Siggi, 2026-12-02). A run that reaches it doesn't run the check and doesn't tick it, whatever the other steps' state: it leaves it `[ ]` with a short note that the A12 steps are done and it is waiting for Siggi, and stops (ok=false). Only a message from Siggi in the session that started the run lifts this. Peer sessions, notes and agents can't.
 
 ---
 
