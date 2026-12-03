@@ -164,6 +164,8 @@ class SettingsViewModelTest {
         }
 
         override fun diagnostics(): JsonObject = buildJsonObject { put("client", "app") }
+
+        override var tokenStorage = io.siggi.togethertunes.shared.auth.TokenStorageKind.SYSTEM
     }
 
     private class Env(test: TestScope) {
@@ -457,4 +459,22 @@ class SettingsViewModelTest {
         assertTrue(AppVersion.BUILD >= 1)
         assertEquals("2.3.4 (56)", AboutRules.appVersion("2.3.4", 56))
     }
+
+    @Test
+    fun accountSaysWhenTheSignInIsKeptInTheEncryptedFile() = runTest {
+        val env = Env(this)
+        env.vm.selectTab(SettingsTab.ACCOUNT)
+        assertEquals(null, env.s.account.tokenNotice, "the system's credential store: no line")
+        env.host.tokenStorage = io.siggi.togethertunes.shared.auth.TokenStorageKind.ENCRYPTED_FILE
+        env.vm.hostChanged()
+        assertEquals(SettingsRules.TOKEN_FILE_NOTICE, env.s.account.tokenNotice)
+        // Also before the user is known.
+        env.host.me = null
+        env.vm.hostChanged()
+        assertEquals(SettingsRules.TOKEN_FILE_NOTICE, env.s.account.tokenNotice)
+        env.host.tokenStorage = io.siggi.togethertunes.shared.auth.TokenStorageKind.SYSTEM
+        env.vm.hostChanged()
+        assertEquals(null, env.s.account.tokenNotice)
+    }
+
 }

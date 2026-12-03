@@ -128,6 +128,7 @@ class SettingsUiTest {
         }
         override fun signedOut() {}
         override fun diagnostics() = JsonObject(emptyMap())
+        override var tokenStorage = io.siggi.togethertunes.shared.auth.TokenStorageKind.SYSTEM
     }
 
     private class Env {
@@ -363,6 +364,25 @@ class SettingsUiTest {
     private fun androidx.compose.ui.test.DesktopComposeUiTest.screenshot(name: String) {
         val out = System.getProperty("screenshots.dir") ?: System.getenv("SCREENSHOTS_DIR") ?: return
         javax.imageio.ImageIO.write(captureToImage().toAwtImage(), "png", File(out, name))
+    }
+
+    @Test
+    fun accountSaysWhenTheSignInIsKeptInTheEncryptedFile() = runDesktopComposeUiTest(width = 1000, height = 900) {
+        val env = Env()
+        setContent { TogetherTunesTheme { SettingsContent(env.vm, { _, _, _ -> }, wide = true) } }
+        env.vm.hostChanged()
+        onNodeWithTag("settings.tab.ACCOUNT").performClick()
+        waitForIdle()
+        // The system's credential store: no line.
+        assertTrue(onAllNodesWithTag("settings.tokenNotice").fetchSemanticsNodes().isEmpty())
+        // The desktop's encrypted-file fallback: one line under the username and roles.
+        env.host.tokenStorage = io.siggi.togethertunes.shared.auth.TokenStorageKind.ENCRYPTED_FILE
+        env.vm.hostChanged()
+        waitForIdle()
+        onNodeWithTag("settings.tokenNotice").assertTextEquals(io.siggi.togethertunes.shared.viewmodel.SettingsRules.TOKEN_FILE_NOTICE)
+        onNodeWithTag("settings.tokenNotice").assertIsDisplayed()
+        screenshot("a12-settings-token-notice.png")
+        env.scope.cancel()
     }
 
     @Test

@@ -152,6 +152,11 @@ object SettingsRules {
     const val DELETE_ACCOUNT = "Delete account"
     const val DELETE_ACCOUNT_BUTTON = "Delete account…"
     const val DELETE_ACCOUNT_HINT = "Deletes your account, the rooms you own, your library and playlists. Media you added stays."
+    /**
+     * Settings → Account when this device keeps the sign-in in the desktop app's encrypted file
+     * ([io.siggi.togethertunes.shared.auth.TokenStorageKind.ENCRYPTED_FILE]; CLAUDE.md "Secrets": noted to the user).
+     */
+    const val TOKEN_FILE_NOTICE = "Your sign-in is kept in an encrypted file because the system's credential store isn't available."
     const val USERNAME = "Username"
     const val ROLES = "Roles"
     const val SAVE = "Save"

@@ -396,6 +396,8 @@ class FrameViewModel(
     downloads: StateFlow<io.siggi.togethertunes.shared.offline.MediaDownloads?>? = null,
     /** After Clear cache: what can play offline is read again. */
     onCacheCleared: () -> Unit = {},
+    /** Where this device keeps the sign-in, read when Settings → Account draws (the desktop's store opens in the background). */
+    private val tokenStorage: () -> io.siggi.togethertunes.shared.auth.TokenStorageKind = { io.siggi.togethertunes.shared.auth.TokenStorageKind.SYSTEM },
 ) {
     /**
      * What can play on this device now: while offline, the lists grey out songs without a local copy
@@ -1869,6 +1871,8 @@ class FrameViewModel(
         }
 
         override fun signedOut() = onLogOut()
+
+        override val tokenStorage: io.siggi.togethertunes.shared.auth.TokenStorageKind get() = this@FrameViewModel.tokenStorage()
 
         override fun diagnostics(): JsonObject = buildJsonObject {
             put("client", "app") // not-ui

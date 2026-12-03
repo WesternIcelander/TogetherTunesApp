@@ -316,6 +316,7 @@ private fun AccountView(a: AccountPane, vm: SettingsViewModel, cover: CoverImage
         Field {
             Text(R.USERNAME + ": " + a.username, modifier = Modifier.testTag("settings.username"))
             Text(R.ROLES + ": " + a.roles, modifier = Modifier.testTag("settings.roles"))
+            a.tokenNotice?.let { Muted(it, "settings.tokenNotice") }
         }
         Field {
             var name by remember(a.displayName) { mutableStateOf(a.displayName) }

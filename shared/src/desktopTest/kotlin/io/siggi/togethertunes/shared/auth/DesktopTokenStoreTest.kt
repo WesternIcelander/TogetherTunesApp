@@ -69,14 +69,17 @@ class DesktopTokenStoreTest {
     fun fallbackMovesIntoTheSystemStore() = runTest {
         val dir = tempDir()
         val system = RecordingStore()
-        system.put("s1", "bob", "newer-system-token")
+        system.put("s1", "bob", "older-system-token")
+        system.put("s2", "carol", "carol-token")
         DesktopTokenStore.fallback(dir).apply {
             put("s1", "alice", "alice-token")
-            put("s1", "bob", "older-file-token")
+            put("s1", "bob", "newer-file-token")
         }
         DesktopTokenStore.moveFallbackInto(system, dir)
         assertEquals("alice-token", system.tokens["s1" to "alice"])
-        assertEquals("newer-system-token", system.tokens["s1" to "bob"], "a token already in the system store wins")
+        // The file was only written while the system store couldn't be used: its token is the newer one.
+        assertEquals("newer-file-token", system.tokens["s1" to "bob"], "the fallback's token replaces the system store's")
+        assertEquals("carol-token", system.tokens["s2" to "carol"], "accounts only in the system store stay")
         assertFalse(File(dir, DesktopTokenStore.FILE_NAME).exists())
         assertFalse(File(dir, DesktopTokenStore.KEY_FILE_NAME).exists())
     }
@@ -131,6 +134,20 @@ class DesktopTokenStoreTest {
         opened.store.put("s1", "alice", "t")
         assertEquals("t", system.tokens["s1" to "alice"])
         assertEquals(setOf("s1" to "alice"), system.tokens.keys, "the probe's entries are gone")
+    }
+
+    @Test
+    fun openMovesTheFallbacksNewerTokenIntoTheSystemStore() = runTest {
+        val dir = tempDir()
+        // A run without the system store signed in again: the file has the token the server knows now.
+        DesktopTokenStore.fallback(dir).put("s1", "alice", "newer-file-token")
+        val system = FakeSystemStore().apply { tokens["s1" to "alice"] = "stale-system-token" }
+        val opened = DesktopTokenStore.open(dir.absolutePath, DesktopTokenStore.ANSWER_TIMEOUT_MS, system = { system })
+        assertEquals(TokenStorageKind.SYSTEM, opened.store.kind, "no notice: the system store is used")
+        assertEquals("newer-file-token", opened.store.get("s1", "alice"))
+        assertEquals("newer-file-token", system.tokens["s1" to "alice"])
+        assertFalse(File(dir, DesktopTokenStore.FILE_NAME).exists())
+        assertFalse(File(dir, DesktopTokenStore.KEY_FILE_NAME).exists())
     }
 
     @Test

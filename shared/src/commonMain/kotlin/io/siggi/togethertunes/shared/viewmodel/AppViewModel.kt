@@ -843,6 +843,7 @@ class AppViewModel(
             availability = avail.state,
             downloads = if (media != null && offline != null) downloads else null,
             onCacheCleared = { avail.refresh() },
+            tokenStorage = { tokens.kind },
         )
         mutableInUse.value = shown
         mutableScreen.value = AppScreen.Frame(frame, server?.name.orEmpty())

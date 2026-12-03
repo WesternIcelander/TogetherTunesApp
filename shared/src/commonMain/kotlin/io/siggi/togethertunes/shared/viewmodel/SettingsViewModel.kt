@@ -3,6 +3,7 @@ package io.siggi.togethertunes.shared.viewmodel
 import io.siggi.togethertunes.shared.api.ApiException
 import io.siggi.togethertunes.shared.api.model.ActorKind
 import io.siggi.togethertunes.shared.api.model.Me
+import io.siggi.togethertunes.shared.auth.TokenStorageKind
 import io.siggi.togethertunes.shared.colour.AppearancePrefs
 import io.siggi.togethertunes.shared.colour.ColourPref
 import io.siggi.togethertunes.shared.colour.LogoPref
@@ -86,6 +87,8 @@ data class AccountPane(
     val identitiesLoaded: Boolean = false,
     val identityError: String? = null,
     val linkable: List<ProviderLinkRow> = emptyList(),
+    /** The line saying the sign-in is kept in an encrypted file ([SettingsRules.TOKEN_FILE_NOTICE]), or null (the system's store). */
+    val tokenNotice: String? = null,
 ) {
     val letter: String get() = avatarLetter(name)
     val colour: Int get() = avatarColourIndex(userId)
@@ -177,6 +180,9 @@ interface SettingsHost {
 
     /** What Send diagnostics sends: the player's state, never a token or an address. */
     fun diagnostics(): JsonObject
+
+    /** Where this device keeps the account's sign-in (Account shows a line when it is the desktop's encrypted file). */
+    val tokenStorage: TokenStorageKind get() = TokenStorageKind.SYSTEM
 }
 
 /**
@@ -733,7 +739,7 @@ class SettingsViewModel(
                     prefs = p ?: UserPrefs.DEFAULT,
                     colours = if (p == null) emptyList() else ColourFieldKind.entries.map { k -> ColourFields.state(k, p.appearance, drafts[k]) },
                 ),
-                account = if (me == null) {
+                account = (if (me == null) {
                     s.account
                 } else {
                     val url = me.avatarUrl
@@ -746,7 +752,7 @@ class SettingsViewModel(
                         avatarUrl = url?.let { api.absoluteUrl(it) },
                         hasPassword = me.hasPassword,
                     )
-                },
+                }).copy(tokenNotice = if (host.tokenStorage == TokenStorageKind.ENCRYPTED_FILE) SettingsRules.TOKEN_FILE_NOTICE else null),
                 invites = s.invites.copy(canCreate = me != null && me.kind.ifEmpty { ActorKind.USER } == ActorKind.USER && (CAN_INVITE in me.permissions || ADMIN_USERS in me.permissions)),
             )
         }

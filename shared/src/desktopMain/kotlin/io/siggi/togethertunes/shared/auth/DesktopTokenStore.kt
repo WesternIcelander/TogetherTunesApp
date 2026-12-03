@@ -109,12 +109,17 @@ object DesktopTokenStore {
         TokenStorageKind.ENCRYPTED_FILE,
     )
 
+    /**
+     * Puts every token of the fallback file into [system], overwriting what it holds for that account, then deletes the
+     * fallback's files. The file's tokens are the newer ones: they were only written there because the system store
+     * couldn't be used at the time (so a sign-in since then, or a renewed token, never reached it).
+     */
     internal suspend fun moveFallbackInto(system: TokenStore, dataDir: File) {
         val file = File(dataDir, FILE_NAME)
         if (!file.exists()) return
         val fallback = fallback(dataDir)
         for ((serverId, userId, token) in fallback.entries()) {
-            if (system.get(serverId, userId) == null) system.put(serverId, userId, token)
+            system.put(serverId, userId, token)
         }
         file.delete()
         File(dataDir, KEY_FILE_NAME).delete()
