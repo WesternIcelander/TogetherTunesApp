@@ -174,12 +174,19 @@ internal class MprisModel(private val nanoClock: () -> Long = System::nanoTime) 
         const val NO_TRACK = "/org/mpris/MediaPlayer2/TrackList/NoTrack"
         const val TRACK_PREFIX = "/io/siggi/togethertunes/track/"
 
+        /**
+         * The installed menu entry's name without `.desktop` (`packaging/linux/TogetherTunes.desktop`, installed by
+         * jpackage as `<package>-<launcher>.desktop`): MPRIS clients (GNOME's media widget) take the app's icon from it.
+         */
+        const val DESKTOP_ENTRY = "togethertunes-TogetherTunes"
+
         /** The `org.mpris.MediaPlayer2` (root) properties. */
         fun rootProperties(): Map<String, Variant<*>> = linkedMapOf(
             "CanQuit" to Variant(false),
             "CanRaise" to Variant(false),
             "HasTrackList" to Variant(false),
             "Identity" to Variant("TogetherTunes"),
+            "DesktopEntry" to Variant(DESKTOP_ENTRY),
             "SupportedUriSchemes" to Variant(emptyList<String>(), "as"),
             "SupportedMimeTypes" to Variant(emptyList<String>(), "as"),
         )

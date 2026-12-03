@@ -126,6 +126,9 @@ class MpvPlatformPlayer internal constructor(
             mpv.setOption("audio-display", "no")
             mpv.setOption("volume-max", "1000")
             mpv.setOption("audio-client-name", "TogetherTunes") // not-ui (the name in the OS's audio mixer)
+            // The audio stream's name in the mixer (PipeWire / Pulse `media.name`) is mpv's `title`, by default
+            // "<media-title> - mpv": the song's title alone ([mediaTitle] sets `force-media-title`).
+            mpv.setOption("title", "\${media-title}") // not-ui
             mpv.setOption("user-agent", "TogetherTunes") // not-ui
             mpv.setOption("network-timeout", "20")
             mpv.setOption("cache", "yes")
@@ -392,6 +395,22 @@ class MpvPlatformPlayer internal constructor(
             if (released || value == mutedValue) return
             mutedValue = value
             mpv.enqueue("set", "mute", if (value) "yes" else "no")
+        }
+
+    private var mediaTitleValue: String? = null
+
+    /**
+     * The title the OS's mixer shows for this player's audio stream (`force-media-title`); null: the file's name (mpv
+     * keeps showing the last title until the next file).
+     * Player thread.
+     */
+    var mediaTitle: String?
+        get() = mediaTitleValue
+        set(value) {
+            val t = value?.takeIf { it.isNotBlank() }
+            if (released || t == mediaTitleValue) return
+            mediaTitleValue = t
+            mpv.enqueue("set", "force-media-title", t ?: "")
         }
 
     // ---- State --------------------------------------------------------------------------------

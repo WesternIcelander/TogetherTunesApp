@@ -78,8 +78,21 @@ class MpvPlatformPlayerFactory(
             System.err.println("Player: mpv didn't start: ${e.message}") // not-ui (log)
             return FailedPlatformPlayer(PlayerError(PlayerError.Kind.OTHER, message = "mpv: ${e.message}"), executor) // not-ui
         }
+        p.mediaTitle = mediaTitleValue
         players += p
         return p
+    }
+
+    private var mediaTitleValue: String? = null
+
+    /**
+     * The shown entry's title (the system media controls' metadata), given to every player as the name of its audio
+     * stream in the OS's mixer, so it's named after the song rather than the file. Any thread.
+     */
+    fun setMediaTitle(title: String?) = execute {
+        if (released || title == mediaTitleValue) return@execute
+        mediaTitleValue = title
+        players.forEach { it.mediaTitle = title }
     }
 
     /** Runs [action] on the player thread. */

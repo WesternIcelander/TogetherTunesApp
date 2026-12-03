@@ -1,5 +1,6 @@
 package io.siggi.togethertunes.shared.auth
 
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import java.io.File
 import java.nio.file.Files
@@ -95,6 +96,77 @@ class DesktopTokenStoreTest {
             assertTrue(File(dir, DesktopTokenStore.FILE_NAME).exists())
             assertEquals("t", DesktopTokenStore.open(dir.absolutePath).store.get("s1", "alice"))
         }
+    }
+
+    /** A system store in memory whose calls can hang (a Secret Service that never answers). */
+    private class FakeSystemStore(private val hangRead: Boolean = false, private val hangWrite: Boolean = false) : SystemTokenStore() {
+        val tokens = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, String>()
+        private val never = java.util.concurrent.CountDownLatch(1)
+
+        override fun read(serverId: String, userId: String): String? {
+            if (hangRead) never.await()
+            return tokens[serverId to userId]
+        }
+
+        override fun write(serverId: String, userId: String, token: String) {
+            if (hangWrite) never.await()
+            tokens[serverId to userId] = token
+        }
+
+        override fun remove(serverId: String, userId: String) {
+            tokens.remove(serverId to userId)
+        }
+
+        override fun removeServer(serverId: String) {
+            tokens.keys.removeIf { it.first == serverId }
+        }
+    }
+
+    @Test
+    fun openUsesASystemStoreThatAnswers() = runTest {
+        val system = FakeSystemStore()
+        val opened = DesktopTokenStore.open(tempDir().absolutePath, DesktopTokenStore.ANSWER_TIMEOUT_MS, system = { system })
+        assertNull(opened.systemStoreProblem)
+        assertEquals(TokenStorageKind.SYSTEM, opened.store.kind)
+        opened.store.put("s1", "alice", "t")
+        assertEquals("t", system.tokens["s1" to "alice"])
+        assertEquals(setOf("s1" to "alice"), system.tokens.keys, "the probe's entries are gone")
+    }
+
+    @Test
+    fun openFallsBackQuicklyWhenTheSystemStoreNeverAnswers() = runTest {
+        val started = System.nanoTime()
+        val opened = DesktopTokenStore.open(tempDir().absolutePath, answerTimeoutMs = 300, system = { FakeSystemStore(hangRead = true) })
+        val tookMs = (System.nanoTime() - started) / 1_000_000
+        assertTrue(tookMs < 5_000, "took $tookMs ms")
+        assertEquals(TokenStorageKind.ENCRYPTED_FILE, opened.store.kind)
+        assertTrue("didn't answer" in opened.systemStoreProblem!!, opened.systemStoreProblem)
+    }
+
+    @Test
+    fun openFallsBackWhenTheProbeRunsOut() = runTest {
+        val opened = DesktopTokenStore.open(
+            tempDir().absolutePath, answerTimeoutMs = 2_000, probeTimeoutMs = 300, system = { FakeSystemStore(hangWrite = true) },
+        )
+        assertEquals(TokenStorageKind.ENCRYPTED_FILE, opened.store.kind)
+        assertTrue("test entry" in opened.systemStoreProblem!!, opened.systemStoreProblem)
+    }
+
+    @Test
+    fun deferredStoreWaitsForTheOpenedOne() = runTest {
+        val opening = kotlinx.coroutines.CompletableDeferred<OpenedTokenStore>()
+        val store = DeferredTokenStore(opening)
+        assertEquals(TokenStorageKind.SYSTEM, store.kind, "no notice before the store is known")
+        val read = async { store.get("s1", "alice") }
+        testScheduler.advanceUntilIdle()
+        assertFalse(read.isCompleted)
+        val file = DesktopTokenStore.fallback(tempDir())
+        file.put("s1", "alice", "t")
+        opening.complete(OpenedTokenStore(CachingTokenStore(file), "no service"))
+        assertEquals("t", read.await())
+        assertEquals(TokenStorageKind.ENCRYPTED_FILE, store.kind)
+        store.put("s1", "bob", "u")
+        assertEquals("u", file.get("s1", "bob"))
     }
 
     private companion object {

@@ -5,6 +5,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 /** What [DesktopTokenStore.open] chose. */
 class OpenedTokenStore(
@@ -28,18 +32,31 @@ object DesktopTokenStore {
     const val KEY_FILE_NAME = "tokens.key"
 
     /**
-     * Opens the store (call once, off the UI thread is not required: it switches itself). When the system store
-     * works and the fallback file holds tokens from an earlier run, they move into the system store and the
-     * fallback files are deleted.
+     * Opens the store (call once; off the UI thread is not required: it switches itself, and the app doesn't wait for
+     * it: [DeferredTokenStore]). When the system store works and the fallback file holds tokens from an earlier run,
+     * they move into the system store and the fallback files are deleted.
+     *
+     * The system store must first answer a lookup within [answerTimeoutMs]: a Secret Service that D-Bus can start but
+     * that never answers made libsecret wait its 25 s D-Bus timeout (seen on Ubuntu 26.04). That lookup (of an entry
+     * that doesn't exist) never asks the user anything; the probe after it may (unlocking the keyring), so it gets the
+     * longer [probeTimeoutMs]. Either running out falls back to the encrypted file.
      */
     @Throws(CancellationException::class)
-    suspend fun open(dataDir: String): OpenedTokenStore = withContext(Dispatchers.IO) {
+    suspend fun open(dataDir: String): OpenedTokenStore = open(dataDir, ANSWER_TIMEOUT_MS)
+
+    /** [open] with the timeouts and the system store given (tests). */
+    internal suspend fun open(
+        dataDir: String,
+        answerTimeoutMs: Long,
+        probeTimeoutMs: Long = PROBE_TIMEOUT_MS,
+        system: () -> SystemTokenStore = { systemStore() },
+    ): OpenedTokenStore = withContext(Dispatchers.IO) {
         val problem: String
         try {
-            val system = systemStore()
-            system.probe()
-            moveFallbackInto(system, File(dataDir))
-            return@withContext OpenedTokenStore(CachingTokenStore(system), null)
+            val store = within(answerTimeoutMs, "answer") { system().also { it.ping() } }
+            within(probeTimeoutMs, "keep a test entry") { store.probe() }
+            moveFallbackInto(store, File(dataDir))
+            return@withContext OpenedTokenStore(CachingTokenStore(store), null)
         } catch (e: TokenStoreException) {
             problem = e.message ?: e.javaClass.simpleName
         } catch (e: LinkageError) {
@@ -47,6 +64,34 @@ object DesktopTokenStore {
         }
         OpenedTokenStore(CachingTokenStore(fallback(File(dataDir))), problem)
     }
+
+    /**
+     * Runs the blocking [block] on a thread of its own and waits for it at most [timeoutMs] (a native call can't be
+     * interrupted: one that never returns is left behind on its daemon thread).
+     */
+    private fun <T> within(timeoutMs: Long, what: String, block: () -> T): T {
+        val future = CompletableFuture<T>()
+        Thread({
+            try {
+                future.complete(block())
+            } catch (e: Throwable) {
+                future.completeExceptionally(e)
+            }
+        }, "tt-token-store").apply { isDaemon = true }.start()
+        try {
+            return future.get(timeoutMs, TimeUnit.MILLISECONDS)
+        } catch (_: TimeoutException) {
+            throw TokenStoreException("The credential store didn't $what within ${timeoutMs / 1000.0} s")
+        } catch (e: ExecutionException) {
+            throw e.cause ?: e
+        }
+    }
+
+    /** How long the system store has to answer its first lookup. */
+    const val ANSWER_TIMEOUT_MS = 3_000L
+
+    /** How long the probe may take (it may wait for the user to unlock the keyring). */
+    const val PROBE_TIMEOUT_MS = 120_000L
 
     /** The OS store for this system (not probed). */
     internal fun systemStore(service: String = SERVICE): SystemTokenStore {
@@ -95,6 +140,14 @@ internal abstract class SystemTokenStore : TokenStore {
      * Fails with [TokenStoreException] (or a [LinkageError]) when the store can't be used. It writes, reads and
      * deletes an entry: a Secret Service can answer lookups but have no collection to store into.
      */
+    /**
+     * Looks up an entry that doesn't exist: the store answers (or fails) without asking the user anything (unlocking a
+     * keyring is only asked for when an entry would be read or written).
+     */
+    open fun ping() {
+        read(PROBE_SERVER, PING_USER)
+    }
+
     open fun probe() {
         write(PROBE_SERVER, PROBE_USER, PROBE_VALUE)
         try {
@@ -136,5 +189,6 @@ internal abstract class SystemTokenStore : TokenStore {
         const val PROBE_SERVER = "probe"
         const val PROBE_USER = "probe"
         const val PROBE_VALUE = "probe"
+        const val PING_USER = "ping"
     }
 }

@@ -20,6 +20,7 @@ import io.siggi.togethertunes.shared.presence.PresenceController
 import io.siggi.togethertunes.ui.settings.LocalDiscordStatus
 import io.siggi.togethertunes.desktop.player.MpvPlatformPlayerFactory
 import io.siggi.togethertunes.desktop.player.PlayerVideo
+import io.siggi.togethertunes.shared.auth.DeferredTokenStore
 import io.siggi.togethertunes.shared.auth.DesktopTokenStore
 import io.siggi.togethertunes.shared.auth.LoopbackLoginLauncher
 import io.siggi.togethertunes.shared.platform.DesktopFolders
@@ -28,6 +29,7 @@ import io.siggi.togethertunes.shared.prefs.FileKeyValueStore
 import io.siggi.togethertunes.shared.servers.FileServerListStorage
 import io.siggi.togethertunes.shared.servers.ServerList
 import io.siggi.togethertunes.shared.session.SessionManager
+import io.siggi.togethertunes.shared.viewmodel.AppScreen
 import io.siggi.togethertunes.shared.viewmodel.AppViewModel
 import io.siggi.togethertunes.shared.viewmodel.DebugPlayback
 import io.siggi.togethertunes.shared.viewmodel.DebugViewModel
@@ -39,8 +41,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.swing.Swing
 import io.siggi.togethertunes.shared.offline.JdbcOfflineDriverFactory
 import io.siggi.togethertunes.shared.offline.OfflineDatabases
@@ -51,6 +55,10 @@ import kotlin.system.exitProcess
 fun main(args: Array<String>) {
     // `--self-test`: checks the runtime and the bundled libraries of an installed copy, then quits (PLAN.md A11).
     if (SelfTest.ARG in args) exitProcess(SelfTest.run())
+    // AWT first on the main thread: on X11 (and XWayland) the window's WM_CLASS is named after the class at the bottom
+    // of the stack that first loads the toolkit, so it's `io-siggi-togethertunes-desktop-MainKt` (the .desktop file's
+    // StartupWMClass, which docks match the window by) and not `java-lang-Thread` when another thread got there first.
+    if (!java.awt.GraphicsEnvironment.isHeadless()) java.awt.Toolkit.getDefaultToolkit()
     val dataDir = dataDir()
     // One app per user: a later start (a `togethertunes:` link opened by the OS) hands its arguments to this one.
     val instance = SingleInstance.claim(SingleInstance.socketPath(dataDir.toPath()), args.toList()) ?: exitProcess(0)
@@ -64,16 +72,21 @@ fun main(args: Array<String>) {
         System.err.println(e.message)
         exitProcess(3)
     }
-    val opened = runBlocking { DesktopTokenStore.open(dataDir.path) }
-    // The fallback is noted to the user by the real settings screen (A8); the debug screen only logs it.
-    opened.systemStoreProblem?.let { System.err.println("Token store: encrypted file ($it)") } // not-ui
-    val tokens = opened.store
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Swing)
+    // Opened in the background (the system store may take seconds to answer, or never): the window shows at once,
+    // signing in shows as loading until the store is open.
+    val opening = scope.async(Dispatchers.IO) {
+        DesktopTokenStore.open(dataDir.path).also { opened ->
+            // The fallback is noted to the user by the settings screen; here it is only logged.
+            opened.systemStoreProblem?.let { System.err.println("Token store: encrypted file ($it)") } // not-ui
+        }
+    }
+    val tokens = DeferredTokenStore(opening)
     val serverList = ServerList(FileServerListStorage(File(dataDir, "servers.json").path), tokens) // not-ui
     val players = MpvPlatformPlayerFactory(loaded.lib)
     // The item page's own player (the trim preview): its own factory, so its picture is apart from the room's.
     val previews = MpvPlatformPlayerFactory(loaded.lib)
     val sessions = SessionManager(serverList, tokens)
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Swing)
     val playback = DebugPlayback(
         players = players,
         dispatcher = players.dispatcher,
@@ -121,6 +134,13 @@ fun main(args: Array<String>) {
     // The system media controls (MPRIS / the Windows controls) and the tray, followed outside the composition.
     val mediaControls = DesktopMediaControls.start()
     mediaControls.follow(scope, app)
+    // The players' audio streams are named after the shown song in the OS's mixer (PipeWire / Pulse, the Volume Mixer).
+    scope.launch {
+        DesktopMediaControls.plans(app.screen.map { (it as? AppScreen.Frame)?.frame })
+            .map { (_, plan) -> plan.metadata?.title }
+            .distinctUntilChanged()
+            .collect { players.setMediaTitle(it) }
+    }
     // The Discord status (PLAN.md A9): what's playing, while the device setting is on.
     val discord = DiscordStatus.start(scope, playback.prefs ?: io.siggi.togethertunes.shared.prefs.MemoryKeyValueStore())
     discord?.let { DiscordStatus.follow(scope, app, it) }

@@ -115,6 +115,7 @@ class MprisModelTest {
     fun rootProperties() {
         val r = MprisModel.rootProperties()
         assertEquals("TogetherTunes", r["Identity"]!!.value)
+        assertEquals("togethertunes-TogetherTunes", r["DesktopEntry"]!!.value)
         assertEquals(false, r["CanQuit"]!!.value)
         assertEquals(false, r["CanRaise"]!!.value)
         assertEquals(false, r["HasTrackList"]!!.value)

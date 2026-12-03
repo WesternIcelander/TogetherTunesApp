@@ -104,6 +104,24 @@ class MpvAudioOutputTest {
     }
 
     @Test
+    fun theAudioStreamIsNamedAfterTheSong() {
+        // The stream's name in the mixer is mpv's `title`: the media title alone, which is the song's while one is set.
+        harness("pcm,null").use { h ->
+            val p = h.newPlayer() as MpvPlatformPlayer
+            assertEquals("\${media-title}", h.on { p.mpvProperty("title") })
+            h.on {
+                p.mediaTitle = "Song Title"
+                p.load(MediaSource.File(TestMedia.audio.absolutePath))
+            }
+            h.waitFor("ready") { p.readyState == ReadyState.READY }
+            h.waitFor("the song's title") { p.mpvProperty("media-title") == "Song Title" }
+            // The next song's title while the same player plays on (a crossfade, the shown entry changing).
+            h.on { p.mediaTitle = "Next Song" }
+            h.waitFor("the next title") { p.mpvProperty("media-title") == "Next Song" }
+        }
+    }
+
+    @Test
     fun aListEndingInNullPlaysInTimeWithoutAWorkingOutput() {
         harness("pcm,null").use { h ->
             val p = h.newPlayer() as MpvPlatformPlayer
