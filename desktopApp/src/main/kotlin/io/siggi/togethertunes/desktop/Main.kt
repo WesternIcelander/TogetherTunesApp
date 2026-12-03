@@ -9,7 +9,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
-import androidx.compose.ui.window.rememberWindowState
 import io.siggi.togethertunes.desktop.instance.SingleInstance
 import io.siggi.togethertunes.desktop.instance.WindowsUrlScheme
 import io.siggi.togethertunes.desktop.media.DesktopMediaControls
@@ -164,7 +163,15 @@ private fun desktopApp(
     raise: MutableSharedFlow<Unit>,
     instance: SingleInstance,
 ) = application {
-    val windowState = rememberWindowState(width = 1280.dp, height = 820.dp)
+    // The first window: 1280×820, made to fit the screen's usable area (a 1024×768 screen, the taskbar) and centred in it.
+    val windowState = remember {
+        val fit = WindowFit.fit(WindowFit.DEFAULT_WIDTH, WindowFit.DEFAULT_HEIGHT, WindowFit.usableArea())
+        androidx.compose.ui.window.WindowState(
+            position = fit?.let { androidx.compose.ui.window.WindowPosition(it.x.dp, it.y.dp) }
+                ?: androidx.compose.ui.window.WindowPosition.PlatformDefault,
+            size = androidx.compose.ui.unit.DpSize((fit?.width ?: WindowFit.DEFAULT_WIDTH).dp, (fit?.height ?: WindowFit.DEFAULT_HEIGHT).dp),
+        )
+    }
     val full by fullscreen.collectAsState()
     LaunchedEffect(full) {
         windowState.placement = if (full) WindowPlacement.Fullscreen else WindowPlacement.Floating
@@ -184,20 +191,11 @@ private fun desktopApp(
         icon = remember { windowIcon() },
         state = windowState,
     ) {
-        window.minimumSize = java.awt.Dimension(640, 480)
+        window.minimumSize = java.awt.Dimension(WindowFit.MIN_WIDTH, WindowFit.MIN_HEIGHT)
         // The Windows media controls belong to the window.
         LaunchedEffect(window) { mediaControls.attachWindow(window) }
-        // A link (or a second start) while the app runs: the window comes to the front.
-        LaunchedEffect(window) {
-            raise.collect {
-                if (window.extendedState and java.awt.Frame.ICONIFIED != 0) {
-                    window.extendedState = window.extendedState and java.awt.Frame.ICONIFIED.inv()
-                }
-                window.isVisible = true
-                window.toFront()
-                window.requestFocus()
-            }
-        }
+        // A link (or a second start) while the app runs, or the browser back from signing in: the window comes to the front.
+        LaunchedEffect(window) { raise.collect { bringToFront(window) } }
         // The OS's reduced motion: read at the start and whenever the window comes back (the settings may have changed).
         val reduceMotion = androidx.compose.runtime.remember { kotlinx.coroutines.flow.MutableStateFlow(false) }
         val motionScope = androidx.compose.runtime.rememberCoroutineScope()
@@ -236,10 +234,48 @@ private fun desktopApp(
                 LocalDiscordStatus provides discord,
                 io.siggi.togethertunes.ui.frame.LocalReduceMotion provides reduceMotion.collectAsState().value,
             ) {
-                AppRoot(app, LoopbackLoginLauncher(), video = { m -> PlayerVideo(players, m) }, itemTools = itemTools)
+                // The browser sign-in: once the browser came back, the app comes to the front again (it stays on top otherwise).
+                val login = remember {
+                    val loopback = LoopbackLoginLauncher()
+                    object : io.siggi.togethertunes.shared.auth.AppLoginLauncher {
+                        override suspend fun authorize(start: (redirectUri: String) -> io.siggi.togethertunes.shared.auth.AppLoginRequest): String =
+                            loopback.authorize(start).also { raise.tryEmit(Unit) }
+                    }
+                }
+                AppRoot(app, login, video = { m -> PlayerVideo(players, m) }, itemTools = itemTools)
                 discord?.let { DiscordStatusPrompt(it) }
             }
         }
+    }
+}
+
+/**
+ * Brings [window] to the front and gives it the focus, as far as the OS allows: de-iconified, then `toFront`;
+ * on macOS the app is asked to come to the foreground too (a background app's `toFront` alone doesn't); on
+ * Windows the window is briefly made topmost so it gets above the browser (the focus-stealing rules may still
+ * only flash its taskbar button). A Wayland compositor may only mark the app as wanting attention.
+ */
+private fun bringToFront(window: java.awt.Frame) {
+    if (window.extendedState and java.awt.Frame.ICONIFIED != 0) {
+        window.extendedState = window.extendedState and java.awt.Frame.ICONIFIED.inv()
+    }
+    window.isVisible = true
+    try {
+        if (java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.APP_REQUEST_FOREGROUND)) {
+            java.awt.Desktop.getDesktop().requestForeground(true)
+        }
+    } catch (_: Exception) {
+        // Not on this platform.
+    }
+    val windows = System.getProperty("os.name").orEmpty().startsWith("Windows") // not-ui
+    if (windows && !window.isAlwaysOnTop) {
+        window.isAlwaysOnTop = true
+        window.toFront()
+        window.requestFocus()
+        window.isAlwaysOnTop = false
+    } else {
+        window.toFront()
+        window.requestFocus()
     }
 }
 

@@ -9,6 +9,7 @@ import io.siggi.togethertunes.shared.viewmodel.CoverKind
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -41,6 +42,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.siggi.togethertunes.shared.nav.Route
 import io.siggi.togethertunes.shared.viewmodel.LibraryListState
@@ -161,14 +163,21 @@ fun LibraryListScreen(vm: LibraryListViewModel, navigate: (Route) -> Unit, cover
     // An own playlist takes songs, files and links at a position; a library view files and links (the shared rules).
     val zone = rememberDropZone(LocalAppDrag.current, DropTarget.List(state.route), reorder)
     Column(modifier.fillMaxSize().testTag("list.screen")) {
-        LazyColumn(
-            Modifier.weight(1f).fillMaxWidth().let { m -> reorder?.let { m.reorderContainer(it) } ?: m }.dropPart(zone),
-            state = list,
-            contentPadding = PaddingValues(24.dp),
-        ) {
-            item(key = "list.header") { ListHeader(state, actions, cover, wide = true, showTitle = true, songState) }
-            libraryListItems(state, actions, cover, wide = true, songState, reorder)
-            if (online != null && onlineState != null && online.allowed) onlineResultsItems(onlineState, online, wide = true)
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            // The table's columns for the middle's width: the optional ones go before the title gets too narrow.
+            val padding = listPadding(maxWidth)
+            val columns = wideColumns(maxWidth - padding * 2, more = actions.songs != null)
+            LazyColumn(
+                Modifier.fillMaxSize().let { m -> reorder?.let { m.reorderContainer(it) } ?: m }.dropPart(zone),
+                state = list,
+                contentPadding = PaddingValues(padding),
+            ) {
+                // A middle too narrow for the cover beside the title (a tablet in portrait): the cover above it.
+                val stacked = maxWidth < STACKED_HEADER_BELOW
+                item(key = "list.header") { ListHeader(state, actions, cover, wide = true, showTitle = true, songState, stacked) }
+                libraryListItems(state, actions, cover, wide = true, songState, reorder, columns)
+                if (online != null && onlineState != null && online.allowed) onlineResultsItems(onlineState, online, wide = true)
+            }
         }
         SongSelectionBar(songState, vm.songs)
     }
@@ -187,6 +196,8 @@ fun LazyListScope.libraryListItems(
     songs: SongInteractionState = SongInteractionState(),
     /** An own playlist's rows drag into a new order ([rememberEntryReorder]). */
     reorder: ReorderState? = null,
+    /** The wide table's columns ([wideColumns]). */
+    columns: WideColumns = WideColumns.ALL,
 ) {
     songs.notice?.let { n -> item(key = "list.notice") { Muted(n, Modifier.testTag("list.notice")) } }
     songs.error?.let { e ->
@@ -221,7 +232,7 @@ fun LazyListScope.libraryListItems(
         }
         return
     }
-    if (wide) item(key = "list.head") { HeadingRow(state, actions) }
+    if (wide) item(key = "list.head") { HeadingRow(state, actions, columns) }
     for ((i, section) in state.sections.withIndex()) {
         section.heading?.let { h ->
             item(key = "season:$i") {
@@ -237,7 +248,7 @@ fun LazyListScope.libraryListItems(
             val badge = rowBadge(row, actions)
             SongRowBox(row, actions, songs, wide, reorder, actions::dragKeys) { gestures, titleModifier, onMore ->
                 if (wide) {
-                    WideRow(row, cover, gestures, titleModifier, songs, onMore, actions.songs != null, badge)
+                    WideRow(row, cover, gestures, titleModifier, songs, onMore, actions.songs != null, badge, columns)
                 } else {
                     NarrowRow(row, cover, gestures, songs, onMore, actions.songs, badge)
                 }
@@ -272,42 +283,61 @@ fun ListHeader(
     wide: Boolean,
     showTitle: Boolean,
     songs: SongInteractionState = SongInteractionState(),
+    /** The cover above the title instead of beside it (a narrow middle on the wide layout). */
+    stacked: Boolean = false,
 ) {
+    val coverBox: @Composable () -> Unit = {
+        if (state.playlistHeader) {
+            Box(Modifier.testTag("list.cover")) { cover(state.coverUrl, if (wide) 144.dp else 80.dp, CoverKind.MUSIC) }
+        }
+    }
+    if (stacked) {
+        Column(Modifier.fillMaxWidth().padding(end = 16.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            coverBox()
+            ListHeaderText(state, actions, wide, showTitle, songs)
+        }
+        return
+    }
     Row(
         Modifier.fillMaxWidth().padding(start = if (wide) 0.dp else 16.dp, end = 16.dp, bottom = 12.dp),
         verticalAlignment = Alignment.Bottom,
         horizontalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        if (state.playlistHeader) {
-            Box(Modifier.testTag("list.cover")) { cover(state.coverUrl, if (wide) 144.dp else 80.dp, CoverKind.MUSIC) }
+        coverBox()
+        ListHeaderText(state, actions, wide, showTitle, songs, Modifier.weight(1f))
+    }
+}
+
+/** The header's title, summary and actions. */
+@Composable
+private fun ListHeaderText(state: LibraryListState, actions: LibraryListActions, wide: Boolean, showTitle: Boolean,
+    songs: SongInteractionState, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        if (state.backToShows) {
+            TextButton(onClick = { actions.navigate(Route.Shows) }, modifier = Modifier.testTag("list.backToShows")) { Text(L.BACK_TO_SHOWS) }
         }
-        Column(Modifier.weight(1f)) {
-            if (state.backToShows) {
-                TextButton(onClick = { actions.navigate(Route.Shows) }, modifier = Modifier.testTag("list.backToShows")) { Text(L.BACK_TO_SHOWS) }
-            }
-            if (showTitle) {
-                Text(
-                    state.title,
-                    style = if (state.playlistHeader) MaterialTheme.typography.displaySmall else MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("middle.title"),
-                )
-            }
-            if (state.summary.isNotEmpty()) {
-                Text(
-                    state.summary,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("list.summary"),
-                )
-            }
-            val picker = LocalFilePicker.current
-            val onUpload: (() -> Unit)? = if (state.upload != null && picker != null) ({ picker.pick { actions.uploadFiles(it) } }) else null
-            actions.songs?.let { s -> SongHeaderActions(state, songs, s, wide, onAddLink = actions::addFromLink, onUpload = onUpload) }
-            actions.availableOffline?.collectAsState()?.value?.let { OfflineSwitch(it, actions) }
+        if (showTitle) {
+            Text(
+                state.title,
+                style = if (state.playlistHeader) MaterialTheme.typography.displaySmall else MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("middle.title"),
+            )
         }
+        if (state.summary.isNotEmpty()) {
+            Text(
+                state.summary,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("list.summary"),
+            )
+        }
+        val picker = LocalFilePicker.current
+        val onUpload: (() -> Unit)? = if (state.upload != null && picker != null) ({ picker.pick { actions.uploadFiles(it) } }) else null
+        actions.songs?.let { s -> SongHeaderActions(state, songs, s, wide, onAddLink = actions::addFromLink, onUpload = onUpload) }
+        actions.availableOffline?.collectAsState()?.value?.let { OfflineSwitch(it, actions) }
     }
 }
 
@@ -319,22 +349,71 @@ private val ADDED_WIDTH = 120.dp
 private val TIME_WIDTH = 64.dp
 private val MORE_WIDTH = 48.dp
 private val BADGE_WIDTH = 136.dp
+private val ROW_PADDING = 8.dp
+private val LIST_PADDING = 24.dp
+
+/** The narrowest the title / artist column gets before an optional column goes ([wideColumns]). */
+internal val TITLE_MIN_WIDTH = 160.dp
+private val ALBUM_MIN_WIDTH = 100.dp
+private val BARE_TITLE_MIN_WIDTH = 120.dp
+private val STACKED_HEADER_BELOW = 360.dp
+
+/**
+ * Which of the wide table's optional columns show. The web's table squeezes its columns and the narrow layout
+ * hides album, date added and time, never the title; here a fixed-width column can't squeeze, so the optional
+ * ones go one by one as the middle narrows (desktop windows of about 960 px with the sidebar and the panel,
+ * tablets in portrait): first the offline badges' column (the badge moves beside the title), then date added,
+ * then album, then time. Below that (a tablet's 800 dp in portrait leaves the middle about 220 dp, as on the
+ * web) the number goes too; the cover, title / artist and ⋯ always show.
+ */
+data class WideColumns(val album: Boolean, val added: Boolean, val badge: Boolean, val time: Boolean, val num: Boolean = true) {
+    companion object {
+        val ALL = WideColumns(album = true, added = true, badge = true, time = true)
+    }
+}
+
+/** The columns for a table [width] wide (the row's whole width); [more]: the rows have the ⋯ button. */
+fun wideColumns(width: Dp, more: Boolean): WideColumns {
+    val choices = listOf(
+        WideColumns.ALL,
+        WideColumns(album = true, added = true, badge = false, time = true),
+        WideColumns(album = true, added = false, badge = false, time = true),
+        WideColumns(album = false, added = false, badge = false, time = true),
+    )
+    val base = ROW_PADDING * 2 + NUM_WIDTH + COVER + 12.dp + (if (more) MORE_WIDTH else 0.dp)
+    for (c in choices) {
+        var flexible = width - base
+        if (c.added) flexible -= ADDED_WIDTH
+        if (c.badge) flexible -= BADGE_WIDTH
+        if (c.time) flexible -= TIME_WIDTH
+        // Title and album share what's left 3 : 2.
+        val fits = if (c.album) flexible * 0.6f >= TITLE_MIN_WIDTH && flexible * 0.4f >= ALBUM_MIN_WIDTH else flexible >= TITLE_MIN_WIDTH
+        if (fits) return c
+    }
+    val bare = WideColumns(album = false, added = false, badge = false, time = false)
+    // The number goes last, while the title would be narrower than [BARE_TITLE_MIN_WIDTH] with it.
+    return if (width - base >= BARE_TITLE_MIN_WIDTH) bare else bare.copy(num = false)
+}
+
+/** The list's padding around the table: less where the middle is narrow (a tablet in portrait). */
+internal fun listPadding(middle: Dp): Dp = if (middle < 480.dp) 12.dp else LIST_PADDING
 
 @Composable
-private fun HeadingRow(state: LibraryListState, actions: LibraryListActions) {
+private fun HeadingRow(state: LibraryListState, actions: LibraryListActions, columns: WideColumns) {
     Column {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Heading(state, actions, SortColumn.NUM, Modifier.width(NUM_WIDTH))
+        Row(Modifier.fillMaxWidth().padding(horizontal = ROW_PADDING, vertical = 4.dp).testTag("list.headings"),
+            verticalAlignment = Alignment.CenterVertically) {
+            if (columns.num) Heading(state, actions, SortColumn.NUM, Modifier.width(NUM_WIDTH))
             Spacer(Modifier.width(COVER + 12.dp))
             Row(Modifier.weight(3f), verticalAlignment = Alignment.CenterVertically) {
-                Heading(state, actions, SortColumn.TITLE)
-                Text(" · ", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Heading(state, actions, SortColumn.ARTIST)
+                Heading(state, actions, SortColumn.TITLE, Modifier.weight(1f, fill = false))
+                Text(" · ", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                Heading(state, actions, SortColumn.ARTIST, Modifier.weight(1f, fill = false))
             }
-            Heading(state, actions, SortColumn.ALBUM, Modifier.weight(2f))
-            Heading(state, actions, SortColumn.ADDED, Modifier.width(ADDED_WIDTH))
-            Spacer(Modifier.width(BADGE_WIDTH))
-            Heading(state, actions, SortColumn.DURATION, Modifier.width(TIME_WIDTH), end = true)
+            if (columns.album) Heading(state, actions, SortColumn.ALBUM, Modifier.weight(2f))
+            if (columns.added) Heading(state, actions, SortColumn.ADDED, Modifier.width(ADDED_WIDTH))
+            if (columns.badge) Spacer(Modifier.width(BADGE_WIDTH))
+            if (columns.time) Heading(state, actions, SortColumn.DURATION, Modifier.width(TIME_WIDTH), end = true)
             if (actions.songs != null) Spacer(Modifier.width(MORE_WIDTH))
         }
         HorizontalDivider()
@@ -366,23 +445,33 @@ private fun Heading(state: LibraryListState, actions: LibraryListActions, column
 
 @Composable
 private fun WideRow(row: LibraryRow, cover: CoverImage, gestures: Modifier, titleModifier: Modifier, songs: SongInteractionState,
-    onMore: () -> Unit, more: Boolean, badge: OfflineBadge?) {
+    onMore: () -> Unit, more: Boolean, badge: OfflineBadge?, columns: WideColumns) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).selectedBackground(row.key in songs.selected, MaterialTheme.colorScheme.secondaryContainer).then(gestures)
-            .greyedOut(row).padding(horizontal = 8.dp, vertical = 6.dp).testTag("list.row." + row.key),
+            .greyedOut(row).padding(horizontal = ROW_PADDING, vertical = 6.dp).testTag("list.row." + row.key),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(row.num.toString(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(NUM_WIDTH))
+        if (columns.num) {
+            Text(row.num.toString(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.width(NUM_WIDTH))
+        }
         cover(row.coverUrl, COVER, row.coverKind)
         Spacer(Modifier.width(12.dp))
         TitleArtist(row, Modifier.weight(3f).then(titleModifier))
-        Text(row.album, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(2f).padding(end = 8.dp))
-        Text(row.added, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
-            modifier = Modifier.width(ADDED_WIDTH))
-        Box(Modifier.width(BADGE_WIDTH), contentAlignment = Alignment.CenterEnd) { badge?.let { OfflineBadgeView(it, row.key) } }
-        Text(row.time, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.width(TIME_WIDTH))
+        // Without its column the badge sits beside the title (as on the narrow rows).
+        if (!columns.badge) badge?.let { OfflineBadgeView(it, row.key) }
+        if (columns.album) {
+            Text(row.album, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(2f).padding(end = 8.dp))
+        }
+        if (columns.added) {
+            Text(row.added, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                modifier = Modifier.width(ADDED_WIDTH))
+        }
+        if (columns.badge) Box(Modifier.width(BADGE_WIDTH), contentAlignment = Alignment.CenterEnd) { badge?.let { OfflineBadgeView(it, row.key) } }
+        if (columns.time) {
+            Text(row.time, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.width(TIME_WIDTH))
+        }
         if (more) SongMoreButton(row, onMore)
     }
 }

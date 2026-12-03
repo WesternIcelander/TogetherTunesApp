@@ -9,6 +9,10 @@ import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.test.DesktopComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -322,6 +326,77 @@ class LibraryListTest {
         }
         onNodeWithTag("pb.pos").assertTextContains("0:20")
         assertEquals(drawn, covers.size, "the position moving recomposes no row (nor the player bar's cover)")
+    }
+
+    /**
+     * Desktop windows of 900–1000 dp (test VMs, 2026-12-02: at 960 px the table lost its Title column and "Date
+     * added" overlapped "#") and the tablets' widths: with the sidebar and the room panel beside it the table keeps
+     * the title (at least [TITLE_MIN_WIDTH] where it can), hides optional columns instead, and no heading overlaps another.
+     */
+    @Test
+    fun theWideTableKeepsTheTitleAtNarrowWindowWidths() = runDesktopComposeUiTest(width = 1400, height = 800) {
+        api.playlist = PlaylistWithEntries("p9", "Bob's mix", entries = (1..3).map { n ->
+            PlaylistEntry("e$n", item("i$n", "Song number $n", "The Artist", "An Album", 187_000), n.toLong())
+        })
+        val lists = LibraryLists(api, scope, titleOf = { screenTitle(it) })
+        val actions = recorder()
+        val frame = frameState().copy(panel = io.siggi.togethertunes.shared.viewmodel.PanelState(title = "Lounge",
+            roomRoute = Route.Room("lounge"), canLeave = true))
+        var windowWidth by mutableStateOf(1280)
+        setContent {
+            TogetherTunesTheme {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.requiredWidth(windowWidth.dp).fillMaxHeight()) {
+                    WideFrame(frame, { PlayerProgress() }, Route.Playlist("p9"), actions, video = {}, cover = cover, lists = lists)
+                }
+            }
+        }
+        val headings = listOf("num", "title", "artist", "album", "added", "duration")
+        // Window width → the headings that show (the middle is the window minus the 256 dp sidebar and 320 dp panel).
+        val expected = mapOf(
+            1400 to headings,
+            1280 to headings,
+            1100 to listOf("num", "title", "artist", "duration"),
+            1000 to listOf("num", "title", "artist", "duration"),
+            960 to listOf("num", "title", "artist"),
+            900 to listOf("num", "title", "artist"),
+            800 to listOf("title", "artist"),
+        )
+        for ((w, shown) in expected) {
+            windowWidth = w
+            waitForIdle()
+            onNodeWithTag("list.row.e1").assertIsDisplayed()
+            val title = onNodeWithTag("list.title.e1", useUnmergedTree = true).assertIsDisplayed().getBoundsInRoot()
+            val titleWidth = title.right - title.left
+            assertTrue(titleWidth >= if (w >= 900) 120.dp else 60.dp, "$w: the title column is $titleWidth wide")
+            onNodeWithText("Song number 1", useUnmergedTree = true).assertIsDisplayed()
+            for (h in headings) {
+                assertEquals(if (h in shown) 1 else 0, onAll("list.sort.$h"), "$w: heading $h")
+            }
+            // No heading overlaps the next, and all are inside the heading row.
+            val row = onNodeWithTag("list.headings").getBoundsInRoot()
+            val boxes = shown.map { h -> h to onNodeWithTag("list.sort.$h").getBoundsInRoot() }.sortedBy { it.second.left }
+            for ((h, b) in boxes) {
+                assertTrue(b.left >= row.left && b.right <= row.right + 0.5.dp, "$w: $h ${b.left}..${b.right} in ${row.left}..${row.right}")
+                assertTrue(b.right > b.left, "$w: $h has a width")
+            }
+            for ((a, b) in boxes.zipWithNext()) {
+                assertTrue(a.second.right <= b.second.left + 0.5.dp, "$w: ${a.first} (..${a.second.right}) overlaps ${b.first} (${b.second.left}..)")
+            }
+            screenshot("list-frame-$w.png")
+        }
+    }
+
+    @Test
+    fun theColumnRules() {
+        val all = WideColumns.ALL
+        assertEquals(all, wideColumns(900.dp, more = true))
+        assertEquals(all.copy(badge = false), wideColumns(620.dp, more = true))
+        assertEquals(all.copy(badge = false, added = false), wideColumns(500.dp, more = true))
+        assertEquals(WideColumns(album = false, added = false, badge = false, time = true), wideColumns(400.dp, more = true))
+        assertEquals(WideColumns(album = false, added = false, badge = false, time = false), wideColumns(330.dp, more = true))
+        assertEquals(WideColumns(album = false, added = false, badge = false, time = false, num = false), wideColumns(200.dp, more = true))
+        // Without the ⋯ the columns stay longer.
+        assertEquals(WideColumns(album = false, added = false, badge = false, time = true), wideColumns(360.dp, more = false))
     }
 
     private fun frameState() = FrameState(
