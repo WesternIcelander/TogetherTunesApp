@@ -18,6 +18,9 @@
 #   --only-testing ID           passed on as -only-testing:ID (repeatable), e.g.
 #                               TogetherTunesUITests-iOS/SidebarUITests/testHideAndShowInLandscape
 #   --skip-testing ID           passed on as -skip-testing:ID (repeatable)
+#   --store                     the store build (PLAN.md A12): the Debug build with APP_STORE and shared's store
+#                               build (TT_STORE_BUILD=YES), in its own DerivedData; without --only-testing it runs
+#                               StoreBuildUITests (the other tests expect the link features)
 #   --serial                    run the devices one after the other instead of in parallel
 #   --no-build                  reuse the last build-for-testing (in the DerivedData below)
 #   --out DIR                   where logs, result bundles and attachments go (default: a new dir
@@ -86,6 +89,7 @@ ipad_name="iPad Pro 13-inch (M5)"
 only=()
 skip=()
 serial=
+store=
 build=1
 out=
 while [ $# -gt 0 ]; do
@@ -96,6 +100,7 @@ while [ $# -gt 0 ]; do
     --only-testing) [ $# -ge 2 ] || { usage >&2; exit 2; }; only+=("-only-testing:$2"); shift ;;
     --skip-testing) [ $# -ge 2 ] || { usage >&2; exit 2; }; skip+=("-skip-testing:$2"); shift ;;
     --serial) serial=1 ;;
+    --store) store=1 ;;
     --no-build) build= ;;
     --out) [ $# -ge 2 ] || { usage >&2; exit 2; }; out="$2"; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -107,6 +112,13 @@ case "$device" in iphone|ipad|both) ;; *) usage >&2; exit 2 ;; esac
 
 base="${TMPDIR:-/tmp}"; base="${base%/}/tt-ios-uitests"
 dd="$base/DerivedData"
+# The store build (--store): its own DerivedData, so the full build stays usable with --no-build.
+store_settings=()
+if [ -n "$store" ]; then
+  dd="$base/DerivedData-store"
+  store_settings=(TT_STORE_BUILD=YES "SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG APP_STORE")
+  [ ${#only[@]} -gt 0 ] || only=("-only-testing:TogetherTunesUITests-iOS/StoreBuildUITests")
+fi
 if [ -z "$out" ]; then out="$APP_ROOT/build/ios-uitests/$(date +%Y%m%d-%H%M%S)"; fi
 case "$out" in /*) ;; *) out="$PWD/$out" ;; esac
 mkdir -p "$out" || die "can't make $out"
@@ -191,7 +203,7 @@ if [ -n "$build" ]; then
   log "building for testing (log: $out/build.log)…"
   ( cd "$APP_ROOT/apple" && xcodegen generate ) > "$out/build.log" 2>&1 || die "xcodegen failed, see $out/build.log"
   xcodebuild build-for-testing -project "$APP_ROOT/apple/TogetherTunes.xcodeproj" -scheme TogetherTunes-iOS \
-    -destination 'generic/platform=iOS Simulator' -derivedDataPath "$dd" >> "$out/build.log" 2>&1 \
+    -destination 'generic/platform=iOS Simulator' -derivedDataPath "$dd" ${store_settings[@]+"${store_settings[@]}"} >> "$out/build.log" 2>&1 \
     || { grep -E "error:" "$out/build.log" | head -20 >&2; die "build-for-testing failed, see $out/build.log"; }
 fi
 xctestrun="$(ls -t "$dd"/Build/Products/TogetherTunes-iOS_*iphonesimulator*.xctestrun 2>/dev/null | head -1)"

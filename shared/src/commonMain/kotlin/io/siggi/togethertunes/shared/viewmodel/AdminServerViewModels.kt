@@ -1,5 +1,6 @@
 package io.siggi.togethertunes.shared.viewmodel
 
+import io.siggi.togethertunes.shared.StoreBuild
 import io.siggi.togethertunes.shared.admin.AdminSetting
 import io.siggi.togethertunes.shared.admin.CardsInfo
 import io.siggi.togethertunes.shared.admin.FontsInfo
@@ -130,6 +131,8 @@ data class AdminSettingsState(
     /** The note without the tool that removes personal data from uploads, or null. */
     val cleaningNote: String? = null,
     val service: ServiceBoxState = ServiceBoxState(),
+    /** The online video service box shows (never in a store build: [StoreBuild]). */
+    val serviceShown: Boolean = !StoreBuild.enabled,
     val saving: Boolean = false,
     /** The output encoding question before a save or reset, or null. */
     val question: String? = null,
@@ -165,11 +168,11 @@ class AdminSettingsViewModel(
         applySettings(r, resetAll = true)
         update { it.copy(loaded = true, error = null) }
         loadStorage()
-        loadService()
+        if (!StoreBuild.enabled) loadService()
     }
 
     private fun applySettings(r: SettingsResponse, resetAll: Boolean, keys: Collection<String> = emptyList()) {
-        settings = ServerAdminRules.withoutFonts(r.items)
+        settings = ServerAdminRules.withoutFonts(r.items).filter { ServerAdminRules.shown(it.key) }
         if (resetAll) drafts.clear()
         for (k in keys) drafts.remove(k)
         for (s in settings) if (s.key !in drafts) drafts[s.key] = ServerAdminRules.draftOf(s)
@@ -353,6 +356,7 @@ class AdminSettingsViewModel(
     // ---- The online video service box ----
 
     private suspend fun loadService() {
+        if (StoreBuild.enabled) return
         val s = try {
             api.serviceStatus()
         } catch (e: CancellationException) {
@@ -382,7 +386,9 @@ class AdminSettingsViewModel(
 
     override fun needsPoll(): Boolean = service?.let(ServerAdminRules::updating) == true
 
-    override suspend fun pollOnce() = loadService()
+    override suspend fun pollOnce() {
+        if (!StoreBuild.enabled) loadService()
+    }
 
     private fun serviceAction(block: suspend () -> Unit) {
         if (closed || mutableState.value.service.busy) return
@@ -400,21 +406,33 @@ class AdminSettingsViewModel(
         }
     }
 
-    /** Update now: the service fetches and tests newer tools; the box polls while it updates. */
-    fun updateService() = serviceAction {
+    /** Update now: the service fetches and tests newer tools; the box polls while it updates. Not in a store build. */
+    fun updateService() {
+        if (!StoreBuild.enabled) updateServiceNow()
+    }
+
+    private fun updateServiceNow() = serviceAction {
         val text = ServerAdminRules.startedText(api.updateService())
         update { it.copy(service = it.service.copy(result = text, resultOk = true)) }
         loadService()
     }
 
     /** Show update log. */
-    fun showServiceLog() = serviceAction {
+    fun showServiceLog() {
+        if (!StoreBuild.enabled) showServiceLogNow()
+    }
+
+    private fun showServiceLogNow() = serviceAction {
         val text = ServerAdminRules.logText(api.serviceLog())
         update { it.copy(service = it.service.copy(log = text)) }
     }
 
     /** Test connection: the URL and token in the form (saved or not), else the stored ones. */
-    fun testService() = serviceAction {
+    fun testService() {
+        if (!StoreBuild.enabled) testServiceNow()
+    }
+
+    private fun testServiceNow() = serviceAction {
         val url = drafts[ServerAdminRules.SERVICE_URL]?.text?.trim()?.ifEmpty { null }
         val token = drafts[ServerAdminRules.SERVICE_TOKEN]?.text?.trim()?.ifEmpty { null }
         update { it.copy(service = it.service.copy(result = ServerAdminRules.TESTING, resultOk = true)) }

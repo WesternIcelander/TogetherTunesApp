@@ -1,5 +1,6 @@
 package io.siggi.togethertunes.shared.viewmodel
 
+import io.siggi.togethertunes.shared.StoreBuild
 import io.siggi.togethertunes.shared.api.ApiException
 import io.siggi.togethertunes.shared.api.NeedsClassificationException
 import io.siggi.togethertunes.shared.api.YoutubeImportEvent
@@ -106,6 +107,8 @@ class AddFromLinkViewModel(
 
     /** Opens the dialog (a new one replaces an open one). */
     fun open(options: AddLinkOptions = AddLinkOptions()) {
+        // Never in a store build ([StoreBuild]; the frame has no Add from link there).
+        if (StoreBuild.enabled) return
         job?.cancel()
         job = null
         pending = null
@@ -292,12 +295,12 @@ class AddFromLinkViewModel(
     companion object {
         const val TICK_MS = 1000L
 
-        const val TITLE = "Add from link"
+        const val TITLE = LinkTexts.ADD_FROM_LINK
         /** The header button (All My Songs, an own playlist). */
-        const val BUTTON = "+ Add from link"
-        const val ENTER_LINK = "Enter a link:"
+        const val BUTTON = LinkTexts.ADD_FROM_LINK_BUTTON
+        const val ENTER_LINK = LinkTexts.ENTER_LINK
         /** The hint under the field: never names a service (CLAUDE.md; the web's names them). */
-        const val HINT = "A link to a song or video."
+        const val HINT = LinkTexts.LINK_HINT
         const val LINK_LABEL = "Link"
         const val PLACEHOLDER = "https://…"
         const val ADD = "Add"
@@ -306,9 +309,9 @@ class AddFromLinkViewModel(
         const val SEASON = "Season"
         const val SEASON_PLACEHOLDER = "none"
         const val EPISODE = "Episode"
-        const val LOOKING_UP = "Looking up the link…"
+        const val LOOKING_UP = LinkTexts.LOOKING_UP
         const val ADDED = "Added."
-        const val ADDED_FETCHING = "Added; it is being fetched and will be ready shortly."
+        const val ADDED_FETCHING = LinkTexts.ADDED_FETCHING
 
         // The classify dialog.
         const val MEDIA_TYPE = "Media type"
@@ -318,7 +321,7 @@ class AddFromLinkViewModel(
         const val LEAVE_HINT = "Add it without a type for now"
 
         /** "Enter a link to add to Movies:". */
-        fun enterLinkTo(name: String): String = "Enter a link to add to $name:"
+        fun enterLinkTo(name: String): String = LinkTexts.ENTER_LINK_TO + name + ":"
 
         /** The line after an add: "Added." when the item is ready (already on the server), else it is being fetched. */
         fun addedText(r: YoutubeImportResult): String = if (r.status == ItemStatus.READY) ADDED else ADDED_FETCHING

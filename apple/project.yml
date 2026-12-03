@@ -10,6 +10,15 @@ options:
   createIntermediateGroups: true
   generateEmptyDirectories: true
 
+# AppStore: the App Store / TestFlight build (PLAN.md A12, "Store builds without fetching from links"), a Release build
+# without the features that make the server fetch media from another service: Swift's APP_STORE leaves their views
+# out, and shared is built with togethertunes.storeBuild=true (apple/scripts/build-shared.sh; StoreBuild in shared).
+# `tools/release.sh ios` archives it; the sideload IPA and the Mac DMG are Release builds and keep everything.
+configs:
+  Debug: debug
+  Release: release
+  AppStore: release
+
 settings:
   base:
     SWIFT_VERSION: "5.0"
@@ -27,6 +36,13 @@ settings:
       # The offline database (SQLDelight's native driver) uses the system's SQLite (on macOS with two stubs,
       # App/Offline/SQLiteExtensionStubs.c).
       - "-lsqlite3"
+  configs:
+    AppStore:
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) APP_STORE"
+      # The shared framework's Kotlin build type (Gradle can't tell it from the configuration's name) and the store
+      # flag for apple/scripts/build-shared.sh.
+      KOTLIN_FRAMEWORK_BUILD_TYPE: release
+      TT_STORE_BUILD: "YES"
 
 targetTemplates:
   App:
@@ -36,6 +52,7 @@ targetTemplates:
     configFiles:
       Debug: Signing.xcconfig
       Release: Signing.xcconfig
+      AppStore: Signing.xcconfig
     sources:
       - path: App
     # Merged with the generated Info.plist keys (GENERATE_INFOPLIST_FILE). Written by `xcodegen generate`.
@@ -94,6 +111,7 @@ targetTemplates:
     configFiles:
       Debug: Signing.xcconfig
       Release: Signing.xcconfig
+      AppStore: Signing.xcconfig
     sources:
       - path: Tests
     settings:
@@ -147,6 +165,7 @@ targets:
     configFiles:
       Debug: Signing.xcconfig
       Release: Signing.xcconfig
+      AppStore: Signing.xcconfig
     sources:
       - path: UITests
     dependencies:

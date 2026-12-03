@@ -1,5 +1,6 @@
 package io.siggi.togethertunes.shared.viewmodel
 
+import io.siggi.togethertunes.shared.StoreBuild
 import io.siggi.togethertunes.shared.api.model.Actor
 import io.siggi.togethertunes.shared.api.model.ActorKind
 import io.siggi.togethertunes.shared.api.model.AutoplayStopped
@@ -83,10 +84,10 @@ fun canRemove(s: RoomState, e: WaitingEntry, actor: Actor?): Boolean {
 /**
  * Whether a room entry gets Retry (`jobtext.ts` `canRetryEntry`): a failed entry fetched from a link, for the owner
  * and moderators, and for whoever requested it while they may still add links in the room. A failed upload never
- * does (its file isn't kept).
+ * does (its file isn't kept). Nor does anything in a store build (Retry fetches the link again; [StoreBuild]).
  */
 fun canRetryEntry(status: String, source: String?, canModerate: Boolean, mine: Boolean, canYoutube: Boolean): Boolean {
-    if (status != EntryStatus.FAILED || source != ItemSource.YOUTUBE) return false
+    if (status != EntryStatus.FAILED || source != ItemSource.YOUTUBE || StoreBuild.enabled) return false
     return canModerate || (mine && canYoutube)
 }
 

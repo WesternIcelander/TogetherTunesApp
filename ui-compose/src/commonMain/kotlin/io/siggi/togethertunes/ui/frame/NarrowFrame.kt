@@ -1,6 +1,7 @@
 package io.siggi.togethertunes.ui.frame
 
 import androidx.compose.runtime.CompositionLocalProvider
+import io.siggi.togethertunes.shared.StoreBuild
 import io.siggi.togethertunes.ui.LocalPlayingSong
 import io.siggi.togethertunes.ui.LocalTTColours
 import io.siggi.togethertunes.ui.icons.TTIcon
@@ -242,7 +243,8 @@ private fun NarrowFrameBody(
         }
     }
     PlaylistDialogs(state.sidebar.playlistDialog, actions.playlists)
-    AddFromLinkDialogs(actions.addLink)
+    // A store build has no Add from link (StoreBuild; R8 drops the dialog there).
+    if (!StoreBuild.enabled) AddFromLinkDialogs(actions.addLink)
     UploadDialogs(actions.uploads)
     LeaveDialog(state.leave, actions::leaveAnswer)
     PersonDialogs(state.panel?.personDialog, actions.panel)
@@ -388,7 +390,7 @@ private fun NarrowScreen(
                 if (listActions != null && listState != null) {
                     item(key = "list.header") { ListHeader(listState, listActions, cover, wide = false, showTitle = false, songState) }
                     libraryListItems(listState, listActions, cover, wide = false, songState, entryReorder)
-                    if (online != null && onlineState != null && online.allowed) onlineResultsItems(onlineState, online, wide = false)
+                    if (!StoreBuild.enabled && online != null && onlineState != null && online.allowed) onlineResultsItems(onlineState, online, wide = false)
                     return@LazyColumn
                 }
                 if (itemVm != null) {

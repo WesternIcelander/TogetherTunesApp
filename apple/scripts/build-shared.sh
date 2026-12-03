@@ -16,4 +16,9 @@ if [ -z "$JAVA_HOME" ] && [ -x /usr/libexec/java_home ]; then
 fi
 
 cd "$SRCROOT/.."
-./gradlew :shared:embedAndSignAppleFrameworkForXcode
+# The AppStore configuration (TT_STORE_BUILD=YES, project.yml) builds the store build of shared (PLAN.md A12).
+if [ "$TT_STORE_BUILD" = "YES" ]; then
+    ./gradlew :shared:embedAndSignAppleFrameworkForXcode -Ptogethertunes.storeBuild=true
+else
+    ./gradlew :shared:embedAndSignAppleFrameworkForXcode
+fi

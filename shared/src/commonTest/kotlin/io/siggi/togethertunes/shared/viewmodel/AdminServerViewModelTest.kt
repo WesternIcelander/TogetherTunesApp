@@ -24,6 +24,7 @@ import io.siggi.togethertunes.shared.api.ApiException
 import io.siggi.togethertunes.shared.api.ForbiddenException
 import io.siggi.togethertunes.shared.api.model.ApiJson
 import io.siggi.togethertunes.shared.api.model.ItemDetails
+import io.siggi.togethertunes.shared.asStoreBuild
 import io.siggi.togethertunes.shared.jobs.AdminJobsApi
 import io.siggi.togethertunes.shared.jobs.JobDetail
 import io.siggi.togethertunes.shared.jobs.JobItem
@@ -328,6 +329,26 @@ class AdminServerViewModelTest {
         vm.reset("ingest.workers")
         runCurrent()
         assertEquals(listOf("patch {\"ingest.workers\":null}", "storage"), api.calls)
+    }
+
+    @Test
+    fun aStoreBuildHasNoServiceBoxNorTheLinkSettings() = runTest {
+        asStoreBuild {
+            val api = FakeServerApi()
+            val vm = AdminSettingsViewModel(api, backgroundScope)
+            vm.load()
+            vm.show()
+            runCurrent()
+            val s = vm.state.value
+            assertEquals(listOf("settings", "storage"), api.calls, "the service isn't asked")
+            assertFalse(s.serviceShown)
+            assertFalse(s.groups.flatMap { it.fields }.any { it.key.startsWith("youtube.") }, "no online video service settings")
+            vm.updateService()
+            vm.showServiceLog()
+            vm.testService()
+            runCurrent()
+            assertEquals(listOf("settings", "storage"), api.calls, "its actions do nothing")
+        }
     }
 
     @Test

@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import io.siggi.togethertunes.shared.StoreBuild
 import io.siggi.togethertunes.shared.upload.UploadSource
 import io.siggi.togethertunes.shared.viewmodel.AdminCardsViewModel
 import io.siggi.togethertunes.shared.viewmodel.AdminFontsViewModel
@@ -93,7 +94,8 @@ internal fun SettingsSection(vm: AdminSettingsViewModel, wide: Boolean) {
         s.storageWarning?.let { ErrorLine(it, "admin.storage.warning") }
         s.cleaningNote?.let { Muted(it, "admin.settings.cleaning") }
 
-        ServiceBox(vm)
+        // A store build has no online video service box (StoreBuild; R8 drops it there).
+        if (!StoreBuild.enabled && s.serviceShown) ServiceBox(vm)
 
         SectionTitle(R.SETTINGS_TITLE)
         for ((i, g) in s.groups.withIndex()) {

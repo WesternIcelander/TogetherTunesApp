@@ -1,5 +1,6 @@
 package io.siggi.togethertunes.ui.library
 
+import io.siggi.togethertunes.shared.StoreBuild
 import io.siggi.togethertunes.shared.viewmodel.DropTarget
 import io.siggi.togethertunes.ui.dnd.LocalAppDrag
 import io.siggi.togethertunes.ui.dnd.dropPart
@@ -176,7 +177,7 @@ fun LibraryListScreen(vm: LibraryListViewModel, navigate: (Route) -> Unit, cover
                 val stacked = maxWidth < STACKED_HEADER_BELOW
                 item(key = "list.header") { ListHeader(state, actions, cover, wide = true, showTitle = true, songState, stacked) }
                 libraryListItems(state, actions, cover, wide = true, songState, reorder, columns)
-                if (online != null && onlineState != null && online.allowed) onlineResultsItems(onlineState, online, wide = true)
+                if (!StoreBuild.enabled && online != null && onlineState != null && online.allowed) onlineResultsItems(onlineState, online, wide = true)
             }
         }
         SongSelectionBar(songState, vm.songs)

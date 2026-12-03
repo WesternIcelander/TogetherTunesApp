@@ -1,6 +1,8 @@
 package io.siggi.togethertunes.shared.viewmodel
 
+import io.siggi.togethertunes.shared.StoreBuild
 import io.siggi.togethertunes.shared.api.ApiException
+import io.siggi.togethertunes.shared.api.model.ItemSource
 import io.siggi.togethertunes.shared.api.model.ItemStatus
 import io.siggi.togethertunes.shared.api.model.JobState
 import io.siggi.togethertunes.shared.jobs.AdminJobsApi
@@ -417,7 +419,7 @@ class EncodesViewModel(
         progress = JobRules.progressOf(r),
         error = JobRules.errorOf(r),
         times = JobRules.timeLines(r, now, timeText),
-        canRetry = if (adminJobs != null) r.state == JobState.FAILED else JobRules.mayOfferRetry(r) && retryable[r.item.id] == true,
+        canRetry = if (adminJobs != null) r.state == JobState.FAILED && !(StoreBuild.enabled && r.item.source == ItemSource.YOUTUBE) else JobRules.mayOfferRetry(r) && retryable[r.item.id] == true,
         retrying = r.item.id in retrying,
         canCancel = adminJobs != null && r.state == JobState.QUEUED,
         hasLog = adminJobs != null,

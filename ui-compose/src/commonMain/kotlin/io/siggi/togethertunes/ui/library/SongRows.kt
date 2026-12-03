@@ -1,5 +1,6 @@
 package io.siggi.togethertunes.ui.library
 
+import io.siggi.togethertunes.shared.StoreBuild
 import io.siggi.togethertunes.ui.dnd.LocalAppDrag
 import io.siggi.togethertunes.ui.icons.TTIcon
 import io.siggi.togethertunes.shared.viewmodel.IconName
@@ -286,7 +287,7 @@ internal fun SongHeaderActions(
     onUpload: (() -> Unit)? = null,
 ) {
     val select = !wide && state.rows.isNotEmpty()
-    val addLink = state.addLink != null
+    val addLink = !StoreBuild.enabled && state.addLink != null
     if (!songState.addAll && !select && !addLink && onUpload == null) return
     FlowRow(
         Modifier.padding(top = 8.dp),
@@ -295,7 +296,9 @@ internal fun SongHeaderActions(
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         if (addLink) {
-            OutlinedButton(onClick = onAddLink, modifier = Modifier.testTag("list.addLink")) { Text(AddFromLinkViewModel.BUTTON) }
+            // A captured label: a lambda without captures would be a singleton that R8 keeps in a store build.
+            val label = AddFromLinkViewModel.BUTTON
+            OutlinedButton(onClick = onAddLink, modifier = Modifier.testTag("list.addLink")) { Text(label) }
         }
         if (onUpload != null) {
             OutlinedButton(onClick = onUpload, modifier = Modifier.testTag("list.upload")) { Text(io.siggi.togethertunes.shared.viewmodel.UploadsViewModel.UPLOAD_FILES) }

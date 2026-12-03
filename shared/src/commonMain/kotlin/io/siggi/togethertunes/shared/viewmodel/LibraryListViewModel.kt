@@ -1,5 +1,6 @@
 package io.siggi.togethertunes.shared.viewmodel
 
+import io.siggi.togethertunes.shared.StoreBuild
 import io.siggi.togethertunes.shared.alone.mediaUrl
 import io.siggi.togethertunes.shared.api.ApiException
 import io.siggi.togethertunes.shared.api.NeedsClassificationException
@@ -882,7 +883,7 @@ class LibraryListViewModel(
             playlistHeader = true,
             coverUrl = coverOf(p),
             sections = listOf(LibrarySection(null, playlistRows(mutableState.value.sort))),
-            emptyText = if (own) EMPTY_OWN_PLAYLIST else EMPTY_PLAYLIST,
+            emptyText = if (own && !StoreBuild.enabled) EMPTY_OWN_PLAYLIST else EMPTY_PLAYLIST,
             othersPlaylist = !own,
             ownPlaylist = own,
             addLink = addLinkShown(),
@@ -943,8 +944,9 @@ class LibraryListViewModel(
         /** A sortable heading's accessibility label (the web's `title="Sort by …"`), before the column's name. */
         const val SORT_BY = "Sort by "
         const val UNCATEGORIZED_SUMMARY = "Items in your library that have no type yet: open one to give it one."
-        const val EMPTY_SONGS =
-            "No songs or music videos in your library yet. Add songs from a link, or drop audio and video files here."
+        const val EMPTY_SONGS = LinkTexts.EMPTY_SONGS
+        /** All My Songs' empty text in a store build (no Add from link). */
+        const val EMPTY_SONGS_STORE = "No songs or music videos in your library yet. Drop audio and video files here."
         const val EMPTY_MOVIES = "No movies in your library yet. Drop video files here to add them."
         const val EMPTY_VIDEOS = "No videos in your library yet. Videos are clips and other videos that aren't music videos, " +
             "movies or shows: drop video files here to add them."
@@ -952,7 +954,7 @@ class LibraryListViewModel(
         const val NO_SHOWS = "No shows in your library yet. Episodes of a show are grouped here by show and season: " +
             "drop video files here to add them."
         const val NO_EPISODES = "No episodes of this show in your library."
-        const val EMPTY_OWN_PLAYLIST = "This playlist is empty. Add songs from a link."
+        const val EMPTY_OWN_PLAYLIST = LinkTexts.EMPTY_OWN_PLAYLIST
         const val EMPTY_PLAYLIST = "This playlist is empty."
         const val ALREADY_LIKED = "Already in Liked Songs."
 
@@ -973,7 +975,7 @@ class LibraryListViewModel(
             is Route.Movies -> EMPTY_MOVIES
             is Route.Videos -> EMPTY_VIDEOS
             is Route.Uncategorized -> EMPTY_UNCATEGORIZED
-            else -> EMPTY_SONGS
+            else -> if (StoreBuild.enabled) EMPTY_SONGS_STORE else EMPTY_SONGS
         }
     }
 }

@@ -48,13 +48,20 @@ extension View {
     /// The Add from link sheet (and the classify sheet over it) of the frame's view model.
     @ViewBuilder
     func addLinkDialogs(_ model: FrameModel) -> some View {
+        #if APP_STORE
+        // A store build has no Add from link (PLAN.md A12; StoreBuild in shared): the sheets aren't compiled in.
+        self
+        #else
         if let addLink = model.addLink {
             modifier(AddLinkDialogsModifier(model: addLink))
         } else {
             self
         }
+        #endif
     }
 }
+
+#if !APP_STORE
 
 private struct AddLinkDialogsModifier: ViewModifier {
     @ObservedObject var model: AddLinkModel
@@ -186,6 +193,7 @@ private struct ClassifySheet: View {
         }
     }
 }
+#endif
 
 /// One media type: a checkmark row on iOS, a radio button on the Mac (none chosen is the web's "Choose…"). Also the item page's classify sheet.
 struct TypeRow: View {

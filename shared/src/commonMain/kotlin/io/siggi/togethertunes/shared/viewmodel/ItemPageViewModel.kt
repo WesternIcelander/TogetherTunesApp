@@ -1,5 +1,6 @@
 package io.siggi.togethertunes.shared.viewmodel
 
+import io.siggi.togethertunes.shared.StoreBuild
 import io.siggi.togethertunes.shared.alone.mediaUrl
 import io.siggi.togethertunes.shared.api.ApiException
 import io.siggi.togethertunes.shared.api.NeedsClassificationException
@@ -59,9 +60,9 @@ data class ItemProcessing(
 )
 
 /** The page's action buttons. */
-enum class ItemAction(val label: String) {
+enum class ItemAction(private val text: String) {
     ADD_TO_LIBRARY("Add to my library"),
-    FETCH_AND_ADD("Fetch again and add to my library"),
+    FETCH_AND_ADD(""),
     REMOVE_FROM_LIBRARY("Remove from my library"),
     COPY_LINK("Copy link"),
 
@@ -76,10 +77,19 @@ enum class ItemAction(val label: String) {
     UNDO("Undo"),
 
     /** Find a music video… (no linked video yet; may import links). */
-    FIND_VIDEO("Find a music video…"),
+    FIND_VIDEO(""),
 
     /** Delete record (admins). */
     DELETE_RECORD("Delete record"),
+    ;
+
+    /** The button's label (the link features' from [LinkTexts], left out of a store build: [StoreBuild]). */
+    val label: String
+        get() = when (this) {
+            FETCH_AND_ADD -> if (StoreBuild.enabled) "" else LinkTexts.FETCH_AND_ADD
+            FIND_VIDEO -> if (StoreBuild.enabled) "" else LinkTexts.FIND_A_MUSIC_VIDEO
+            else -> text
+        }
 }
 
 /** One of the user's playlists holding the item (it opens there). */
@@ -594,7 +604,7 @@ class ItemPageViewModel(
             coverUrl = if (i.hasCover) api.absoluteUrl(mediaUrl(i.id, i.mediaVersion, "cover.jpg")) else null,
             coverKind = coverKind(i.mediaType),
             fields = fields(i),
-            sourceUrl = sourcePageUrl(i.source, i.youtubeId),
+            sourceUrl = if (StoreBuild.enabled) null else sourcePageUrl(i.source, i.youtubeId),
             warnings = warnings(i),
             notes = notes(i),
             processing = processing(i, j),
@@ -661,7 +671,8 @@ class ItemPageViewModel(
         for ((label, value) in detailRows(i)) add(label, value)
         add("Length", formatDuration(i.durationMs?.toDouble()))
         add("Kind", kindLabel(i))
-        add("Source", if (i.source == ItemSource.UPLOAD) SOURCE_UPLOAD else SOURCE_LINK)
+        // A store build shows nothing of an item's origin (StoreBuild).
+        if (!StoreBuild.enabled) add("Source", if (i.source == ItemSource.UPLOAD) SOURCE_UPLOAD else SOURCE_LINK)
         if (i.addedAt > 0) add("Added", timeText(i.addedAt))
         add("Pinned", pinText(i.pinned, timeText))
     }
@@ -673,7 +684,16 @@ class ItemPageViewModel(
 
     private fun notes(i: ItemDetails): List<String> = buildList {
         if (i.status == ItemStatus.FAILED && i.source != ItemSource.YOUTUBE) add(FAILED_UPLOAD)
-        if (i.status == ItemStatus.PURGED) add(if (i.source == ItemSource.YOUTUBE) EXPIRED_FETCHED else EXPIRED_UPLOAD)
+        if (i.status == ItemStatus.PURGED) {
+            add(
+                when {
+                    i.source != ItemSource.YOUTUBE -> EXPIRED_UPLOAD
+                    // A store build doesn't fetch it again (StoreBuild).
+                    StoreBuild.enabled -> EXPIRED
+                    else -> EXPIRED_FETCHED
+                },
+            )
+        }
     }
 
     private fun processing(i: ItemDetails, j: JobView?): ItemProcessing? {
@@ -699,18 +719,24 @@ class ItemPageViewModel(
     private fun actions(i: ItemDetails): List<ItemAction> = buildList {
         if (i.you.inLibrary) {
             add(ItemAction.REMOVE_FROM_LIBRARY)
+        } else if (refetches(i) && StoreBuild.enabled) {
+            // Adding it would fetch the link again: not in a store build (StoreBuild).
         } else if (i.status != ItemStatus.FAILED || i.source == ItemSource.YOUTUBE) {
             add(if (i.status == ItemStatus.PURGED && i.source == ItemSource.YOUTUBE) ItemAction.FETCH_AND_ADD else ItemAction.ADD_TO_LIBRARY)
         }
         add(ItemAction.COPY_LINK)
         if (canShare) add(ItemAction.SHARE)
-        if (i.you.canRetry) add(ItemAction.RETRY)
+        if (i.you.canRetry && !(StoreBuild.enabled && i.source == ItemSource.YOUTUBE)) add(ItemAction.RETRY)
         if (i.you.canPin) add(if (i.pinned != null) ItemAction.UNPIN else ItemAction.PIN)
         if (i.undo != null) add(ItemAction.UNDO)
-        if (host?.canImportLinks == true && i.links.none { l -> l.type != LinkType.EXTERNAL && l.item != null }) add(ItemAction.FIND_VIDEO)
+        if (!StoreBuild.enabled && host?.canImportLinks == true && i.links.none { l -> l.type != LinkType.EXTERNAL && l.item != null }) add(ItemAction.FIND_VIDEO)
         if (i.you.canPurge && i.status != ItemStatus.PURGED) add(ItemAction.PURGE)
         if (i.you.canDeleteRecord) add(ItemAction.DELETE_RECORD)
     }
+
+    /** Adding [i] to the library fetches its link again (it was fetched from one and expired or failed). */
+    private fun refetches(i: ItemDetails): Boolean =
+        i.source == ItemSource.YOUTUBE && (i.status == ItemStatus.PURGED || i.status == ItemStatus.FAILED)
 
     private fun update(f: (ItemPageState) -> ItemPageState) {
         if (!closed) mutableState.value = f(mutableState.value)
@@ -739,13 +765,15 @@ class ItemPageViewModel(
         const val IN_NO_PLAYLISTS = "In none of your playlists."
         const val ADD_TO_PLAYLIST = "Add to playlist…"
         const val NO_PLAYLISTS = "(no playlists yet)"
-        const val OPEN_IN_BROWSER = "Open in browser"
+        const val OPEN_IN_BROWSER = LinkTexts.OPEN_IN_BROWSER
         const val SOURCE_UPLOAD = "Upload"
-        const val SOURCE_LINK = "From a link"
+        const val SOURCE_LINK = LinkTexts.FROM_A_LINK
         const val INGEST_FAILED = "Ingest failed: "
         const val FAILED_UPLOAD = "A failed upload's file isn't kept, so it can't be retried: upload the file again."
-        const val EXPIRED_FETCHED = "Media expired. Adding it to your library fetches it again."
+        const val EXPIRED_FETCHED = LinkTexts.EXPIRED_FETCHED
         const val EXPIRED_UPLOAD = "Media expired. Upload the file again to restore it."
+        /** An expired item fetched from a link, in a store build (which doesn't fetch it again). */
+        const val EXPIRED = "Media expired."
         const val ADDED_TO_LIBRARY = "Added to your library."
         const val REMOVED_FROM_LIBRARY = "Removed from your library."
         const val FETCHING_AGAIN = "Fetching it again."

@@ -52,6 +52,7 @@ import io.siggi.togethertunes.shared.viewmodel.LibraryListViewModel
 import io.siggi.togethertunes.shared.viewmodel.SearchDropViewModel
 import io.siggi.togethertunes.shared.viewmodel.SongHost
 import io.siggi.togethertunes.ui.TogetherTunesTheme
+import io.siggi.togethertunes.ui.asStoreBuild
 import io.siggi.togethertunes.ui.frame.CoverImage
 import io.siggi.togethertunes.ui.frame.CoverPlaceholder
 import kotlinx.coroutines.CoroutineScope
@@ -291,6 +292,26 @@ class SearchUiTest {
         waitUntil(timeoutMillis = 3000) { room.requests.isNotEmpty() }
         waitUntil(timeoutMillis = 3000) { onAll("online.notice") > 0 }
         onNodeWithTag("online.notice").assertTextContains("Firework (Official Video) added to Lounge. New videos play once they have been downloaded.")
+    }
+
+    @Test
+    fun aStoreBuildHasNoOnlineSearch() = asStoreBuild {
+        runDesktopComposeUiTest(width = 1000, height = 900) {
+            val drop = drop()
+            field(drop, wide = true)
+            onNodeWithTag("frame.search").performTextInput("fire")
+            waitUntil(timeoutMillis = 3000) { onAll("search.drop.row.1") > 0 }
+            assertEquals(0, onAll("search.drop.online"), "no Search online in the dropdown")
+            onNodeWithTag("search.drop.all").assertTextContains("See all results")
+        }
+        runDesktopComposeUiTest(width = 1000, height = 900) {
+            val vm = LibraryListViewModel(Route.Search("fire"), library, scope, host = host, search = search).also { it.start() }
+            setContent { TogetherTunesTheme { ProvideItemToolsEnv(env) { LibraryListScreen(vm, { navigated += it.path }, cover) } } }
+            onNodeWithTag("list.row.1").assertIsDisplayed()
+            waitForIdle()
+            assertEquals(0, onAll("online.title"), "no Online results section")
+            assertTrue(search.calls.none { it.startsWith("online") }, "nothing searched online")
+        }
     }
 
     @Test

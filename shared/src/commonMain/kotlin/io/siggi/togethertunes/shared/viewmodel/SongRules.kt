@@ -1,5 +1,6 @@
 package io.siggi.togethertunes.shared.viewmodel
 
+import io.siggi.togethertunes.shared.StoreBuild
 import io.siggi.togethertunes.shared.api.model.ItemLink
 import io.siggi.togethertunes.shared.frame.QueueOutcome
 import io.siggi.togethertunes.shared.api.model.QueueSection
@@ -180,11 +181,11 @@ sealed class SongMenuEntry {
 
     /** Find a music video… (no linked video yet). */
     data object FindVideo : SongMenuEntry() {
-        override val label: String get() = FIND_VIDEO
+        override val label: String get() = if (StoreBuild.enabled) "" else FIND_VIDEO
     }
 
     companion object {
-        const val FIND_VIDEO = "Find a music video…"
+        const val FIND_VIDEO = LinkTexts.FIND_A_MUSIC_VIDEO
     }
 }
 
@@ -253,7 +254,7 @@ fun linkMenuEntries(links: List<ItemLink>, alone: Boolean, signedIn: Boolean, im
             out += SongMenuEntry.Request(item.id, "Add $name to Queue")
         }
     }
-    if (videos == 0 && signedIn && importLinks) out += SongMenuEntry.FindVideo
+    if (videos == 0 && signedIn && importLinks && !StoreBuild.enabled) out += SongMenuEntry.FindVideo
     return out
 }
 

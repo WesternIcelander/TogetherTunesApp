@@ -1,5 +1,6 @@
 package io.siggi.togethertunes.shared.viewmodel
 
+import io.siggi.togethertunes.shared.StoreBuild
 import io.siggi.togethertunes.shared.api.ApiException
 import io.siggi.togethertunes.shared.api.model.ItemDetails
 import io.siggi.togethertunes.shared.api.model.ItemKind
@@ -737,8 +738,9 @@ class ItemTools internal constructor(
 
     // ==== Find a music video ====
 
-    /** Opens the dialog and searches. */
+    /** Opens the dialog and searches (never in a store build: [StoreBuild]). */
     fun findVideo() {
+        if (StoreBuild.enabled) return
         val i = item ?: return
         if (mutableState.value.videoSearch != null) return
         update { it.copy(videoSearch = VideoSearchState(i.title, status = SEARCHING)) }
@@ -761,6 +763,7 @@ class ItemTools internal constructor(
 
     /** Use this video: imports and links it, then the dialog closes with the notice. */
     fun pickVideo(videoId: String) {
+        if (StoreBuild.enabled) return
         val i = item ?: return
         val s = mutableState.value.videoSearch ?: return
         if (s.picking) return
@@ -979,7 +982,7 @@ class ItemTools internal constructor(
         const val REMOVE = "Remove"
         const val DETAILS_SAVED = "Details saved."
 
-        const val FIND_VIDEO_TITLE = "Find a music video"
+        const val FIND_VIDEO_TITLE = LinkTexts.FIND_A_MUSIC_VIDEO_TITLE
         const val SEARCHING = "Searching…"
         const val PICK_ONE = "Pick one:"
         const val CANCEL = "Cancel"

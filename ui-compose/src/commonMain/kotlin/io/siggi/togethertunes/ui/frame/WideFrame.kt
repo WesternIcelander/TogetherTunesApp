@@ -1,5 +1,6 @@
 package io.siggi.togethertunes.ui.frame
 
+import io.siggi.togethertunes.shared.StoreBuild
 import io.siggi.togethertunes.ui.icons.AppLogo
 import androidx.compose.runtime.CompositionLocalProvider
 import io.siggi.togethertunes.ui.LocalPlayingSong
@@ -391,7 +392,8 @@ private fun WideFrameBody(
         }
     }
     PlaylistDialogs(state.sidebar.playlistDialog, actions.playlists)
-    AddFromLinkDialogs(actions.addLink)
+    // A store build has no Add from link (StoreBuild; R8 drops the dialog there).
+    if (!StoreBuild.enabled) AddFromLinkDialogs(actions.addLink)
     UploadDialogs(actions.uploads)
     LeaveDialog(state.leave, actions::leaveAnswer)
     PersonDialogs(state.panel?.personDialog, actions.panel)

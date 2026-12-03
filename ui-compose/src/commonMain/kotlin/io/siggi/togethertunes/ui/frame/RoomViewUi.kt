@@ -55,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
+import io.siggi.togethertunes.shared.StoreBuild
 import io.siggi.togethertunes.shared.nav.Route
 import io.siggi.togethertunes.shared.viewmodel.FrameState
 import io.siggi.togethertunes.shared.viewmodel.FrameViewModel.Companion as T
@@ -331,7 +332,8 @@ internal fun RequestParts(rv: RoomViewState, actions: FrameActions, modifier: Mo
                     modifier = Modifier.testTag("rv.outputs.status"))
             }
         }
-        rv.requestLink?.let { RequestLinkBox(it, vm) }
+        // A store build has no Request Link (StoreBuild; R8 drops the box there).
+        if (!StoreBuild.enabled) rv.requestLink?.let { RequestLinkBox(it, vm) }
         val picker = io.siggi.togethertunes.ui.library.LocalFilePicker.current
         if (rv.uploadRequests && picker != null) {
             OutlinedButton(

@@ -1,20 +1,28 @@
 #!/usr/bin/env bash
 # Builds the release builds of the mobile and Mac apps (PLAN.md A11, "Mobile release builds").
 #
-# Usage: tools/release.sh android|ios|macos|android-key [options] [-h|--help]
+# Usage: tools/release.sh android|android-store|ios|macos|android-key [options] [-h|--help]
 #
-#   android      the signed release APK (universal: one APK for every ABI) with R8, into build/release/:
-#                TogetherTunes-<version>-<build>.apk, its R8 mapping (keep it: it turns stack traces from that
-#                release back into names) and SHA-256 sums. Needs the release key (android-key below), found
-#                through ~/.togethertunes/android-signing.properties or TOGETHERTUNES_ANDROID_SIGNING. The key's
-#                certificate must match androidApp/release-cert.sha256 when that file exists.
-#   ios          archives TogetherTunes-iOS (Release, iPhone and iPad) and uploads it to App Store Connect, where
-#                it shows up in TestFlight after processing. Signs with the team in apple/Local.xcconfig
-#                (automatic signing, -allowProvisioningUpdates: Xcode makes the Apple Distribution
-#                certificate and the App Store profile when they are missing). Uses the Apple account
+# Store builds (PLAN.md A12, "Store builds without fetching from links"): what goes to the App Store / TestFlight
+# (ios) and to Google Play (android-store) is the store build, without the features that make the server fetch media
+# from another service; tools/store-scan.py checks each for their texts before it is handed out. The APK handed out
+# (android) and the Mac DMG (macos) are full builds.
+#
+#   android      the signed release APK handed out on GitHub (the full build; universal: one APK for every ABI) with
+#                R8, into build/release/: TogetherTunes-<version>-<build>.apk, its R8 mapping (keep it: it turns stack
+#                traces from that release back into names) and SHA-256 sums. Needs the release key (android-key
+#                below), found through ~/.togethertunes/android-signing.properties or TOGETHERTUNES_ANDROID_SIGNING.
+#                The key's certificate must match androidApp/release-cert.sha256 when that file exists.
+#   android-store  the Google Play bundle: the store build (build type `store`) as a signed Android App Bundle,
+#                TogetherTunes-<version>-<build>-play.aab, with its R8 mapping, signed with the same release key
+#                (upload it in the Play Console; Play App Signing re-signs it).
+#   ios          archives TogetherTunes-iOS (the AppStore configuration: the store build, iPhone and iPad) and uploads
+#                it to App Store Connect, where it shows up in TestFlight after processing. Signs with the team in
+#                apple/Local.xcconfig (automatic signing, -allowProvisioningUpdates: Xcode makes the Apple
+#                Distribution certificate and the App Store profile when they are missing). Uses the Apple account
 #                signed in to Xcode, or an App Store Connect API key when TOGETHERTUNES_ASC_KEY_PATH,
-#                TOGETHERTUNES_ASC_KEY_ID and TOGETHERTUNES_ASC_ISSUER_ID are set.
-#                The app must exist in App Store Connect (bundle ID io.siggi.togethertunes).
+#                TOGETHERTUNES_ASC_KEY_ID and TOGETHERTUNES_ASC_ISSUER_ID are set. The app must exist in App Store
+#                Connect (bundle ID io.siggi.togethertunes).
 #   macos        archives TogetherTunes-macOS (Release), exports it signed with Developer ID, puts it in a DMG
 #                (with an Applications link), signs the DMG, notarizes it (xcrun notarytool, the keychain
 #                profile in TOGETHERTUNES_NOTARY_PROFILE, default "togethertunes-notary") and staples the
@@ -25,8 +33,8 @@
 #                Back up the keystore and the properties file: without them no update can be installed over
 #                the installed app.
 #
-#   --test        a trial build: skips the release checks and the tag. android: the APK is built as for a
-#                 release. ios: archive only (no upload). macos: no Developer ID export and no notarization;
+#   --test        a trial build: skips the release checks and the tag. android, android-store: built as for a
+#                 release (android-store may be unsigned without the key). ios: archive only (no upload). macos: no Developer ID export and no notarization;
 #                 the DMG holds the archive's development-signed app (only for checking the DMG).
 #   --export-only (ios) export an .ipa for App Store Connect into build/release/ instead of uploading it.
 #   --no-tag      don't tag the release.
@@ -50,7 +58,7 @@ usage() { sed -n '/^# Usage:/,/^#   -h, --help/s/^# \{0,1\}//p' "${BASH_SOURCE[0
 WHAT=""; TEST=""; EXPORT_ONLY=""; NO_TAG=""; KEY_DIR="$HOME/.togethertunes"; DNAME="CN=TogetherTunes"
 while [ $# -gt 0 ]; do
   case "$1" in
-    android|ios|macos|android-key) WHAT="$1" ;;
+    android|android-store|ios|macos|android-key) WHAT="$1" ;;
     --test) TEST=1 ;;
     --export-only) EXPORT_ONLY=1 ;;
     --no-tag) NO_TAG=1 ;;
@@ -108,6 +116,12 @@ tag_release() {
   fi
 }
 
+# --- the store builds' check ----------------------------------------------------------------------------
+
+store_scan() {  # $1: --absent (a store build) or --present (a full build), then the built app(s)
+  python3 -I "$APP_ROOT/tools/store-scan.py" "$@" || die "the link features check failed for ${*:2} (tools/store-scan.py above)"
+}
+
 # --- Android -------------------------------------------------------------------------------------------
 
 signing_file() {
@@ -139,10 +153,37 @@ android_release() {
   mkdir -p "$OUT"
   cp "$apk" "$OUT/$NAME.apk"
   cp "$mapping" "$OUT/$NAME-mapping.txt"
+  store_scan --present "$OUT/$NAME.apk"
   (cd "$OUT" && shasum -a 256 "$NAME.apk" > "$NAME.apk.sha256")
   tag_release
   log "done: $OUT/$NAME.apk ($(du -h "$OUT/$NAME.apk" | cut -f1)), versionCode $BUILD, signing certificate SHA-256 $actual"
   log "keep $OUT/$NAME-mapping.txt with the release (retrace stack traces with it)"
+}
+
+android_store() {
+  local sf aab mapping
+  sf="$(signing_file)"
+  if [ ! -f "$sf" ]; then
+    [ -n "$TEST" ] || die "no release key: $sf is missing (tools/release.sh android-key makes one; or set TOGETHERTUNES_ANDROID_SIGNING)"
+    log "trial build without the release key: the bundle is unsigned"
+  fi
+  release_checks
+  cd "$APP_ROOT"
+  TOGETHERTUNES_ANDROID_SIGNING="$sf" ./gradlew :androidApp:bundleStore --console=plain
+  aab="androidApp/build/outputs/bundle/store/androidApp-store.aab"
+  mapping="androidApp/build/outputs/mapping/store/mapping.txt"
+  [ -f "$aab" ] || die "no bundle at $aab"
+  store_scan --absent "$aab"
+  if [ -f "$sf" ]; then
+    jarsigner -verify "$aab" >/dev/null || die "the bundle's signature doesn't verify"
+  fi
+  mkdir -p "$OUT"
+  cp "$aab" "$OUT/$NAME-play.aab"
+  cp "$mapping" "$OUT/$NAME-play-mapping.txt"
+  (cd "$OUT" && shasum -a 256 "$NAME-play.aab" > "$NAME-play.aab.sha256")
+  tag_release
+  log "done: $OUT/$NAME-play.aab (the store build for Google Play), versionCode $BUILD"
+  log "keep $OUT/$NAME-play-mapping.txt with the release (retrace stack traces with it)"
 }
 
 android_key() {
@@ -210,12 +251,12 @@ export_options() {  # $1 file, $2 method, $3 destination (upload|export)
   fi
 }
 
-archive() {  # $1 scheme, $2 destination, $3 archive path, extra xcodebuild settings after
-  local scheme="$1" dest="$2" path="$3"; shift 3
+archive() {  # $1 scheme, $2 configuration, $3 destination, $4 archive path, extra xcodebuild settings after
+  local scheme="$1" config="$2" dest="$3" path="$4"; shift 4
   cd "$APP_ROOT/apple"
   xcodegen generate --quiet
   rm -rf "$path"
-  xcodebuild archive -project TogetherTunes.xcodeproj -scheme "$scheme" -configuration Release \
+  xcodebuild archive -project TogetherTunes.xcodeproj -scheme "$scheme" -configuration "$config" \
     -destination "$dest" -archivePath "$path" -allowProvisioningUpdates "$@" | tail -n 25
   [ -d "$path" ] || die "the archive failed (xcodebuild's output above)"
 }
@@ -225,7 +266,9 @@ ios_release() {
   release_checks
   local work="$OUT/ios-$VERSION-$BUILD" auth
   mkdir -p "$work"
-  archive TogetherTunes-iOS 'generic/platform=iOS' "$work/TogetherTunes.xcarchive"
+  # The store build (the AppStore configuration, PLAN.md A12).
+  archive TogetherTunes-iOS AppStore 'generic/platform=iOS' "$work/TogetherTunes.xcarchive"
+  store_scan --absent "$work/TogetherTunes.xcarchive/Products/Applications/TogetherTunes.app"
   log "archived: $work/TogetherTunes.xcarchive"
   [ -n "$TEST" ] && { log "trial build: no upload"; return; }
   auth="$(asc_auth)"
@@ -253,7 +296,7 @@ macos_release() {
   mkdir -p "$work"
   # Signed with the team's development certificate in the archive (the target's ad-hoc "-" is for local builds);
   # the Developer ID export re-signs it.
-  archive TogetherTunes-macOS 'generic/platform=macOS' "$work/TogetherTunes.xcarchive" \
+  archive TogetherTunes-macOS Release 'generic/platform=macOS' "$work/TogetherTunes.xcarchive" \
     CODE_SIGN_IDENTITY="Apple Development" DEVELOPMENT_TEAM="$TEAM" CODE_SIGN_STYLE=Automatic
   if [ -n "$TEST" ]; then
     app="$work/TogetherTunes.xcarchive/Products/Applications/TogetherTunes.app"
@@ -265,6 +308,8 @@ macos_release() {
   fi
   [ -d "$app" ] || die "no app at $app"
   codesign --verify --deep --strict "$app" || die "the app's signature doesn't verify"
+  # The DMG is a full build (not the store build): the link features are in it.
+  store_scan --present "$app"
 
   stage="$work/dmg"
   rm -rf "$stage"; mkdir -p "$stage"
@@ -302,6 +347,7 @@ macos_release() {
 
 case "$WHAT" in
   android) android_release ;;
+  android-store) android_store ;;
   android-key) android_key ;;
   ios) ios_release ;;
   macos) macos_release ;;

@@ -26,7 +26,9 @@
         </intent>
     </queries>
 
+    <!-- TogetherTunesApplication: the store build's flag (StoreBuild) before any activity or service starts. -->
     <application
+        android:name=".TogetherTunesApplication"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"

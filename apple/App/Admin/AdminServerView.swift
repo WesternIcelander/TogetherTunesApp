@@ -59,7 +59,12 @@ struct AdminSettingsSection: View {
                     } header: {
                         AdminHeading(text: SAR.STORAGE)
                     }
-                    AdminServiceBox(admin: admin, box: s.service)
+                    #if !APP_STORE
+                    // A store build has no online video service box (PLAN.md A12).
+                    if s.serviceShown {
+                        AdminServiceBox(admin: admin, box: s.service)
+                    }
+                    #endif
                     ForEach(Array(s.groups.enumerated()), id: \.offset) { i, g in
                         Section {
                             ForEach(g.fields, id: \.key) { f in
@@ -231,6 +236,7 @@ extension View {
     }
 }
 
+#if !APP_STORE
 /// The online video service box: status, versions, the last update, Update now, Show update log, Test connection.
 private struct AdminServiceBox: View {
     @ObservedObject var admin: AdminModel
@@ -267,6 +273,7 @@ private struct AdminServiceBox: View {
         }
     }
 }
+#endif
 
 // ---- Fonts ----
 

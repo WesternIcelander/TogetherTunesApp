@@ -10,11 +10,11 @@ import io.siggi.togethertunes.shared.api.model.VideoPickResult
 // with "Open in browser" (the web's "Preview on YT"), and the thumbnails are stills of the videos.
 
 /** A candidate's buttons. */
-const val VIDEO_PREVIEW_LABEL = "Open in browser"
-const val VIDEO_USE_LABEL = "Use this video"
+const val VIDEO_PREVIEW_LABEL = LinkTexts.OPEN_IN_BROWSER
+const val VIDEO_USE_LABEL = LinkTexts.USE_THIS_VIDEO
 
 /** Shown when the search found nothing. */
-const val NO_VIDEO_FOUND = "No music video found."
+const val NO_VIDEO_FOUND = LinkTexts.NO_VIDEO_FOUND
 
 /** The watch page a candidate's "Open in browser" opens. */
 fun videoPreviewUrl(videoId: String): String =
@@ -58,7 +58,7 @@ fun pickedText(r: VideoPickResult, songTitle: String): String {
 /** The search's error, for the dialog. */
 fun searchErrorText(code: String?, fallback: String): String = when (code) {
     "too_many_searches" -> "Too many searches in the past hour. Try again later."
-    "feature_disabled" -> "Adding videos from links is turned off on this server."
+    "feature_disabled" -> LinkTexts.LINKS_OFF
     "not_authenticated" -> "Log in to find a music video."
     "not_a_candidate" -> "That video isn't available any more. Search again."
     else -> fallback

@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import io.siggi.togethertunes.shared.StoreBuild
 import io.siggi.togethertunes.shared.viewmodel.DropMode
 import io.siggi.togethertunes.shared.viewmodel.FrameViewModel.Companion as T
 import io.siggi.togethertunes.shared.viewmodel.IconName
@@ -174,8 +175,11 @@ fun SearchDropdown(drop: SearchDropViewModel, cover: CoverImage, wide: Boolean) 
     val online by drop.online.state.collectAsState()
     val songs by drop.songs.state.collectAsState()
     Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
-        // Top: Search online in the library results (for those who may), "← Library results" in the online ones.
-        if (s.mode == DropMode.ONLINE) {
+        // Top: Search online in the library results (for those who may), "← Library results" in the online ones. A store
+        // build has no online search; the checks of StoreBuild let R8 drop its code and texts there.
+        if (StoreBuild.enabled) {
+            // No Search online.
+        } else if (s.mode == DropMode.ONLINE) {
             TextButton(onClick = drop::backToLibrary, modifier = Modifier.padding(horizontal = 8.dp).testTag("search.drop.back")) {
                 Text(SearchTexts.LIBRARY_RESULTS)
             }
@@ -188,7 +192,7 @@ fun SearchDropdown(drop: SearchDropViewModel, cover: CoverImage, wide: Boolean) 
         if (status.isNotEmpty()) Muted(status, Modifier.testTag("search.drop.status"))
         if (s.mode == DropMode.LIBRARY) {
             for ((i, row) in s.rows.withIndex()) DropLibraryRow(drop, row, i, i == s.active, cover, wide)
-        } else {
+        } else if (!StoreBuild.enabled) {
             for ((i, row) in online.rows.withIndex()) {
                 OnlineRowView(
                     row, online, i == s.active, wide,

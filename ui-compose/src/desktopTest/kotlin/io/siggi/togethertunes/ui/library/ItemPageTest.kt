@@ -1,5 +1,6 @@
 package io.siggi.togethertunes.ui.library
 
+import io.siggi.togethertunes.ui.asStoreBuild
 import io.siggi.togethertunes.ui.progressReader
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -121,6 +122,21 @@ class ItemPageTest {
                 Frame(state, vm.progressReader(), nav, frameActions(vm), video = {}, onNarrow = vm::setNarrow, cover = cover,
                     lists = vm.library, items = vm.items)
             }
+        }
+    }
+
+    @Test
+    fun aStoreBuildShowsNoSourceLineAndNoOpenInBrowser() = asStoreBuild {
+        runDesktopComposeUiTest(width = 1280, height = 1000) {
+            val server = Server(item(you = ItemYou(inLibrary = true), kind = "video", source = "youtube"))
+            val vm = vm(server, Route.Item("i1"))
+            show(vm)
+            waitUntil(timeoutMillis = 3000) { count("item.title") > 0 }
+            onNodeWithTag("item.field.Kind").assertTextEquals("Music video")
+            assertEquals(0, count("item.field.Source"), "no Source line")
+            assertEquals(0, count("item.openInBrowser"), "no Open in browser")
+            assertEquals(0, count("item.action.FIND_VIDEO"))
+            vm.close()
         }
     }
 

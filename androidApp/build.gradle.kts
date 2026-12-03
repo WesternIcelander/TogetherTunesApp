@@ -39,6 +39,8 @@ android {
         versionName = rootProject.extra["appVersion"] as String
         // Instrumented checks on an emulator (`:androidApp:connectedDebugAndroidTest`), e.g. the media session's mirror.
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Not a store build (the `store` build type below sets it).
+        buildConfigField("boolean", "STORE_BUILD", "false")
     }
 
     signingConfigs {
@@ -55,8 +57,8 @@ android {
     }
 
     buildTypes {
-        // The APK handed out (no store: `tools/release.sh android`). R8 and resource shrinking on; the libraries'
-        // own consumer rules plus proguard-rules.pro (checked with the minified app signing in, browsing, playing).
+        // The APK handed out on GitHub, the full build (`tools/release.sh android`). R8 and resource shrinking on; the
+        // libraries' own consumer rules plus proguard-rules.pro (checked with the minified app signing in, browsing, playing).
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -73,6 +75,17 @@ android {
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += listOf("release")
         }
+        // The Google Play build (PLAN.md A12, "Store builds without fetching from links"; `tools/release.sh android-store`
+        // makes the bundle): the release, without the features that make the server fetch media from another service
+        // (io.siggi.togethertunes.shared.StoreBuild). The app sets StoreBuild from BuildConfig.STORE_BUILD at start, and
+        // store-rules.pro tells R8 it is always true, so their code and texts aren't in the app (`tools/store-scan.py`
+        // checks). The release APK handed out keeps everything.
+        create("store") {
+            initWith(getByName("release"))
+            buildConfigField("boolean", "STORE_BUILD", "true")
+            proguardFile("store-rules.pro")
+            matchingFallbacks += listOf("release")
+        }
     }
 
     compileOptions {
@@ -82,6 +95,8 @@ android {
 
     buildFeatures {
         compose = true
+        // BuildConfig.STORE_BUILD (the store build type).
+        buildConfig = true
     }
 }
 

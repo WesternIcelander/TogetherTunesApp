@@ -141,6 +141,12 @@ val appleNotices = listOf("ios" to "iosArm64", "macos" to "macosArm64").map { (p
 }
 tasks.matching { it.name == "embedAndSignAppleFrameworkForXcode" }.configureEach { dependsOn(appleNotices) }
 
+// The store build (PLAN.md A12; io.siggi.togethertunes.shared.StoreBuild): `-Ptogethertunes.storeBuild=true` compiles
+// src/linkTexts/store/ (the link features' texts empty, StoreBuild on from the start) instead of src/linkTexts/full/.
+// Only the Apple apps' AppStore configuration sets it (apple/scripts/build-shared.sh); Android's store build type
+// removes the features with R8 instead, and the desktop has no store build.
+val storeBuild: Boolean = providers.gradleProperty("togethertunes.storeBuild").orNull?.trim() == "true"
+
 // `:shared:recordWebTraces` reruns the web trace recorder (tools/webtraces/record.sh; it builds the
 // server in ../ first when its compiled web modules are missing or out of date). Never part of a build.
 val appRoot: File = rootDir
@@ -195,6 +201,8 @@ kotlin {
         // AppVersion (generateAppVersion).
         commonMain {
             kotlin.srcDir(generateAppVersion)
+            // The link features' texts (LinkTexts): empty in a store build of the Apple apps (StoreBuild).
+            kotlin.srcDir(if (storeBuild) "src/linkTexts/store/kotlin" else "src/linkTexts/full/kotlin")
         }
         commonMain.dependencies {
             implementation(libs.kotlinx.coroutines.core)

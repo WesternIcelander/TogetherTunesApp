@@ -98,12 +98,14 @@ struct LibraryListScreen: View {
                     } else if list.online == nil {
                         Spacer(minLength: 0)
                     }
+                    #if !APP_STORE
                     if let online = list.online {
-                        // The search screen: Online results under the library results.
+                        // The search screen: Online results under the library results (not in a store build).
                         Divider()
                         OnlineResultsPane(online: online)
                             .frame(maxHeight: s.load == .ready && !s.isEmpty ? 340 : .infinity, alignment: .top)
                     }
+                    #endif
                 }
             } else {
                 SongList(list: list, frame: frame, actions: actions)
@@ -311,11 +313,14 @@ private struct ListHeaderView: View {
     /// + Add from link and Add All's buttons.
     @ViewBuilder
     private var actionRow: some View {
+        #if !APP_STORE
+        // A store build has no Add from link (PLAN.md A12).
         if list.state.addLink != nil {
             Button(AT.BUTTON) { list.viewModel.addFromLink() }
                 .lineLimit(1)
                 .accessibilityIdentifier("list.addLink")
         }
+        #endif
         if list.state.upload != nil {
             Button(UT.UPLOAD_FILES) { [frame] in
                 // Where the files go is taken now, from the list shown; the frame uploads them (the list may be gone by then).
@@ -676,10 +681,12 @@ private struct SongList: View {
                 LoadMoreView(list: list)
                     .listRowSeparator(.hidden)
             }
+            #if !APP_STORE
             if let online = list.online {
-                // The search screen: Online results under the library results.
+                // The search screen: Online results under the library results (not in a store build).
                 OnlineResultsSection(online: online)
             }
+            #endif
         }
         .listStyle(.plain)
         .editing(list.songs.selecting) { list.interactions.setSelecting(on: $0) }

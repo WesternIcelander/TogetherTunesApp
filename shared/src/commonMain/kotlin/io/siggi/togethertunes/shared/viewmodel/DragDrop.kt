@@ -1,5 +1,6 @@
 package io.siggi.togethertunes.shared.viewmodel
 
+import io.siggi.togethertunes.shared.StoreBuild
 import io.siggi.togethertunes.shared.api.ApiException
 import io.siggi.togethertunes.shared.api.NeedsClassificationException
 import io.siggi.togethertunes.shared.api.model.ClassificationSuggestion
@@ -286,6 +287,8 @@ class DragDrop(private val host: DragDropHost, private val scope: CoroutineScope
         when (dropped) {
             is Dropped.Files -> host.uploadRequests(dropped.files)
             is Dropped.Link -> {
+                // A store build never requests a link (StoreBuild; the queue doesn't take one there).
+                if (StoreBuild.enabled) return
                 val url = dropped.url
                 if (url == null) {
                     host.showError(NOT_A_LINK)

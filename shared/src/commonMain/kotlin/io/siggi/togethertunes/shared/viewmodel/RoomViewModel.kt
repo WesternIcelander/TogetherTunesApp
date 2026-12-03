@@ -1,5 +1,6 @@
 package io.siggi.togethertunes.shared.viewmodel
 
+import io.siggi.togethertunes.shared.StoreBuild
 import io.siggi.togethertunes.shared.api.ApiException
 import io.siggi.togethertunes.shared.api.model.OutputRow
 import io.siggi.togethertunes.shared.api.model.OutputView
@@ -196,7 +197,7 @@ class RoomViewModel(
         )
         if (st == null) return RoomViewState(title, stage)
         val you = st.room.you
-        val requestLink = if (!alone && you.canYoutube && you.restriction == null) {
+        val requestLink = if (!alone && !StoreBuild.enabled && you.canYoutube && you.restriction == null) {
             RequestLinkState(requestLabel(st), linkBusy, linkStatus, linkError, linkSent)
         } else {
             null
@@ -256,6 +257,7 @@ class RoomViewModel(
 
     /** The Request Link box's Request: asks the room to add [link] (`queue.add {youtubeUrl}`). */
     fun requestLink(link: String) {
+        if (StoreBuild.enabled) return
         val r = host.room ?: return
         val url = link.trim()
         if (url.isEmpty() || linkBusy) return
@@ -395,15 +397,15 @@ class RoomViewModel(
         /** Asks [rtmpPlaybackUrl] for the setting alone (as if the RTMP output were on). */
         private val RTMP_ON = listOf(OutputView("rtmp"))
 
-        const val REQUEST_LINK = "Request Link"
+        const val REQUEST_LINK = LinkTexts.REQUEST_LINK
         const val REQUEST = "Request"
         const val SUGGEST = "Suggest"
         const val LINK_PLACEHOLDER = "https://"
-        const val LINK_TO_REQUEST = "Link to request"
+        const val LINK_TO_REQUEST = LinkTexts.LINK_TO_REQUEST
         const val NOTHING_IS_PLAYING = "Nothing is playing"
         const val ADDED = "Added to the queue."
         const val SUGGESTED = "Sent as a suggestion."
-        const val DOWNLOAD_NOTE = "New videos play once they have been downloaded."
+        const val DOWNLOAD_NOTE = LinkTexts.DOWNLOAD_NOTE
         const val WATCH_ON_THE_STREAM = "Watch on the stream"
         const val PASTE_INTO_PLAYER = "Paste this URL into your video player."
         const val STREAM_URL = "Stream URL"

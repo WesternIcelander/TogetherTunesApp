@@ -1,5 +1,6 @@
 package io.siggi.togethertunes.shared.viewmodel
 
+import io.siggi.togethertunes.shared.StoreBuild
 import io.siggi.togethertunes.shared.api.ApiException
 import io.siggi.togethertunes.shared.frame.FrameRoom
 import io.siggi.togethertunes.shared.frame.QueueOutcome
@@ -75,11 +76,11 @@ class OnlineResults(
     val state: StateFlow<OnlineResultsState> = mutableState.asStateFlow()
 
     /** Whether this person may search online (a user with `library.youtube`). */
-    val allowed: Boolean get() = host != null && host.signedIn && host.canImportLinks
+    val allowed: Boolean get() = !StoreBuild.enabled && host != null && host.signedIn && host.canImportLinks
 
-    /** Searches for [q] (trimmed); the rows of an earlier search go. */
+    /** Searches for [q] (trimmed); the rows of an earlier search go. Never in a store build ([StoreBuild]). */
     fun search(q: String) {
-        if (closed) return
+        if (closed || StoreBuild.enabled) return
         val query = q.trim()
         val ticket = latest.next()
         job?.cancel()
@@ -147,7 +148,7 @@ class OnlineResults(
 
     /** Add to Queue: the room's request path (`queue.add {youtubeUrl}`), with the notice. */
     fun addToQueue(row: OnlineRow) {
-        if (closed || row.videoId in mutableState.value.busy) return
+        if (closed || StoreBuild.enabled || row.videoId in mutableState.value.busy) return
         val room = host?.room
         if (room == null) {
             say(SearchTexts.OPEN_ROOM_FIRST_VIDEO, error = true)

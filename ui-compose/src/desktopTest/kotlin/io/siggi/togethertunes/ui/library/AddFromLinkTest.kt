@@ -1,5 +1,6 @@
 package io.siggi.togethertunes.ui.library
 
+import io.siggi.togethertunes.ui.asStoreBuild
 import io.siggi.togethertunes.ui.progressReader
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -181,6 +182,23 @@ class AddFromLinkTest {
         onNodeWithTag("list.notice").assertTextEquals("Added; it is being fetched and will be ready shortly.")
         waitUntil(timeoutMillis = 3000) { hasText("New video") }
         vm.close()
+    }
+
+    @Test
+    fun aStoreBuildHasNoAddFromLink() = asStoreBuild {
+        runDesktopComposeUiTest(width = 1280, height = 800) {
+            val server = Server(canImport = true)
+            server.songs = emptyList()
+            val vm = vm(server, Route.Songs)
+            assertEquals(null, vm.addLink, "no Add from link dialog")
+            show(vm)
+            waitUntil(timeoutMillis = 3000) { hasText("No songs or music videos in your library yet. Drop audio and video files here.") }
+            assertEquals(0, count("list.addLink"), "no + Add from link on All My Songs")
+            vm.navigate(Route.Playlist("p1"))
+            waitUntil(timeoutMillis = 3000) { hasText("Alpha") }
+            assertEquals(0, count("list.addLink"), "nor on an own playlist")
+            vm.close()
+        }
     }
 
     @Test

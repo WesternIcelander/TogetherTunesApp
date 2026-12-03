@@ -13,6 +13,12 @@ struct TogetherTunesApp: App {
     init() {
         // The `.playback` audio session (iOS): rooms play on with the silent switch on and in the background.
         AudioSession.configure()
+        #if APP_STORE
+        // The store build (PLAN.md A12): shared's view models leave out the features that make the server fetch media
+        // from another service. Its AppStore configuration builds shared with them on already (togethertunes.storeBuild);
+        // this keeps a mismatched shared from offering them.
+        StoreBuild.shared.enabled = true
+        #endif
         _app = StateObject(wrappedValue: AppModel())
         #if DEBUG && os(iOS)
         AnimationDump.startIfAsked()

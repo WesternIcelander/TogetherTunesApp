@@ -10,6 +10,7 @@ import io.siggi.togethertunes.shared.api.model.JobView
 import io.siggi.togethertunes.shared.api.model.Playlist
 import io.siggi.togethertunes.shared.api.model.ShowInfo
 import io.siggi.togethertunes.shared.api.model.StillImage
+import io.siggi.togethertunes.shared.asStoreBuild
 import io.siggi.togethertunes.shared.library.ItemApi
 import io.siggi.togethertunes.shared.nav.Route
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -185,6 +186,39 @@ class ItemPageViewModelTest {
         assertEquals("Fetching it again.", vm.state.value.notice)
         assertEquals(gets + 1, api.itemGets, "loaded again after Retry")
         vm.close()
+    }
+
+    @Test
+    fun aStoreBuildShowsNothingOfTheSourceAndNeverFetchesTheLinkAgain() = asStoreBuild {
+        val scope = TestScope(UnconfinedTestDispatcher())
+        val linksHost = object : ItemHost {
+            override val playlists: List<Playlist> = emptyList()
+            override fun libraryChanged() = Unit
+            override val canImportLinks: Boolean get() = true
+        }
+        fun page(i: ItemDetails) = ItemPageViewModel("i1", FakeItems(i), scope, linksHost, timeText = { "T$it" }, pollMs = 2000, canShare = false)
+            .also { it.start() }.state.value
+
+        // A ready item fetched from a link: no Source line, no Open in browser, no Find a music video.
+        var s = page(item(source = "youtube", you = ItemYou(inLibrary = true)))
+        assertEquals(listOf("Album", "Track", "Length", "Kind", "Added"), s.fields.map { it.label })
+        assertNull(s.sourceUrl)
+        assertEquals(listOf(ItemAction.REMOVE_FROM_LIBRARY, ItemAction.COPY_LINK), s.actions)
+        assertEquals("", ItemAction.FIND_VIDEO.label)
+        assertEquals("", ItemAction.FETCH_AND_ADD.label)
+        // An upload's has no Source line either.
+        assertEquals(listOf("Album", "Track", "Length", "Kind", "Added"), page(item()).fields.map { it.label })
+        // Expired: "Media expired." and no Fetch again (adding it would fetch the link).
+        s = page(item(source = "youtube", status = "purged", you = ItemYou(canPurge = true)))
+        assertEquals(listOf(ItemPageViewModel.EXPIRED), s.notes)
+        assertEquals(listOf(ItemAction.COPY_LINK), s.actions)
+        // Failed: no Retry and no Add to my library (both fetch the link again).
+        s = page(item(source = "youtube", status = "failed", you = ItemYou(canRetry = true)))
+        assertEquals(listOf(ItemAction.COPY_LINK), s.actions)
+        // An expired upload is as before.
+        s = page(item(status = "purged"))
+        assertEquals(listOf(ItemPageViewModel.EXPIRED_UPLOAD), s.notes)
+        assertEquals(listOf(ItemAction.ADD_TO_LIBRARY, ItemAction.COPY_LINK), s.actions)
     }
 
     @Test

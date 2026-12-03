@@ -1,5 +1,6 @@
 package io.siggi.togethertunes.shared.viewmodel
 
+import io.siggi.togethertunes.shared.StoreBuild
 import io.siggi.togethertunes.shared.api.model.RoomRole
 import io.siggi.togethertunes.shared.api.model.ServerSwitches
 import kotlinx.serialization.json.JsonElement
@@ -69,6 +70,7 @@ object RoomSettingsRules {
 
     /** The guests' link requests switch (the wire's name). */
     const val GUESTS_LINKS = "guests.canYoutube" // not-ui
+    const val LIBRARY_REQUESTS = "libraryRequests" // not-ui
 
     private fun b(v: Boolean) = JsonPrimitive(v)
     private fun n(v: Long) = JsonPrimitive(v)
@@ -76,7 +78,7 @@ object RoomSettingsRules {
 
     /** Every room setting, in the order the view shows them. */
     val SETTINGS: List<SettingDef> = listOf(
-        SettingDef("libraryRequests", "Allow library requests", SettingKind.BOOL, "requests", b(true),
+        SettingDef(LIBRARY_REQUESTS, "Allow library requests", SettingKind.BOOL, "requests", b(true),
             help = "Off: only you and moderators can search libraries and request items from them. Links still work; uploads need library requests, so they turn off too."),
         SettingDef("uploadRequests", "Allow uploads as requests", SettingKind.BOOL, "requests", b(true),
             help = "Off: only you and moderators can request by uploading a file. Needs library requests on."),
@@ -88,7 +90,7 @@ object RoomSettingsRules {
         SettingDef("guests.canVote", "Guests can vote", SettingKind.BOOL, "guests", b(true)),
         SettingDef("guests.canRequestLibrary", "Guests can request from the library", SettingKind.BOOL, "guests", b(true)),
         SettingDef("guests.canUpload", "Guests can upload files", SettingKind.BOOL, "guests", b(false)),
-        SettingDef(GUESTS_LINKS, "Guests can add links", SettingKind.BOOL, "guests", b(false)),
+        SettingDef(GUESTS_LINKS, if (StoreBuild.enabled) "" else LinkTexts.GUESTS_CAN_ADD_LINKS, SettingKind.BOOL, "guests", b(false)),
         SettingDef("transitionCard", "Show a card between items", SettingKind.BOOL, "playback", b(false),
             help = "The stream outputs show the next item's card during the gap between items. The gap lasts at least 2 seconds while this is on."),
         SettingDef("gapMs", "Gap between items (ms)", SettingKind.INT, "playback", n(0), min = 0, max = 10000,
@@ -121,6 +123,16 @@ object RoomSettingsRules {
     )
 
     fun def(key: String): SettingDef? = SETTINGS.firstOrNull { it.key == key }
+
+    /** Whether the form shows setting [key]: a store build has no "Guests can add links" ([StoreBuild]). */
+    fun shown(key: String): Boolean = !(StoreBuild.enabled && key == GUESTS_LINKS)
+
+    /** A setting's help; a store build's says nothing about links ([StoreBuild]). */
+    fun helpOf(d: SettingDef): String? = if (StoreBuild.enabled && d.key == LIBRARY_REQUESTS) LIBRARY_REQUESTS_HELP_STORE else d.help
+
+    /** The help of "Allow library requests" in a store build. */
+    const val LIBRARY_REQUESTS_HELP_STORE =
+        "Off: only you and moderators can search libraries and request items from them. Uploads need library requests, so they turn off too."
 
     /** Uploads need library requests (rooms.md#uploads-need-library-requests): upload switch to the library switch it needs. */
     val COUPLED: List<Pair<String, String>> = listOf(

@@ -20,6 +20,7 @@ import io.siggi.togethertunes.shared.api.model.ServerSwitches
 import io.siggi.togethertunes.shared.api.model.Switch
 import io.siggi.togethertunes.shared.api.model.Timeline
 import io.siggi.togethertunes.shared.api.model.TimelineState
+import io.siggi.togethertunes.shared.asStoreBuild
 import io.siggi.togethertunes.shared.frame.FrameApi
 import io.siggi.togethertunes.shared.frame.FrameRoom
 import io.siggi.togethertunes.shared.frame.RoomOutputsApi
@@ -283,6 +284,20 @@ class RoomViewTest {
         assertNull(vm.state.value.roomView?.requestLink)
         room.state.value = state(you = owner, controlMode = "owner")
         assertEquals("Request", vm.state.value.roomView?.requestLink?.buttonLabel)
+    }
+
+    @Test
+    fun aStoreBuildHasNoRequestLinkAndSendsNoLink() = runTest {
+        asStoreBuild {
+            val env = Env(this)
+            val vm = env.vm()
+            val room = open(env, vm, state(you = owner))
+            assertNotNull(vm.state.value.roomView, "the room view shows")
+            assertNull(vm.state.value.roomView?.requestLink, "no Request Link, even for the owner")
+            val sent = room.sent.size
+            vm.roomView.requestLink("https://music.example/watch?v=abc")
+            assertEquals(sent, room.sent.size, "nothing is sent")
+        }
     }
 
     @Test

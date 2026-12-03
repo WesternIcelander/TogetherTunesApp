@@ -1,5 +1,6 @@
 package io.siggi.togethertunes.shared.viewmodel
 
+import io.siggi.togethertunes.shared.StoreBuild
 import io.siggi.togethertunes.shared.alone.LOCAL_ALONE_ROOM_ID
 import io.siggi.togethertunes.shared.alone.LeaveChoice
 import io.siggi.togethertunes.shared.room.RoomLink
@@ -450,8 +451,8 @@ class FrameViewModel(
     /** The settings section last opened (the route's), so a return to the settings reopens the right tab. */
     private var openedSettings: Route.Account? = null
 
-    /** The Add from link dialog (with its classify question), or null without a [LinkImportApi]. */
-    val addLink: AddFromLinkViewModel? = linkImportApi?.let { AddFromLinkViewModel(it, scope, onAdded = { _, text, _ -> linkAdded(text) }, nowMs = nowMs) }
+    /** The Add from link dialog (with its classify question), or null without a [LinkImportApi] or in a store build. */
+    val addLink: AddFromLinkViewModel? = if (StoreBuild.enabled) null else linkImportApi?.let { AddFromLinkViewModel(it, scope, onAdded = { _, text, _ -> linkAdded(text) }, nowMs = nowMs) }
 
     /**
      * The uploads (the box, the type question, the Show episodes dialog) of picked files, or null without an
@@ -1083,12 +1084,15 @@ class FrameViewModel(
 
     // ---- Internals ----
 
+    /** May import links (`library.youtube`; never in a store build): Add from link, Find a music video…. */
+    private fun mayImportLinks(): Boolean = !StoreBuild.enabled && me?.permissions?.contains(IMPORT_LINKS_PERMISSION) == true
+
     /** The song interactions' view of the frame: the room open here, the account's rights, the refreshes. */
     private fun songHost(): SongHost = object : SongHost {
         override val room: FrameRoom? get() = this@FrameViewModel.room
         override val availability: io.siggi.togethertunes.shared.offline.Availability get() = this@FrameViewModel.availability.value
         override val signedIn: Boolean get() = (me?.kind?.ifEmpty { null } ?: ActorKind.USER) == ActorKind.USER
-        override val canImportLinks: Boolean get() = me?.permissions?.contains(IMPORT_LINKS_PERMISSION) == true
+        override val canImportLinks: Boolean get() = mayImportLinks()
 
         override fun libraryChanged() = refreshLibrary()
 
@@ -1138,7 +1142,7 @@ class FrameViewModel(
 
         override fun libraryChanged() = refreshLibrary()
 
-        override val canImportLinks: Boolean get() = me?.permissions?.contains(IMPORT_LINKS_PERMISSION) == true
+        override val canImportLinks: Boolean get() = mayImportLinks()
 
         override val canPreview: Boolean get() = previewPlayers != null
 
@@ -1215,7 +1219,7 @@ class FrameViewModel(
     private fun dragDropHost(): DragDropHost = object : DragDropHost {
         override val roomState: RoomState? get() = room?.state?.value
         override val canUpload: Boolean get() = canUploadFiles()
-        override val canImportLinks: Boolean get() = addLink != null && me?.permissions?.contains(IMPORT_LINKS_PERMISSION) == true
+        override val canImportLinks: Boolean get() = addLink != null && mayImportLinks()
 
         override fun list(route: Route): LibraryListViewModel? = library?.shown(route)
 

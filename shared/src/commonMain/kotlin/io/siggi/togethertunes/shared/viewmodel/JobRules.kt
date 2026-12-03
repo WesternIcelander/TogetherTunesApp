@@ -1,5 +1,6 @@
 package io.siggi.togethertunes.shared.viewmodel
 
+import io.siggi.togethertunes.shared.StoreBuild
 import io.siggi.togethertunes.shared.api.model.ItemSource
 import io.siggi.togethertunes.shared.api.model.ItemStatus
 import io.siggi.togethertunes.shared.api.model.JobKind
@@ -106,10 +107,10 @@ object JobRules {
 
     /**
      * Whether a row's item may offer Retry at all: a failed job of an item that failed and was fetched from a link (a
-     * failed upload's file isn't kept). Whether this user may retry it is the item's `you.canRetry`, from the server.
+     * failed upload's file isn't kept), never in a store build (it fetches the link again). Whether this user may retry it is the item's `you.canRetry`, from the server.
      */
     fun mayOfferRetry(row: JobRow): Boolean =
-        row.state == JobState.FAILED && row.item.status == ItemStatus.FAILED && row.item.source == ItemSource.YOUTUBE
+        !StoreBuild.enabled && row.state == JobState.FAILED && row.item.status == ItemStatus.FAILED && row.item.source == ItemSource.YOUTUBE
 
     /** After Retry. */
     fun retriedText(title: String): String = "Queued \"$title\" again."

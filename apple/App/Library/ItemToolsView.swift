@@ -723,8 +723,9 @@ private struct PhotosPickerModifier: ViewModifier {
 }
 #endif
 
-// ---- Find a music video ----
+// ---- Find a music video (not in a store build, PLAN.md A12) ----
 
+#if !APP_STORE
 /// Find a music video's sheet: the song, "Searching…", then a row per candidate with its still, title, uploader ·
 /// length · type, Open in browser and Use this video; the server's errors; Cancel.
 private struct VideoSearchSheet: View {
@@ -798,6 +799,7 @@ private struct VideoSearchSheet: View {
         .accessibilityIdentifier("item.videoSearch.row." + c.videoId)
     }
 }
+#endif
 
 // ---- The sheets and pickers of a page ----
 
@@ -828,6 +830,8 @@ private struct ItemToolsSheets: ViewModifier {
                     LookupSheet(page: page, frame: frame)
                 }
             )
+            #if !APP_STORE
+            // A store build has no Find a music video (PLAN.md A12).
             .background(
                 Color.clear.sheet(isPresented: Binding(
                     get: { page.tools.videoSearch != nil },
@@ -836,6 +840,7 @@ private struct ItemToolsSheets: ViewModifier {
                     VideoSearchSheet(page: page)
                 }
             )
+            #endif
             .background(
                 Color.clear.fileImporter(isPresented: $page.fileImporter, allowedContentTypes: artworkContentTypes) { result in
                     if case let .success(url) = result { page.sendArtworkFile(url) }

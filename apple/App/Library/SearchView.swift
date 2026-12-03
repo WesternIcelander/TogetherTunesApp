@@ -174,10 +174,13 @@ private struct SearchSuggestions: View {
         if s.open && s.mode == .library && !(wide && s.loading) {
             // Search online: the search screen, whose Online results section searches by itself (the suggestions
             // close on every choice, on iPhone too, so the web's in-dropdown online results are that section here).
+            #if !APP_STORE
+            // A store build has no online search (PLAN.md A12).
             if s.canSearchOnline {
                 Button(SRT.SEARCH_ONLINE) { drop.tap { $0.seeAll() } }
                     .accessibilityIdentifier("search.drop.online")
             }
+            #endif
             if !s.status.isEmpty {
                 line(s.status, red: false, id: "search.drop.status")
             }
@@ -268,7 +271,9 @@ private struct SearchSuggestions: View {
     }
 }
 
-// ---- Online results on the search screen ----
+// ---- Online results on the search screen (not in a store build, PLAN.md A12) ----
+
+#if !APP_STORE
 
 /// An online result on the search screen: its still (from another host, loaded without the account's headers),
 /// title, "uploader · length", **Open in browser** and the actions. A double tap on the row adds it where Add to
@@ -392,3 +397,4 @@ struct OnlineResultsPane: View {
         .padding(.top, 12)
     }
 }
+#endif

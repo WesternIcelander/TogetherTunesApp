@@ -290,11 +290,14 @@ struct RequestPartsRows: View {
                 }
             }
         }
+        #if !APP_STORE
+        // A store build has no Request Link (PLAN.md A12).
         if let link = rv.requestLink {
             Section(link.heading) {
                 RequestLinkBox(model: model, link: link)
             }
         }
+        #endif
         if rv.uploadRequests {
             Section {
                 Button(rv.uploadLabel) { [model] in model.pickFiles { files in model.run { $0.roomView.uploadFiles(files: files) } } }
@@ -336,6 +339,7 @@ struct RequestPartsRows: View {
     }
 }
 
+#if !APP_STORE
 /// The Request Link box: the field (Return sends), Request (or Suggest) with the hint, and what happened. A link
 /// taken empties the field; a refused one stays for another try.
 private struct RequestLinkBox: View {
@@ -383,3 +387,4 @@ private struct RequestLinkBox: View {
         model.run { $0.roomView.requestLink(link: t) }
     }
 }
+#endif

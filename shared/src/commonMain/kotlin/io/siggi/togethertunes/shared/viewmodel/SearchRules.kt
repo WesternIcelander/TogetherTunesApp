@@ -1,5 +1,6 @@
 package io.siggi.togethertunes.shared.viewmodel
 
+import io.siggi.togethertunes.shared.StoreBuild
 import io.siggi.togethertunes.shared.api.model.RoomStateYou
 import io.siggi.togethertunes.shared.api.model.VideoCandidate
 import io.siggi.togethertunes.shared.frame.QueueOutcome
@@ -91,10 +92,10 @@ fun rowDoubleClickAdds(mode: DropMode, you: RoomStateYou?, alone: Boolean = fals
 
 /**
  * Whether this person may search online: signed in as a user with `library.youtube` (the server leaves it out of
- * `/api/me` while link imports are off).
+ * `/api/me` while link imports are off). Never in a store build ([StoreBuild]).
  */
 fun canSearchOnline(signedIn: Boolean, permissions: Collection<String>): Boolean =
-    signedIn && FrameViewModel.IMPORT_LINKS_PERMISSION in permissions
+    !StoreBuild.enabled && signedIn && FrameViewModel.IMPORT_LINKS_PERMISSION in permissions
 
 /** The line under an online result's title: uploader · length, the known parts only. */
 fun onlineDetail(r: VideoCandidate): String =
@@ -130,7 +131,7 @@ enum class OnlineAction(val label: String) {
  * library items (the web's alone room is a server room); Add to library… adds the video first.
  */
 fun onlineActions(you: RoomStateYou?, alone: Boolean = false): List<OnlineAction> = buildList {
-    if (you != null && !alone && you.canYoutube && you.restriction == null) add(OnlineAction.ADD_TO_QUEUE)
+    if (you != null && !alone && !StoreBuild.enabled && you.canYoutube && you.restriction == null) add(OnlineAction.ADD_TO_QUEUE)
     add(OnlineAction.ADD_TO_LIBRARY)
 }
 
@@ -159,15 +160,15 @@ object SearchTexts {
     const val SEARCHING = "Searching…"
     const val NOTHING_FOUND = "Nothing found."
     const val SEE_ALL = "See all results"
-    const val SEARCH_ONLINE = "Search online"
+    const val SEARCH_ONLINE = LinkTexts.SEARCH_ONLINE
     const val LIBRARY_RESULTS = "← Library results"
-    const val ONLINE_RESULTS = "Online results"
-    const val SEARCHING_ONLINE = "Searching online…"
-    const val NO_ONLINE_RESULTS = "Nothing found online."
+    const val ONLINE_RESULTS = LinkTexts.ONLINE_RESULTS
+    const val SEARCHING_ONLINE = LinkTexts.SEARCHING_ONLINE
+    const val NO_ONLINE_RESULTS = LinkTexts.NO_ONLINE_RESULTS
     const val ADD_TO_QUEUE = "Add to Queue"
     const val ADD_TO_LIBRARY = "Add to library…"
-    const val DOWNLOAD_NOTE = "New videos play once they have been downloaded."
-    const val LINKS_OFF = "Adding videos from links is turned off on this server."
+    const val DOWNLOAD_NOTE = LinkTexts.DOWNLOAD_NOTE
+    const val LINKS_OFF = LinkTexts.LINKS_OFF
     const val OPEN_ROOM_FIRST_VIDEO = "Open a room first: Add to Queue adds the video to the room's queue."
     const val OPEN_ROOM_FIRST_SONG = "Open a room first: Add to Queue adds the song to the room's queue."
     const val SEARCH_SUMMARY = "The whole server; your own library first."

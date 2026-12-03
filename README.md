@@ -142,7 +142,35 @@ number that isn't higher than every earlier release's, and tags the commit `rele
 push it with `git push origin <tag>`). All platforms of one release share the build number, so they can be built one
 after the other from the same commit. `--test` makes a trial build without those checks and without the tag.
 
-### Android (a signed APK; there is no store)
+### Store builds and full builds
+
+What goes to an app store is the **store build** (App Store Review Guideline 5.2.3 and Google Play's policy on
+downloading from video services): it leaves out every feature that makes the server fetch media from another
+service. That is Add from link (and dropping a link on the library or the queue), Request Link, Search online with
+its Online results, Find a music video, Retry and "Fetch again" for media fetched from a link, the rooms' "Guests can
+add links", the admin's online video service box and its settings, and any sign of an item's source ("From a link",
+Open in browser for its page). Items already on the server play, download and show like any other. The features
+are compiled out, not hidden: `shared`'s `StoreBuild` flag, the Swift condition `APP_STORE` and R8 on Android.
+Everything handed out outside the stores is the **full build**.
+
+| Artifact | Command | Build |
+|---|---|---|
+| App Store / TestFlight (iOS, iPadOS) | `tools/release.sh ios` | store (Xcode configuration `AppStore`) |
+| Google Play bundle (`-play.aab`) | `tools/release.sh android-store` | store (build type `store`) |
+| GitHub APK (`.apk`) | `tools/release.sh android` | full (`release`) |
+| Mac DMG | `tools/release.sh macos` | full (`Release`) |
+| Sideload IPA | (next step: `tools/release.sh ios-sideload`) | full (`Release`) |
+| Windows MSI, Linux .deb / .rpm | `tools/windows-package.ps1`, `tools/linux-package.sh` | full (the desktop has no store build) |
+
+`tools/store-scan.py --absent <app>` checks a store build for the link features' texts (in UTF-8 and in UTF-16,
+which Kotlin/Native uses, inside `.apk`, `.aab`, `.ipa` and `.app`), `--present` that a full build has them; the
+release script runs it on every artifact. A store build to try out: `./gradlew :androidApp:assembleStore` (signed
+with the release key like the release, unsigned without it), or the `AppStore` configuration in Xcode
+(`xcodebuild -configuration AppStore …`; it builds `shared` with `-Ptogethertunes.storeBuild=true`). The iOS UI
+tests of the store build: `tools/ios-uitests.sh --store` (StoreBuildUITests). The Mac has an `AppStore`
+configuration too, for a Mac App Store build later.
+
+### Android (a signed APK for GitHub, and the Play bundle)
 
 1. **Once:** `tools/release.sh android-key` makes the release key: `~/.togethertunes/android-release.p12` (PKCS12,
    RSA 4096, valid for 100 years) and `~/.togethertunes/android-signing.properties` (the keystore's file name, alias
@@ -160,6 +188,10 @@ after the other from the same commit. `--test` makes a trial build without those
 
 Without the properties file, `./gradlew :androidApp:assembleRelease` still builds, but leaves the APK unsigned.
 
+**Google Play:** `tools/release.sh android-store` builds `TogetherTunes-<version>-<build>-play.aab`, the store build
+as an Android App Bundle signed with the same key (the upload key; Play App Signing re-signs it), with its
+`-play-mapping.txt` (upload it to the Play Console with the bundle).
+
 ### iOS and iPadOS (TestFlight)
 
 Once: the App ID `io.siggi.togethertunes` and the app in App Store Connect (My Apps → New App, bundle ID
@@ -168,7 +200,8 @@ Once: the App ID `io.siggi.togethertunes` and the app in App Store Connect (My A
 with the Admin or App Manager role, or set `TOGETHERTUNES_ASC_KEY_PATH`, `TOGETHERTUNES_ASC_KEY_ID` and
 `TOGETHERTUNES_ASC_ISSUER_ID` to an App Store Connect API key (Users and Access → Integrations).
 
-`tools/release.sh ios` archives `TogetherTunes-iOS` (Release, iPhone and iPad) and uploads it; Xcode's automatic
+`tools/release.sh ios` archives `TogetherTunes-iOS` (the `AppStore` configuration: the store build, iPhone and
+iPad), checks it with `tools/store-scan.py` and uploads it; Xcode's automatic
 signing makes the Apple Distribution certificate and the App Store profile the first time. After processing (some
 minutes) the build is in TestFlight; add testers there. `--export-only` writes an `.ipa` instead (for Transporter).
 The app declares no non-exempt encryption (`ITSAppUsesNonExemptEncryption`) and has a privacy manifest

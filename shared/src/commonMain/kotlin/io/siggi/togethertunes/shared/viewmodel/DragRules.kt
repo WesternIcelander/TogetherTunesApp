@@ -1,5 +1,6 @@
 package io.siggi.togethertunes.shared.viewmodel
 
+import io.siggi.togethertunes.shared.StoreBuild
 import io.siggi.togethertunes.shared.api.model.MediaType
 import io.siggi.togethertunes.shared.api.model.RoomState
 import kotlinx.serialization.json.Json
@@ -208,7 +209,7 @@ fun queueExternalDrop(s: RoomState, content: DropContent): DropContent {
     val you = s.room.you
     if (!you.identified || you.restriction != null) return DropContent.NONE
     return when (content) {
-        DropContent.LINK -> if (you.canYoutube) DropContent.LINK else DropContent.NONE
+        DropContent.LINK -> if (you.canYoutube && !StoreBuild.enabled) DropContent.LINK else DropContent.NONE
         DropContent.FILES -> if (you.canUpload) DropContent.FILES else DropContent.NONE
         else -> DropContent.NONE
     }
@@ -216,8 +217,11 @@ fun queueExternalDrop(s: RoomState, content: DropContent): DropContent {
 
 // ---- The library views as drop targets ----
 
-/** Whether a library view takes a drag (`libraryAccepts`): files and links from outside, nothing from inside the app. */
-fun libraryAccepts(content: DropContent): Boolean = content == DropContent.FILES || content == DropContent.LINK
+/**
+ * Whether a library view takes a drag (`libraryAccepts`): files and links from outside (links not in a store build: they
+ * open Add from link), nothing from inside the app.
+ */
+fun libraryAccepts(content: DropContent): Boolean = content == DropContent.FILES || (content == DropContent.LINK && !StoreBuild.enabled)
 
 /**
  * What Add from link (opened by a link dropped on [t]) presets (`libraryLinkPreset`): All My Songs nothing (the server

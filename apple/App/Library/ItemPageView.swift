@@ -362,6 +362,8 @@ private struct ItemReadyPage: View {
                 .disabled(s.working)
                 .accessibilityIdentifier("item.addToPlaylist")
             }
+            #if !APP_STORE
+            // A store build shows nothing of an item's origin (PLAN.md A12).
             if let source = s.sourceUrl, let url = URL(string: source) {
                 Button {
                     openURL(url)
@@ -370,6 +372,7 @@ private struct ItemReadyPage: View {
                 }
                 .accessibilityIdentifier("item.openInBrowser")
             }
+            #endif
             if let notice = s.notice {
                 Text(notice).font(.callout).foregroundColor(.secondary).accessibilityIdentifier("item.notice")
             }
