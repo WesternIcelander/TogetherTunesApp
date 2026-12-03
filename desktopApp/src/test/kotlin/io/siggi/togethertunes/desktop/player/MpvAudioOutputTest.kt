@@ -7,6 +7,7 @@ import io.siggi.togethertunes.shared.player.ReadyState
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -43,6 +44,41 @@ class MpvAudioOutputTest {
         assertEquals(PlayerError.Kind.HTTP, http.kind)
         assertEquals(403, http.httpStatus)
         assertEquals(PlayerError.Kind.OTHER, mpvPlayerError(LibMpv.ERROR_GENERIC, 4, null, local = false).kind)
+    }
+
+    @Test
+    fun aDeviceAppearingWhilePlayingToNullReloadsTheOutputOnce() {
+        val none = """[{"name":"auto","description":"Autoselect device"},{"name":"openal","description":"Default (openal)"}]"""
+        val one = """[{"name":"auto","description":"Autoselect device"},""" +
+            """{"name":"wasapi/{69b1}","description":"Voicemeeter In 1 (VB-Audio \"VAIO\")"},""" +
+            """{"name":"openal","description":"Default (openal)"}]"""
+        // Playing to null, the list changed: go through the ao list again.
+        assertTrue(shouldReloadAudioOutput("null", one, lastReloadList = null, hasRealOutput = true, fileLoaded = true))
+        assertTrue(shouldReloadAudioOutput("null", one, lastReloadList = none, hasRealOutput = true, fileLoaded = true))
+        // Not again for the list the last reload was for (the device couldn't be opened; mpv notifies repeatedly).
+        assertFalse(shouldReloadAudioOutput("null", one, lastReloadList = one, hasRealOutput = true, fileLoaded = true))
+        // A real output plays: mpv moves between devices itself.
+        assertFalse(shouldReloadAudioOutput("wasapi", one, lastReloadList = null, hasRealOutput = true, fileLoaded = true))
+        // Nothing loaded yet (the next file goes through the list anyway), or no real output in the ao list.
+        assertFalse(shouldReloadAudioOutput("null", one, lastReloadList = null, hasRealOutput = true, fileLoaded = false))
+        assertFalse(shouldReloadAudioOutput(null, one, lastReloadList = null, hasRealOutput = true, fileLoaded = false))
+        assertFalse(shouldReloadAudioOutput("null", one, lastReloadList = null, hasRealOutput = false, fileLoaded = true))
+        assertFalse(shouldReloadAudioOutput("null", null, lastReloadList = null, hasRealOutput = true, fileLoaded = true))
+
+        assertEquals(listOf("Autoselect device", "Default (openal)"), audioDeviceNames(none))
+        assertEquals(
+            listOf("Autoselect device", "Voicemeeter In 1 (VB-Audio \\\"VAIO\\\")", "Default (openal)"),
+            audioDeviceNames(one),
+        )
+    }
+
+    @Test
+    fun theDeviceListIsReadSoMpvListensForDevices() {
+        // mpv starts its hotplug listener only when `audio-device-list` is read; the player observes it as a string.
+        harness("pcm,null").use { h ->
+            val p = h.newPlayer() as MpvPlatformPlayer
+            h.waitFor("the device list") { p.audioDeviceListSeen }
+        }
     }
 
     private fun harness(ao: String) = PlayerHarness(

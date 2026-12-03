@@ -43,7 +43,8 @@ import kotlin.math.pow
  * - **No audio device**: `ao` is the platform's outputs ending in `null` ([defaultAudioOutputs]), so without a device
  *   mpv plays silently in time instead of failing the file (`MPV_ERROR_AO_INIT_FAILED`, which would be
  *   [PlayerError.Kind.AUDIO_OUTPUT]); when the device list changes while it plays to `null`, `ao-reload` lets a
- *   device that appeared take over.
+ *   device that appeared take over. `audio-device-list` is observed as a string, since mpv only listens for device
+ *   changes once the property has been read.
  * - **Play while downloading** (PLAN.md A10): a [MediaSource.Cached] file is read through the shared range reader
  *   over mpv's stream callbacks ([MpvCacheStreams], `ttcache://`), so it is stored while it plays and fetched once.
  * - **HTTP**: the source's headers (the bearer header) go into `http-header-fields` before each `loadfile`. The HTTP
@@ -92,6 +93,14 @@ class MpvPlatformPlayer internal constructor(
     private val hasRealOutput = audioOutputs?.split(',')?.any { it.isNotBlank() && it.trim() != "null" } ?: false
     private val videoSize = AtomicReference<Pair<Int, Int>?>()
 
+    /** The device list the last `ao-reload` was sent for, and the last one logged ([onAudioDevices]). */
+    private var lastReloadDeviceList: String? = null
+    private var lastLoggedDeviceList: String? = null
+
+    /** mpv has sent the device list as a value (tests: it was read, so mpv listens for device changes). */
+    internal var audioDeviceListSeen = false
+        private set
+
     /** This player's video frames (drawn by `PlayerVideo` when it's the factory's [MpvPlatformPlayerFactory.videoPlayer]). */
     val frames = MpvVideoFrames()
     private val renderer: MpvSoftwareRenderer
@@ -100,6 +109,9 @@ class MpvPlatformPlayer internal constructor(
         try {
             mpv.setOption("vo", "libmpv") // frames only through the render API, never a window of mpv's own
             audioOutputs?.let { mpv.setOption("ao", it) }
+            // `null` pretends to have a 200 ms device buffer by default, which a paused seek doesn't empty and which
+            // goes when a device takes over (`ao-reload`): the position jumped by it. A small one keeps both close.
+            if (audioOutputs?.split(',')?.any { it.trim() == "null" } == true) mpv.setOption("ao-null-buffer", "0.02")
             mpv.setOption("hwdec", options.hwdec)
             mpv.setOption("terminal", "no")
             mpv.setOption("config", "no")
@@ -128,9 +140,12 @@ class MpvPlatformPlayer internal constructor(
             mpv.observe("eof-reached", LibMpv.FORMAT_FLAG) { v -> post { onEof(v == true) } }
             mpv.observe("paused-for-cache", LibMpv.FORMAT_FLAG) { v -> post { onCacheWait(v == true) } }
             mpv.observe("duration", LibMpv.FORMAT_DOUBLE) { v -> post { onDuration(v as? Double) } }
-            mpv.observe("audio-device-list", LibMpv.FORMAT_NONE) {
+            // Observed as a string, not FORMAT_NONE: mpv starts its device hotplug listener (`ao_hotplug`) only when
+            // the property is read, and without it the list never changes (seen on Windows: no change for 25 s+
+            // after a device appeared while the file played to `null`).
+            mpv.observe("audio-device-list", LibMpv.FORMAT_STRING) { v ->
                 post {
-                    reloadAudioOutputIfSilent()
+                    onAudioDevices(v as? String)
                     outputChanged()
                 }
             }
@@ -501,13 +516,25 @@ class MpvPlatformPlayer internal constructor(
     }
 
     /**
-     * The device list changed while mpv plays to `null` (it had no device when the audio started): `ao-reload` goes
-     * through the list again, so a device that appeared takes over without waiting for the next file. Nothing
-     * happens while a real output plays (mpv moves between devices itself) or nothing is loaded.
+     * The device list ([list], mpv's JSON) changed. While mpv plays to `null` (it had no device when the audio
+     * started), `ao-reload` goes through the `ao` list again, so a device that appeared takes over without waiting for
+     * the next file ([shouldReloadAudioOutput]). Nothing happens while a real output plays (mpv moves between devices
+     * itself) or nothing is loaded. Logged once per change of the list.
      */
-    private fun reloadAudioOutputIfSilent() {
-        if (released || !hasRealOutput || source == null || !fileLoaded) return
-        if (mpv.getString("current-ao") == "null") mpv.enqueue("ao-reload")
+    private fun onAudioDevices(list: String?) {
+        if (released) return
+        if (list != null) audioDeviceListSeen = true
+        val currentAo = mpv.getString("current-ao")
+        val reload = shouldReloadAudioOutput(currentAo, list, lastReloadDeviceList, hasRealOutput, source != null && fileLoaded)
+        if (list != lastLoggedDeviceList) {
+            lastLoggedDeviceList = list
+            val names = list?.let(::audioDeviceNames)?.distinct()?.joinToString() ?: "none"
+            System.err.println("Player: audio devices: $names; output ${currentAo ?: "none"}${if (reload) ", ao-reload" else ""}") // not-ui (log)
+        }
+        if (reload) {
+            lastReloadDeviceList = list
+            mpv.enqueue("ao-reload")
+        }
     }
 
     private fun outputChanged() {
@@ -778,6 +805,26 @@ internal fun defaultAudioOutputs(osName: String): String? {
         else -> null
     }
 }
+
+/**
+ * Whether a file playing to mpv's `null` output should go through the `ao` list again (`ao-reload`) after the device
+ * list changed to [deviceList]: only while [currentAo] is `null`, a file is loaded, the `ao` list has a real output,
+ * and not again for the list the last reload was sent for ([lastReloadList]: a device that can't be opened isn't
+ * retried on every notification).
+ */
+internal fun shouldReloadAudioOutput(
+    currentAo: String?,
+    deviceList: String?,
+    lastReloadList: String?,
+    hasRealOutput: Boolean,
+    fileLoaded: Boolean,
+): Boolean = hasRealOutput && fileLoaded && currentAo == "null" && deviceList != null && deviceList != lastReloadList
+
+/** The device names in mpv's `audio-device-list` JSON (for the log; descriptions aren't secret). */
+internal fun audioDeviceNames(json: String): List<String> =
+    AUDIO_DEVICE_DESCRIPTION.findAll(json).map { it.groupValues[1] }.toList()
+
+private val AUDIO_DEVICE_DESCRIPTION = Regex(""""description"\s*:\s*"((?:[^"\\]|\\.)*)"""")
 
 /** mpv's `volume` (cubic) for a linear [gain]: `100 · ∛gain`. */
 internal fun mpvVolumeFor(gain: Double): Double = 100 * cbrt(gain.coerceAtLeast(0.0))
