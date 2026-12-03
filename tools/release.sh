@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Builds the release builds of the mobile and Mac apps (PLAN.md A11, "Mobile release builds").
 #
-# Usage: tools/release.sh android|android-store|ios|macos|android-key [options] [-h|--help]
+# Usage: tools/release.sh android|android-store|ios|ios-sideload|macos|android-key [options] [-h|--help]
 #
 # Store builds (PLAN.md A12, "Store builds without fetching from links"): what goes to the App Store / TestFlight
 # (ios) and to Google Play (android-store) is the store build, without the features that make the server fetch media
 # from another service; tools/store-scan.py checks each for their texts before it is handed out. The APK handed out
-# (android) and the Mac DMG (macos) are full builds.
+# (android), the sideload IPA (ios-sideload) and the Mac DMG (macos) are full builds.
 #
 #   android      the signed release APK handed out on GitHub (the full build; universal: one APK for every ABI) with
 #                R8, into build/release/: TogetherTunes-<version>-<build>.apk, its R8 mapping (keep it: it turns stack
@@ -23,6 +23,12 @@
 #                signed in to Xcode, or an App Store Connect API key when TOGETHERTUNES_ASC_KEY_PATH,
 #                TOGETHERTUNES_ASC_KEY_ID and TOGETHERTUNES_ASC_ISSUER_ID are set. The app must exist in App Store
 #                Connect (bundle ID io.siggi.togethertunes).
+#   ios-sideload the IPA for a GitHub release (the full build, Release; iPhone and iPad):
+#                build/release/TogetherTunes-<version>-<build>-sideload.ipa and its SHA-256. Ad-hoc signed
+#                (codesign -s -) with no entitlements, no provisioning profile and no team: people re-sign it with
+#                their own Apple ID (AltStore, SideStore, Sideloadly), which applies their profile's entitlements,
+#                or install it with TrollStore, which signs an executable without entitlements with its own default
+#                set (application identifier and keychain groups). The app needs no entitlement beyond those.
 #   macos        archives TogetherTunes-macOS (Release), exports it signed with Developer ID, puts it in a DMG
 #                (with an Applications link), signs the DMG, notarizes it (xcrun notarytool, the keychain
 #                profile in TOGETHERTUNES_NOTARY_PROFILE, default "togethertunes-notary") and staples the
@@ -34,7 +40,8 @@
 #                the installed app.
 #
 #   --test        a trial build: skips the release checks and the tag. android, android-store: built as for a
-#                 release (android-store may be unsigned without the key). ios: archive only (no upload). macos: no Developer ID export and no notarization;
+#                 release (android-store may be unsigned without the key). ios: archive only (no upload). ios-sideload:
+#                 built as for a release, named -sideload-test.ipa. macos: no Developer ID export and no notarization;
 #                 the DMG holds the archive's development-signed app (only for checking the DMG).
 #   --export-only (ios) export an .ipa for App Store Connect into build/release/ instead of uploading it.
 #   --no-tag      don't tag the release.
@@ -58,7 +65,7 @@ usage() { sed -n '/^# Usage:/,/^#   -h, --help/s/^# \{0,1\}//p' "${BASH_SOURCE[0
 WHAT=""; TEST=""; EXPORT_ONLY=""; NO_TAG=""; KEY_DIR="$HOME/.togethertunes"; DNAME="CN=TogetherTunes"
 while [ $# -gt 0 ]; do
   case "$1" in
-    android|android-store|ios|macos|android-key) WHAT="$1" ;;
+    android|android-store|ios|ios-sideload|macos|android-key) WHAT="$1" ;;
     --test) TEST=1 ;;
     --export-only) EXPORT_ONLY=1 ;;
     --no-tag) NO_TAG=1 ;;
@@ -289,6 +296,45 @@ ios_release() {
   tag_release
 }
 
+ios_sideload() {
+  release_checks
+  local work="$OUT/ios-sideload-$VERSION-$BUILD" app payload ipa f team
+  mkdir -p "$work"
+  # The full build (Release), archived without signing and without the team, so nothing of the developer's
+  # account (team id, provisioning profile, certificate) ends up in it.
+  archive TogetherTunes-iOS Release 'generic/platform=iOS' "$work/TogetherTunes.xcarchive" \
+    CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" \
+    PROVISIONING_PROFILE_SPECIFIER=""
+  app="$work/TogetherTunes.xcarchive/Products/Applications/TogetherTunes.app"
+  [ -d "$app" ] || die "no app at $app"
+  payload="$work/ipa/Payload"
+  rm -rf "$work/ipa"; mkdir -p "$payload"
+  ditto "$app" "$payload/TogetherTunes.app"
+  app="$payload/TogetherTunes.app"
+  rm -f "$app/embedded.mobileprovision"
+  # Ad-hoc signatures without entitlements, inside out (nested code first, then the app). An executable without
+  # entitlements is what TrollStore expects (it then gives it its default ones, with keychain access); re-signing
+  # tools replace the signature and apply their own profile's entitlements anyway.
+  while IFS= read -r f; do
+    codesign --force --sign - --timestamp=none "$f" >/dev/null
+  done < <(find "$app" -mindepth 1 \( -name '*.framework' -o -name '*.dylib' -o -name '*.appex' \) -prune -print)
+  codesign --force --sign - --timestamp=none "$app"
+  codesign --verify --deep --strict "$app" || die "the app's ad-hoc signature doesn't verify"
+  team="$(codesign -dv "$app" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
+  [ "$team" = "not set" ] || die "the app is signed with team $team, not ad-hoc"
+  [ -z "$(codesign -d --entitlements - --xml "$app" 2>/dev/null)" ] || die "the app's signature has entitlements"
+  [ ! -e "$app/embedded.mobileprovision" ] || die "a provisioning profile is in the app"
+  store_scan --present "$app"
+
+  ipa="$OUT/$NAME-sideload.ipa"
+  [ -n "$TEST" ] && ipa="$OUT/$NAME-sideload-test.ipa"
+  rm -f "$ipa"
+  (cd "$work/ipa" && zip -qry -X "$ipa" Payload)
+  (cd "$OUT" && shasum -a 256 "$(basename "$ipa")" > "$(basename "$ipa").sha256")
+  tag_release
+  log "done: $ipa ($(du -h "$ipa" | cut -f1); ad-hoc signed, no team, no profile, no entitlements)"
+}
+
 macos_release() {
   TEAM="$(team_id)"
   release_checks
@@ -350,5 +396,6 @@ case "$WHAT" in
   android-store) android_store ;;
   android-key) android_key ;;
   ios) ios_release ;;
+  ios-sideload) ios_sideload ;;
   macos) macos_release ;;
 esac

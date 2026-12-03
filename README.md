@@ -13,7 +13,7 @@ All logic lives in one Kotlin Multiplatform module, `shared/`.
 | `desktopApp/` | The Windows / Linux desktop app (Compose Desktop, libmpv). |
 | `apple/` | The iOS and macOS apps (SwiftUI, AVFoundation); the Xcode project is generated from `apple/project.yml`. |
 | `build-logic/` | Gradle build logic (the UI strings check, the test server service). |
-| `tools/` | `testserver.sh`, a throwaway server for tests; `ios-uitests.sh`, the iOS test rounds; `sync-graphics.sh`, Siggi's icons and missing-cover pictures from the web; `app-icon.sh`, the app icons from the web's logo; `linux-mpris-check.sh`, the desktop app's MPRIS test in a Linux container; `linux-package.sh` / `windows-package.ps1`, the desktop installers; `release.sh`, the Android APK, TestFlight and the notarized Mac DMG. |
+| `tools/` | `testserver.sh`, a throwaway server for tests; `ios-uitests.sh`, the iOS test rounds; `sync-graphics.sh`, Siggi's icons and missing-cover pictures from the web; `app-icon.sh`, the app icons from the web's logo; `linux-mpris-check.sh`, the desktop app's MPRIS test in a Linux container; `linux-package.sh` / `windows-package.ps1`, the desktop installers; `release.sh`, the Android APK and Play bundle, TestFlight, the sideload IPA and the notarized Mac DMG. |
 
 Requires **JDK 21**. Versions of every dependency are in `gradle/libs.versions.toml`.
 
@@ -102,7 +102,7 @@ All from the repository root:
   development) and `android --profile` the profile build: judge smoothness with those, not the debug builds. iOS
   scrolling is measured with `tools/ios-scrollperf.sh [--device NAME --lan ADDR]` (Release, XCTest's hitch metrics on
   a device). See [Signing for your own devices](#signing-for-your-own-devices).
-- **Release builds:** `tools/release.sh android|ios|macos` (`--test` for a trial build; `--help`). See
+- **Release builds:** `tools/release.sh android|android-store|ios|ios-sideload|macos` (`--test` for a trial build; `--help`). See
   [Release builds](#release-builds).
 - **UI strings check:** `./gradlew checkUiStrings` (also part of `check`).
 - **Everything:** `./gradlew check` plus `xcodebuild test` for both Apple schemes.
@@ -159,7 +159,7 @@ Everything handed out outside the stores is the **full build**.
 | Google Play bundle (`-play.aab`) | `tools/release.sh android-store` | store (build type `store`) |
 | GitHub APK (`.apk`) | `tools/release.sh android` | full (`release`) |
 | Mac DMG | `tools/release.sh macos` | full (`Release`) |
-| Sideload IPA | (next step: `tools/release.sh ios-sideload`) | full (`Release`) |
+| Sideload IPA (`-sideload.ipa`) | `tools/release.sh ios-sideload` | full (`Release`) |
 | Windows MSI, Linux .deb / .rpm | `tools/windows-package.ps1`, `tools/linux-package.sh` | full (the desktop has no store build) |
 
 `tools/store-scan.py --absent <app>` checks a store build for the link features' texts (in UTF-8 and in UTF-16,
@@ -206,6 +206,31 @@ signing makes the Apple Distribution certificate and the App Store profile the f
 minutes) the build is in TestFlight; add testers there. `--export-only` writes an `.ipa` instead (for Transporter).
 The app declares no non-exempt encryption (`ITSAppUsesNonExemptEncryption`) and has a privacy manifest
 (`apple/App/PrivacyInfo.xcprivacy`). Submitting it to the App Store is a separate decision, made in App Store Connect.
+
+### iOS and iPadOS outside the App Store (a sideload IPA for GitHub)
+
+`tools/release.sh ios-sideload` archives `TogetherTunes-iOS` in the `Release` configuration (the full build, iPhone
+and iPad, iOS 15 and newer) without signing and without the team, and packs it as
+`TogetherTunes-<version>-<build>-sideload.ipa` with its `.sha256`. The app is ad-hoc signed (`codesign -s -`) with
+**no entitlements, no provisioning profile and no team** (the script checks all three), so nothing of the developer
+account is in it. Attach the IPA to the GitHub release; it needs no Apple account to build.
+
+#### Installing without the App Store
+
+The IPA isn't signed for any device: install it in one of these ways.
+
+- **Re-signing with your own Apple ID:** AltStore, SideStore or Sideloadly sign the IPA with your Apple ID (a free
+  account is enough) and install it. The app needs no capability beyond what a free account gets: background audio
+  (an Info.plist key), the Keychain (the app's default group, from the signing profile), the sign-in through the
+  system browser (`togethertunes://` callback) and the downloads all work. Limits of a free account: the app must be
+  re-signed every 7 days (AltStore / SideStore refresh it in the background), at most 3 sideloaded apps at once, and
+  AltStore / SideStore change the bundle ID, so a re-signed copy is a separate app from one installed another way
+  (servers and downloads don't carry over). With a paid developer account the app lasts a year.
+- **TrollStore** (iOS 14.0 beta 2 to 16.6.1, 16.7 RC and 17.0; e.g. the iPhone X on iOS 15.1): open the IPA in
+  TrollStore. It signs an app whose executable has no entitlements with its own default set (application
+  identifier and keychain access groups), which is all the app needs; it never expires.
+- **Your own certificate:** re-sign it with any tool that takes a development or ad-hoc profile for your devices
+  (e.g. `codesign` with an `embedded.mobileprovision` and entitlements matching the profile's app ID).
 
 ### macOS (a notarized DMG)
 
