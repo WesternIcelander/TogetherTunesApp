@@ -75,12 +75,30 @@ object LibMpvLocator {
 
     @Volatile private var cached: Loaded? = null
 
-    /** Loads libmpv once per process, or throws [UnsatisfiedLinkError] listing what was tried. */
+    /**
+     * Why loading [candidate] failed, for [load]'s error: the first line of JNA's reason (JNA's message starts with
+     * "Unable to load library '…':" and puts the OS loader's reasons on the following lines, e.g. "The specified module
+     * could not be found." on Windows or dlerror's "libva.so.2: cannot open shared object file" on Linux). An
+     * [existing] file that doesn't load is marked as such, so a missing dependency (Windows says "could not be found"
+     * for those too) isn't read as a missing libmpv.
+     */
+    fun describeFailure(candidate: String, message: String?, existing: Boolean): String {
+        val lines = message.orEmpty().lines().map { it.trim() }.filter { it.isNotEmpty() }
+        val reason = lines.firstOrNull { !it.startsWith("Unable to load library") } ?: lines.firstOrNull()
+        val parts = listOfNotNull(if (existing) "exists" else null, reason)
+        return if (parts.isEmpty()) candidate else "$candidate (${parts.joinToString(": ")})"
+    }
+
+    /**
+     * Loads libmpv once per process, or throws [UnsatisfiedLinkError] listing what was tried and why each failed
+     * ("libmpv not found" only when none of the candidates was a file that exists).
+     */
     @Synchronized
     fun load(): Loaded {
         cached?.let { return it }
         val explicit = System.getProperty("togethertunes.libmpv") ?: System.getenv("TOGETHERTUNES_LIBMPV")
         val tried = mutableListOf<String>()
+        var anyExisted = false
         for (candidate in candidates(currentOs, explicit, bundledDirs())) {
             val absolute = File(candidate).isAbsolute
             if (absolute && !File(candidate).exists()) continue
@@ -93,10 +111,12 @@ object LibMpvLocator {
                 }
                 return Loaded(lib, candidate, version).also { cached = it }
             } catch (e: UnsatisfiedLinkError) {
-                tried += candidate
+                anyExisted = anyExisted || absolute
+                tried += describeFailure(candidate, e.message, existing = absolute)
             }
         }
-        throw UnsatisfiedLinkError("libmpv not found; tried: ${tried.joinToString()}") // not-ui
+        val what = if (anyExisted) "libmpv couldn't be loaded" else "libmpv not found" // not-ui
+        throw UnsatisfiedLinkError("$what; tried: ${tried.joinToString("; ")}") // not-ui
     }
 
     /** Like [load], but null when libmpv isn't available. */

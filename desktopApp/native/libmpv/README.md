@@ -7,12 +7,16 @@ when it is missing. Nothing here but the scripts is committed.
 
 - **Windows:** `fetch-windows.ps1` downloads a pinned shinchiro/mpv-winbuild-cmake `mpv-dev-x86_64` build (one
   self-contained `libmpv-2.dll`, about 120 MB) and checks its SHA-256. Those builds are daily and old ones disappear:
-  `-Latest` takes the newest and prints its URL and hash to pin.
+  `-Latest` takes the newest and prints its URL and hash to pin. That libmpv imports `vulkan-1.dll`, which only GPU
+  drivers install (missing on VMs, with the basic display driver and on pre-Vulkan GPUs), so the script also puts
+  Khronos' Vulkan loader next to it: `x64/vulkan-1.dll` and its licence (`vulkan-1-LICENSE.txt`, Apache-2.0 / MIT) from
+  LunarG's pinned, hash-checked `VulkanRT-X64-<version>-Components.zip`. The app never renders with Vulkan; the loader
+  only has to load. Windows finds it because JNA loads libmpv by absolute path with `LOAD_WITH_ALTERED_SEARCH_PATH`.
 - **Linux:** `collect-linux.sh` copies the build machine's `libmpv.so.2` (Ubuntu 24.04's in `tools/linux-package.sh`)
   and every library it needs that a desktop may lack, with `RUNPATH=$ORIGIN`, and writes the packages' dependencies on
   the system libraries it leaves out (`deb-depends.txt`, `rpm-requires.txt`). About 200 MB unpacked, mostly FFmpeg
   and its codecs; a smaller, purpose-built libmpv is possible later.
 
-Licences: libmpv and these FFmpeg builds are GPL (v2 or later), and the bundled libraries carry their own licences.
+Licences: libmpv and these FFmpeg builds are GPL (v2 or later), the Vulkan loader Apache-2.0 (with MIT parts), and the bundled libraries carry their own licences.
 Handing the installers to others means offering the corresponding sources (shinchiro's build scripts and the upstream
 releases, Ubuntu's source packages).

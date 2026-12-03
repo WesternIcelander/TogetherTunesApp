@@ -44,4 +44,22 @@ class LibMpvLocatorTest {
         assertEquals("libmpv-2.dll", LibMpvLocator.fileNames(Os.WINDOWS).first())
         assertEquals("libmpv.so.2", LibMpvLocator.fileNames(Os.LINUX).first())
     }
+
+    @Test
+    fun failureNamesTheLoadersReasonNotJnasHeader() {
+        val windows = "Unable to load library 'C:\\app\\libmpv-2.dll':\r\nThe specified module could not be found.\r\n\r\n" +
+            "Native library (win32-x86-64/C:\\app\\libmpv-2.dll) not found in resource path"
+        assertEquals(
+            "C:\\app\\libmpv-2.dll (exists: The specified module could not be found.)",
+            LibMpvLocator.describeFailure("C:\\app\\libmpv-2.dll", windows, existing = true),
+        )
+        val linux = "Unable to load library 'libmpv.so.2':\nlibva.so.2: cannot open shared object file: No such file or directory\n" +
+            "libmpv.so.2: cannot open shared object file: No such file or directory"
+        assertEquals(
+            "libmpv.so.2 (libva.so.2: cannot open shared object file: No such file or directory)",
+            LibMpvLocator.describeFailure("libmpv.so.2", linux, existing = false),
+        )
+        assertEquals("mpv", LibMpvLocator.describeFailure("mpv", null, existing = false))
+        assertEquals("mpv (Unable to load library 'mpv':)", LibMpvLocator.describeFailure("mpv", "Unable to load library 'mpv':", existing = false))
+    }
 }

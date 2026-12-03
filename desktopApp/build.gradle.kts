@@ -67,13 +67,13 @@ val linuxMprisCheckClasspath by tasks.registering {
 // The Windows media-controls helper (`native/windows-smtc/`, built on Windows by its `build.ps1` into `out/`; never
 // committed) goes into the packaged app's resources (`windows-x64/`), where `SmtcLibrary` finds it through
 // `compose.application.resources.dir`. Where it isn't built (any other machine), the app has no Windows controls.
-// libmpv for the installers (PLAN.md A11), never committed either: `native/libmpv/windows-x64/libmpv-2.dll`
-// (`native/libmpv/fetch-windows.ps1`) and `native/libmpv/linux-<arch>/` (libmpv.so.2 and the libraries it needs that a
+// libmpv for the installers (PLAN.md A11), never committed either: `native/libmpv/windows-x64/libmpv-2.dll` and the
+// Vulkan loader it imports, `vulkan-1.dll` with its licence (`native/libmpv/fetch-windows.ps1`) and `native/libmpv/linux-<arch>/` (libmpv.so.2 and the libraries it needs that a
 // desktop Linux may lack, `native/libmpv/collect-linux.sh`), found by `LibMpvLocator` in the same folder.
 // Compose packs only the current OS's folder.
 val collectNativeHelpers by tasks.registering(Sync::class) {
     from(layout.projectDirectory.file("native/windows-smtc/out/tt_smtc.dll")) { into("windows-x64") }
-    from(layout.projectDirectory.dir("native/libmpv")) { include("windows-x64/*.dll", "linux-x64/*.so*", "linux-arm64/*.so*") }
+    from(layout.projectDirectory.dir("native/libmpv")) { include("windows-x64/*.dll", "windows-x64/*-LICENSE.txt", "linux-x64/*.so*", "linux-arm64/*.so*") }
     into(layout.buildDirectory.dir("app-resources"))
 }
 tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(collectNativeHelpers) }
@@ -95,8 +95,9 @@ val checkBundledLibmpv by tasks.registering {
     doLast {
         if (folder == null) return@doLast
         val windows = folder.startsWith("windows")
-        val lib = root.resolve(folder).resolve(if (windows) "libmpv-2.dll" else "libmpv.so.2")
-        if (!lib.isFile) {
+        // Windows: the shinchiro libmpv imports vulkan-1.dll, which only GPU drivers install, so it's bundled too.
+        val libs = if (windows) listOf("libmpv-2.dll", "vulkan-1.dll") else listOf("libmpv.so.2")
+        for (lib in libs.map { root.resolve(folder).resolve(it) }) if (!lib.isFile) {
             val how = if (windows) "powershell -ExecutionPolicy Bypass -File desktopApp\\native\\libmpv\\fetch-windows.ps1"
             else "desktopApp/native/libmpv/collect-linux.sh (or tools/linux-package.sh, which does everything in Docker)"
             throw GradleException("libmpv isn't bundled: ${lib.path} is missing. Run $how first.")

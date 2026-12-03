@@ -45,9 +45,11 @@ All from the repository root:
 - **Desktop installers** (jpackage with a trimmed `jlink` runtime and libmpv bundled; no Android SDK needed):
   - **Windows** (on Windows): `powershell -ExecutionPolicy Bypass -File tools\windows-package.ps1` builds the media
     controls helper, fetches libmpv (`desktopApp\native\libmpv\fetch-windows.ps1`: a pinned, hash-checked
-    shinchiro/mpv-winbuild-cmake build; `-Latest` when the pinned one is gone) and runs `gradlew :desktopApp:packageMsi`
-    (per-user MSI in `desktopApp\build\compose\binaries\main\msi\`), then the app's `--self-test`. Needs JDK 21,
-    the WiX Toolset 3.14 on the `PATH`, 7-Zip (or Windows 11's `tar`), CMake and Visual Studio 2022 (the helper).
+    shinchiro/mpv-winbuild-cmake build; `-Latest` when the pinned one is gone, plus the Vulkan loader `vulkan-1.dll`
+    it imports, from LunarG's Vulkan Runtime, also pinned) and runs `gradlew :desktopApp:createDistributable
+    :desktopApp:packageMsi` (per-user MSI in `desktopApp\build\compose\binaries\main\msi\`), then checks the app
+    image's native libraries and runs its `--self-test`. Needs JDK 21,
+    the WiX Toolset 3.14 (on the `PATH` or in `%WIX%\bin`, where its installer puts it), 7-Zip (or Windows 11's `tar`), CMake and Visual Studio 2022 (the helper).
     The installed app registers the `togethertunes:` scheme for the user at each start (`HKCU\Software\Classes`).
   - **Linux** (from any machine with Docker): `tools/linux-package.sh [--arch amd64|arm64] [--test]` builds the
     `.deb` and `.rpm` in an Ubuntu 24.04 container into `desktopApp/build/linux-packages/<arch>/` (they need glibc 2.39+:
