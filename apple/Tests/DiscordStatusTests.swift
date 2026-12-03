@@ -37,7 +37,7 @@ final class DiscordStatusTests: XCTestCase {
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         return PresenceActivity(
             type: PresenceRules.shared.LISTENING, details: title, state: "Band", startMs: now - 5_000, endMs: KotlinLong(value: now + 200_000),
-            largeImage: PresenceRules.shared.ICON_ASSET, largeText: nil
+            largeImage: PresenceRules.shared.ICON_ASSET, largeText: nil, party: nil
         )
     }
 
