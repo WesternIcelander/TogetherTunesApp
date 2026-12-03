@@ -461,6 +461,17 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun theNoticesAreSplitIntoBlocksAtBlankLines() {
+        val text = "Title\r\n=====\r\n\r\nA library (Apache-2.0)  \n  https://example.org\n\n\n   \n--- MIT ---\nPermission is hereby granted\n"
+        assertEquals(
+            listOf("Title\n=====", "A library (Apache-2.0)\n  https://example.org", "--- MIT ---\nPermission is hereby granted"),
+            AboutRules.noticeBlocks(text),
+        )
+        assertEquals(emptyList(), AboutRules.noticeBlocks(""))
+        assertEquals(emptyList(), AboutRules.noticeBlocks("\n \n"))
+    }
+
+    @Test
     fun accountSaysWhenTheSignInIsKeptInTheEncryptedFile() = runTest {
         val env = Env(this)
         env.vm.selectTab(SettingsTab.ACCOUNT)

@@ -17,6 +17,9 @@ when it is missing. Nothing here but the scripts is committed.
   the system libraries it leaves out (`deb-depends.txt`, `rpm-requires.txt`). About 200 MB unpacked, mostly FFmpeg
   and its codecs; a smaller, purpose-built libmpv is possible later.
 
-Licences: libmpv and these FFmpeg builds are GPL (v2 or later), the Vulkan loader Apache-2.0 (with MIT parts), and the bundled libraries carry their own licences.
-Handing the installers to others means offering the corresponding sources (shinchiro's build scripts and the upstream
-releases, Ubuntu's source packages).
+Licences: the Windows libmpv-2.dll (mpv with its GPL parts, FFmpeg with `--enable-gpl --enable-version3`) is
+GPL-3.0-or-later; Ubuntu's libmpv and FFmpeg are GPL-2.0-or-later; the Vulkan loader is Apache-2.0 (with MIT parts); the
+other bundled libraries carry their own licences. The installers' `THIRD-PARTY-NOTICES.txt` describes them
+(`desktopApp/packaging/notices/`; the Linux package list and copyright files from `collect-linux.sh`), with where the
+corresponding source is: shinchiro's build scripts at the release's commit and the upstream sources, Ubuntu's source
+packages. Handing the installers to others means making that source available (README "Third-party notices").

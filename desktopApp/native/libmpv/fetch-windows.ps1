@@ -14,6 +14,8 @@ param([switch]$Latest, [string]$Url, [string]$Sha256)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
+# Re-pinning means updating desktopApp/packaging/notices/windows.txt too (the build's licence, its commits and where
+# its source is); :desktopApp:checkBundledLibmpv refuses to package a libmpv that file doesn't name.
 $PinnedUrl = 'https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261111/mpv-dev-x86_64-20261111-git-bcde6b93cc.7z'
 $PinnedSha256 = '273c079b11ea5575822f972756f4c9a71149a5c10130353abeb8586738938452'
 

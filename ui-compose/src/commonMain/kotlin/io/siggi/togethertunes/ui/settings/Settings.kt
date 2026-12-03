@@ -642,6 +642,12 @@ private fun AboutView(p: AboutPane) {
                 }
             }
         }
+        // The third-party notices (PLAN.md A12), as plain text in a full-window dialog.
+        var notices by remember { mutableStateOf(false) }
+        OutlinedButton(onClick = { notices = true }, modifier = Modifier.testTag("settings.about.notices")) {
+            Text(AboutRules.NOTICES)
+        }
+        if (notices) NoticesDialog(onClose = { notices = false })
     }
 }
 

@@ -1,0 +1,8 @@
+libmpv, FFmpeg and their libraries (Linux)
+------------------------------------------
+
+The Linux app plays media with libmpv, shipped in the app's resources folder (/opt/togethertunes/lib/app/resources/) as libmpv.so.2 with the libraries it needs that a desktop may lack, all unchanged copies of the Ubuntu 24.04 packages listed below (only their library search path is set to their own folder). They are separate shared libraries the app loads at run time and can be replaced with other builds of the same libraries.
+
+Licence: libmpv (mpv, built with its GPL parts) and FFmpeg (configured with --enable-gpl, "GPL version 2 or later") are under the GNU General Public License, version 2 or later; the other libraries have their own licences (GPL, LGPL, BSD, MIT and others), named for each package below. Each package's full copyright file, as Ubuntu ships it, is in the resources folder's "licenses" folder (<package>.copyright), with the common licence texts it refers to in licenses/common-licenses/.
+
+Source code: each library's corresponding source is the Ubuntu source package named below, at the version given (for example https://launchpad.net/ubuntu/+source/ffmpeg/7:6.1.1-3ubuntu5, or "apt-get source <source>=<version>" on Ubuntu 24.04). You can get a copy of this source from the app's distributor on request, for at least three years after the distribution of this version of the app.

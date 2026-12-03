@@ -6,7 +6,8 @@
 # --test then installs each package in a clean container (Ubuntu 24.04 for the .deb, Fedora for the .rpm; neither has
 # libmpv), runs `TogetherTunes --self-test` (bundled libmpv, a short tone played through the app's player, trimmed
 # runtime, SQLite, TLS) under a real non-C locale (de_DE.UTF-8, as on a desktop: libmpv refuses a non-C LC_NUMERIC
-# unless the app resets it), checks that the menu entry registers the togethertunes: scheme, and removes the package.
+# unless the app resets it), checks that the menu entry registers the togethertunes: scheme and that the third-party
+# notices are installed next to the app, and removes the package.
 #   tools/linux-package.sh [--arch amd64|arm64] [--test] [--test-only]
 # On a Linux machine without Docker, the same steps run directly: install the Dockerfile's packages, then
 # desktopApp/native/libmpv/collect-linux.sh and the two Gradle tasks.
@@ -79,6 +80,18 @@ if [ $TEST = 1 ]; then
         grep -q "^libmpv: OK (.*LC_NUMERIC de_DE.UTF-8 set to C)" /tmp/selftest.log \
             || { echo "self-test did not run under de_DE.UTF-8" >&2; exit 1; }
         grep -q "^playback: OK" /tmp/selftest.log
+        # The third-party notices next to the app: the generated file with the Linux section and the bundled
+        # packages, their copyright files and common licences, and the runtime'"'"'s own legal folder.
+        res=/opt/togethertunes/lib/app/resources
+        grep -q "^TogetherTunes for desktop: third-party notices" $res/THIRD-PARTY-NOTICES.txt
+        grep -q "^libmpv, FFmpeg and their libraries (Linux)" $res/THIRD-PARTY-NOTICES.txt
+        grep -q "^  libmpv2 .*(source: mpv " $res/THIRD-PARTY-NOTICES.txt
+        grep -q "^--- GPL-2.0-or-later ---" $res/THIRD-PARTY-NOTICES.txt
+        test -s $res/licenses/libmpv2.copyright
+        test -s $res/licenses/libavcodec60.copyright
+        test -s $res/licenses/common-licenses/GPL-2
+        test -s /opt/togethertunes/lib/runtime/legal/java.base/LICENSE
+        echo "notices: OK ($(ls $res/licenses/*.copyright | wc -l) copyright files)"
     '
     # A desktop has a menu folder (xdg-desktop-menu, which the install scripts call, needs it) and desktop-file-utils,
     # which updates the scheme handlers; the minimal images have neither.

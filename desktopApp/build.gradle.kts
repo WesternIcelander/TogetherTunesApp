@@ -5,6 +5,7 @@ plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.compose.compiler)
     alias(libs.plugins.compose.multiplatform)
+    id("togethertunes.third-party-notices")
 }
 
 kotlin {
@@ -64,6 +65,37 @@ val linuxMprisCheckClasspath by tasks.registering {
     doLast { out.get().asFile.writeText(cp.files.joinToString(":") { it.absolutePath }) }
 }
 
+// THIRD-PARTY-NOTICES.txt (PLAN.md A12, "Third-party licences and notices"): the libraries of runtimeClasspath with
+// their licences (build-logic's togethertunes.third-party-notices) and the hand-written sections for what isn't a
+// Maven library: the bundled libmpv of the OS the installer is built on (Windows: shinchiro's build and the Vulkan
+// loader, plus the media-controls helper; Linux: the Ubuntu packages collect-linux.sh copied, listed by it in
+// NOTICES-packages.txt), the jlinked Java runtime, Skia in skiko and Kotlin's runtime. It goes into the jar (Settings →
+// About → Third-party notices) and into the installed app's resources folder.
+val noticesHostOs = System.getProperty("os.name").lowercase()
+val desktopNotices = thirdPartyNotices.register("generateThirdPartyNotices", "runtimeClasspath") {
+    title.set("TogetherTunes for desktop: third-party notices")
+    val notices = rootProject.layout.projectDirectory.dir("notices")
+    val packaging = layout.projectDirectory.dir("packaging/notices")
+    val libmpv = layout.projectDirectory.dir("native/libmpv")
+    // The common licences of the sections below (Skia's parts, Kotlin's runtime).
+    val common = listOf("Apache-2.0", "MIT", "BSD-3-Clause", "BSL-1.0", "Zlib", "Unicode-3.0", "FTL", "libpng-2.0", "IJG")
+    when {
+        noticesHostOs.startsWith("windows") -> {
+            sectionFiles.from(packaging.file("windows.txt"), libmpv.file("windows-x64/vulkan-1-LICENSE.txt"), packaging.file("windows-smtc.txt"))
+            sectionLicenses.set(listOf("GPL-3.0-or-later", "GPL-2.0-or-later", "LGPL-2.1-or-later") + common)
+        }
+        noticesHostOs.startsWith("linux") -> {
+            val arch = if (System.getProperty("os.arch") in setOf("aarch64", "arm64")) "linux-arm64" else "linux-x64"
+            sectionFiles.from(packaging.file("linux.txt"), libmpv.file("$arch/NOTICES-packages.txt"))
+            sectionLicenses.set(listOf("GPL-2.0-or-later", "LGPL-2.1-or-later") + common)
+        }
+        else -> sectionLicenses.set(common)
+    }
+    sectionFiles.from(notices.file("java-runtime.txt"), notices.file("skia.txt"), notices.file("kotlin.txt"))
+}
+// In the jar, for the About screen (read from the classpath).
+sourceSets.main { resources.srcDir(desktopNotices.flatMap { it.outputDirectory }) }
+
 // The Windows media-controls helper (`native/windows-smtc/`, built on Windows by its `build.ps1` into `out/`; never
 // committed) goes into the packaged app's resources (`windows-x64/`), where `SmtcLibrary` finds it through
 // `compose.application.resources.dir`. Where it isn't built (any other machine), the app has no Windows controls.
@@ -73,7 +105,13 @@ val linuxMprisCheckClasspath by tasks.registering {
 // Compose packs only the current OS's folder.
 val collectNativeHelpers by tasks.registering(Sync::class) {
     from(layout.projectDirectory.file("native/windows-smtc/out/tt_smtc.dll")) { into("windows-x64") }
-    from(layout.projectDirectory.dir("native/libmpv")) { include("windows-x64/*.dll", "windows-x64/*-LICENSE.txt", "linux-x64/*.so*", "linux-arm64/*.so*") }
+    from(layout.projectDirectory.dir("native/libmpv")) {
+        include("windows-x64/*.dll", "windows-x64/*-LICENSE.txt", "linux-x64/*.so*", "linux-arm64/*.so*")
+        // Linux: each bundled package's copyright file and the common licence texts (collect-linux.sh).
+        include("linux-x64/licenses/**", "linux-arm64/licenses/**")
+    }
+    // The notices, next to the app on every OS (`common/` goes into every package's resources folder).
+    from(desktopNotices) { into("common") }
     into(layout.buildDirectory.dir("app-resources"))
 }
 tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(collectNativeHelpers) }
@@ -92,6 +130,7 @@ val libmpvFolder: String? = when {
 val checkBundledLibmpv by tasks.registering {
     val folder = libmpvFolder
     val root = layout.projectDirectory.dir("native/libmpv").asFile
+    val noticesWindows = layout.projectDirectory.file("packaging/notices/windows.txt").asFile
     doLast {
         if (folder == null) return@doLast
         val windows = folder.startsWith("windows")
@@ -101,6 +140,16 @@ val checkBundledLibmpv by tasks.registering {
             val how = if (windows) "powershell -ExecutionPolicy Bypass -File desktopApp\\native\\libmpv\\fetch-windows.ps1"
             else "desktopApp/native/libmpv/collect-linux.sh (or tools/linux-package.sh, which does everything in Docker)"
             throw GradleException("libmpv isn't bundled: ${lib.path} is missing. Run $how first.")
+        }
+        // The third-party notices must describe the bundled build: Windows' names the pinned download (re-pinning in
+        // fetch-windows.ps1 means updating packaging/notices/windows.txt), Linux's lists the copied packages.
+        if (windows) {
+            val pinned = root.resolve("$folder/SOURCE.txt").takeIf { it.isFile }?.readLines()?.firstOrNull()?.trim()
+            if (pinned == null || pinned !in noticesWindows.readText()) {
+                throw GradleException("packaging/notices/windows.txt doesn't name the bundled libmpv ($pinned): update it for this build.")
+            }
+        } else if (!root.resolve("$folder/NOTICES-packages.txt").isFile) {
+            throw GradleException("$folder/NOTICES-packages.txt is missing: run collect-linux.sh again.")
         }
     }
 }

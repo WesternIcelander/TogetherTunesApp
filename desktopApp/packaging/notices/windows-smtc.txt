@@ -1,0 +1,4 @@
+Windows media controls helper (tt_smtc.dll)
+-------------------------------------------
+
+The app's own helper for Windows' media controls. It is compiled with Microsoft's C++/WinRT headers (MIT, Copyright Microsoft Corporation, https://github.com/microsoft/cppwinrt) and links the Visual C++ runtime statically, which Microsoft's Visual Studio licence allows to be distributed with an application.

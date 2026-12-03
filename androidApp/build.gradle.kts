@@ -8,6 +8,7 @@ plugins {
     // The baseline profile (`:baselineprofile` generates it; `tools/android-baselineprofile.sh`), shipped in
     // the release and profile builds from src/main/generated/baselineProfiles/.
     alias(libs.plugins.androidx.baselineprofile)
+    id("togethertunes.third-party-notices")
 }
 
 // The release signing key (PLAN.md A11) lives outside the repository: a properties file (storeFile, storePassword,
@@ -93,6 +94,22 @@ baselineProfile {
     mergeIntoMain = true
     // Generated only on request (tools/android-baselineprofile.sh), never by an ordinary release build.
     automaticGenerationDuringBuild = false
+}
+
+// THIRD-PARTY-NOTICES.txt (PLAN.md A12, "Third-party licences and notices") as an asset of every variant, shown by
+// Settings → About → Third-party notices: the libraries the release ships (releaseRuntimeClasspath; debug and profile
+// builds have the same libraries) with their licences, plus Kotlin's runtime.
+val androidNotices = thirdPartyNotices.register("generateThirdPartyNotices", "releaseRuntimeClasspath", artifactType = "android-classes-jar") {
+    title.set("TogetherTunes for Android: third-party notices")
+    sectionFiles.from(rootProject.layout.projectDirectory.file("notices/kotlin.txt"))
+    sectionLicenses.set(listOf("Apache-2.0", "BSL-1.0"))
+    // Guava's failureaccess and the empty listenablefuture have POMs without licences (Guava is Apache-2.0).
+    overrides.put("com.google.guava:*", "Apache-2.0")
+}
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(androidNotices, io.siggi.togethertunes.buildlogic.notices.ThirdPartyNoticesTask::outputDirectory)
+    }
 }
 
 dependencies {

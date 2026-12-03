@@ -873,6 +873,70 @@ private struct AboutSections: View {
             ValueRow(label: AboutRules.shared.VERSION, value: p.serverVersion, id: "settings.about.serverVersion")
             if let e = p.serverError { ErrorText(e, id: "settings.about.error") }
         }
+        // The third-party notices (PLAN.md A12): the bundle's THIRD-PARTY-NOTICES.txt as plain text in a sheet.
+        Section {
+            Button(AboutRules.shared.NOTICES) { showNotices = true }
+                .accessibilityIdentifier("settings.about.notices")
+                .sheet(isPresented: $showNotices) { NoticesSheet() }
+        }
+    }
+
+    @State private var showNotices = false
+}
+
+/// The app's THIRD-PARTY-NOTICES.txt (copied into the bundle by the "Third-party notices" build phase), in blocks so a
+/// long licence text doesn't have to be laid out at once.
+private struct NoticesSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var blocks: [String]?
+
+    var body: some View {
+        NavigationView {
+            Group {
+                if let blocks = blocks, !blocks.isEmpty {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 12) {
+                            ForEach(blocks.indices, id: \.self) { i in
+                                Text(blocks[i])
+                                    .font(.system(.caption, design: .monospaced))
+                                    .textSelection(.enabled)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                        .padding()
+                    }
+                    .accessibilityIdentifier("settings.about.notices.text")
+                } else if blocks != nil {
+                    Text(AboutRules.shared.NOTICES_MISSING)
+                        .padding()
+                        .accessibilityIdentifier("settings.about.notices.missing")
+                } else {
+                    ProgressView()
+                }
+            }
+            .navigationTitle(AboutRules.shared.NOTICES)
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(AboutRules.shared.CLOSE) { dismiss() }
+                        .accessibilityIdentifier("settings.about.notices.close")
+                }
+            }
+        }
+        #if os(iOS)
+        .navigationViewStyle(.stack)
+        #else
+        .frame(minWidth: 640, idealWidth: 720, minHeight: 480, idealHeight: 640)
+        #endif
+        .task {
+            let text = await Task.detached(priority: .userInitiated) { () -> String? in
+                guard let url = Bundle.main.url(forResource: "THIRD-PARTY-NOTICES", withExtension: "txt") else { return nil }
+                return try? String(contentsOf: url, encoding: .utf8)
+            }.value
+            blocks = text.map { AboutRules.shared.noticeBlocks(text: $0) } ?? []
+        }
     }
 }
 

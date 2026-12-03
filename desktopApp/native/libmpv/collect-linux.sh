@@ -4,6 +4,9 @@
 # its codecs, libass, libplacebo, ...), each with its RUNPATH set to $ORIGIN so they find one another. Libraries every
 # desktop has and that must match the running system (glibc, the graphics, sound, font and GLib stacks, X11/Wayland,
 # systemd, TLS) are left out (EXCLUDE below); the .deb's dependencies list them, and the .rpm's are generated from them.
+# For the third-party notices it also writes licenses/ (each bundled library's package's copyright file, and the
+# common licence texts they refer to) and NOTICES-packages.txt (package, version, source package and licences), read by
+# :desktopApp:generateThirdPartyNotices; without dpkg (not a Debian/Ubuntu build machine) it stops there.
 # Run on the Linux that builds the packages (tools/linux-package.sh does it in Docker); needs libmpv2, patchelf, binutils (objdump) and ldd.
 #   desktopApp/native/libmpv/collect-linux.sh [--lib /path/to/libmpv.so.2]
 set -euo pipefail
@@ -68,6 +71,7 @@ while read -r name path; do PATHS[$name]=$path; done < <(ldd "$LIB" | awk '$2 ==
 # Walks the direct dependencies (DT_NEEDED) from libmpv, stopping at the system's libraries, so what only they need
 # (e.g. PulseAudio's own helpers) stays out.
 declare -A SEEN
+ORIGINS=("$LIB")
 queue=("$LIB")
 kept=0
 skipped=()
@@ -81,6 +85,7 @@ while [ ${#queue[@]} -gt 0 ]; do
         path=${PATHS[$name]:-}
         [ -n "$path" ] && [ -f "$path" ] || { echo "collect-linux: $name not found" >&2; exit 1; }
         cp -L "$path" "$OUT/$name"
+        ORIGINS+=("$path")
         kept=$((kept + 1))
         queue+=("$path")
     done
@@ -115,6 +120,36 @@ else
     : > "$OUT/deb-depends.txt"
 fi
 echo "collect-linux: .deb depends on $(cat "$OUT/deb-depends.txt")"
+
+# The notices: which package each bundled library comes from, its source package (where the corresponding source is)
+# and licences, and the package's copyright file. Without dpkg there is no way to tell, so the packaging stops.
+command -v dpkg-query >/dev/null || { echo "collect-linux: dpkg is needed for the third-party notices" >&2; exit 1; }
+mkdir -p "$OUT/licenses/common-licenses"
+packages=$(for path in "${ORIGINS[@]}"; do
+    real=$(readlink -f "$path")
+    dpkg -S "$real" 2>/dev/null || dpkg -S "${real#/usr}" 2>/dev/null || dpkg -S "/usr$real" 2>/dev/null \
+        || { echo "collect-linux: no package holds $real" >&2; exit 1; }
+done | cut -d: -f1 | sort -u)
+{
+    echo "Bundled packages (Ubuntu 24.04): package version, source package version, licences (from its copyright file)"
+    echo
+    for pkg in $packages; do
+        info=$(dpkg-query -W -f='${Package} ${Version} ${source:Package} ${source:Version}' "$pkg")
+        read -r name version src srcversion <<< "$info"
+        copyright=/usr/share/doc/$pkg/copyright
+        [ -f "$copyright" ] || { echo "collect-linux: $copyright is missing" >&2; exit 1; }
+        cp "$copyright" "$OUT/licenses/$pkg.copyright"
+        # DEP-5 copyright files name their licences on License: lines; older ones don't.
+        licences=$({ grep -h '^License:' "$copyright" || true; } | sed 's/^License:[[:space:]]*//' | sed 's/[[:space:]]*$//' | sort -u | paste -sd, - | sed 's/,/, /g')
+        [ -n "$licences" ] || licences="see licenses/$pkg.copyright"
+        echo "  $name $version (source: $src $srcversion): $licences"
+        # The common licence texts it refers to (/usr/share/common-licenses/GPL-2 etc.), which other systems lack.
+        { grep -o '/usr/share/common-licenses/[A-Za-z0-9.+_-]*' "$copyright" || true; } | sed 's/[.]$//' | sort -u | while read -r ref; do
+            if [ -f "$ref" ]; then cp -L "$ref" "$OUT/licenses/common-licenses/"; fi
+        done
+    done
+} > "$OUT/NOTICES-packages.txt"
+echo "collect-linux: notices for $(echo "$packages" | wc -w) packages in $OUT/NOTICES-packages.txt and $OUT/licenses/"
 
 size=$(du -sh "$OUT" | cut -f1)
 echo "collect-linux: $LIB and $kept libraries in $(pwd)/$OUT ($size); left to the system: ${#skipped[@]}"

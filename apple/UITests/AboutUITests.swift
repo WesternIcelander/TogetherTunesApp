@@ -34,5 +34,23 @@ final class AboutUITests: XCTestCase {
         shot.name = (UIDevice.current.userInterfaceIdiom == .phone ? "iphone" : "ipad") + "-about"
         shot.lifetime = .keepAlways
         add(shot)
+
+        // The third-party notices (PLAN.md A12): the bundle's file, shown in a sheet, and closed again.
+        let noticesButton = element("settings.about.notices")
+        if !noticesButton.isHittable { app.swipeUp() }
+        XCTAssertTrue(noticesButton.waitForExistence(timeout: 5), "the Third-party notices button")
+        noticesButton.tap()
+        let text = element("settings.about.notices.text")
+        XCTAssertTrue(text.waitForExistence(timeout: 10), "the notices' text (missing: \(element("settings.about.notices.missing").exists))")
+        let title = text.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "TogetherTunes for iOS and iPadOS: third-party notices")).firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5), "the generated notices' title")
+        let header = text.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "This file lists the third-party software")).firstMatch
+        XCTAssertTrue(header.exists, "the header (notices/header.txt)")
+        let notices = XCTAttachment(screenshot: app.screenshot())
+        notices.name = (UIDevice.current.userInterfaceIdiom == .phone ? "iphone" : "ipad") + "-notices"
+        notices.lifetime = .keepAlways
+        add(notices)
+        element("settings.about.notices.close").tap()
+        XCTAssertTrue(text.waitForNonExistence(timeout: 5), "the sheet closes")
     }
 }

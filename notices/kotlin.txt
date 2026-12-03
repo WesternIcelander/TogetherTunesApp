@@ -1,0 +1,4 @@
+Kotlin's runtime
+----------------
+
+Kotlin's standard library and runtime (Kotlin/JVM, Kotlin/Native), Apache-2.0, Copyright 2010-2026 JetBrains s.r.o. and Kotlin Programming Language contributors (https://kotlinlang.org). It contains code derived from Guava (Apache-2.0, Copyright The Guava Authors), GWT (Apache-2.0, Copyright Google Inc.) and, in Kotlin/Native's runtime, the Boost hash functions (BSL-1.0, Copyright 2005-2014 Daniel James).

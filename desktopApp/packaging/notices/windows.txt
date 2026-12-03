@@ -1,0 +1,18 @@
+libmpv and FFmpeg (Windows: libmpv-2.dll)
+-----------------------------------------
+
+The Windows app plays media with libmpv, shipped as libmpv-2.dll in the app's resources folder. It is a separate DLL that the app loads at run time; it can be replaced with another libmpv build with the same client API (2.x).
+
+It is a build by shinchiro's mpv-winbuild-cmake (https://github.com/shinchiro/mpv-winbuild-cmake), unchanged: https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261111/mpv-dev-x86_64-20261111-git-bcde6b93cc.7z (SHA-256 273c079b11ea5575822f972756f4c9a71149a5c10130353abeb8586738938452), release 20261111, built by the release's workflow from mpv-winbuild-cmake commit bda10a2816ce9908d419b3f4b564227330457e76.
+
+Licence: the DLL as a whole is under the GNU General Public License, version 3 or later (GPL-3.0-or-later):
+  - mpv (https://mpv.io), version v0.42.0-38-gbcde6b93c (commit bcde6b93c of https://github.com/mpv-player/mpv), built with its GPL parts enabled: GPL-2.0-or-later.
+  - FFmpeg (https://ffmpeg.org), version N-128766-gcd4e96eb3 (commit cd4e96eb3 of https://git.ffmpeg.org/ffmpeg.git), configured with --enable-gpl --enable-version3 (so GPL-3.0-or-later), not --enable-nonfree.
+  - Built in statically, each under its own licence (GPL-2.0-or-later, LGPL-2.1-or-later, BSD, MIT, Zlib and others, all compatible with GPL-3.0): x264, x265, davs2, uavs3d, libvpx, aom, SVT-AV1, dav1d, libjxl, libwebp, lame, opus, speex, vorbis, libmodplug, libopenmpt, libsoxr, libbs2b, rubberband, libass, fribidi, harfbuzz, freetype, fontconfig, libbluray, libdvdnav, libdvdread, lcms2, libzimg, libplacebo, shaderc, spirv-cross, libmysofa, libxml2, libzvbi, libaribcaption, libvpl, libva, openal-soft, vapoursynth (headers), avisynth (headers), AMF and nvcodec headers, angle headers, the Vulkan headers, OpenSSL (Apache-2.0), libssh, libsrt, curl, nghttp2, nghttp3, ngtcp2, libarchive, bzip2, libpng, libjpeg, libiconv, uchardet, luajit, mujs, libsixel, libsdl2, subrandr and the mingw-w64 runtime. The list is the one in mpv-winbuild-cmake's packages/ffmpeg.cmake and packages/mpv.cmake at the commit above.
+
+Source code: the corresponding source is mpv-winbuild-cmake at the commit above (its build scripts, which name each package's upstream repository) together with the upstream sources it fetched for that build (mpv and FFmpeg at the commits above). You can get a copy of this source from the app's distributor on request, for at least three years after the distribution of this version of the app.
+
+Vulkan loader (vulkan-1.dll)
+----------------------------
+
+libmpv-2.dll imports vulkan-1.dll, so the app ships Khronos' official Vulkan loader next to it, unchanged, from LunarG's Vulkan Runtime 1.4.363.0 (https://sdk.lunarg.com/sdk/download/1.4.363.0/windows/VulkanRT-X64-1.4.363.0-Components.zip, source https://github.com/KhronosGroup/Vulkan-Loader). Its licence (Apache-2.0, with MIT parts) follows; it is also in the resources folder as vulkan-1-LICENSE.txt.

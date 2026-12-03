@@ -14,6 +14,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -402,6 +403,33 @@ class SettingsUiTest {
         onNodeWithTag("settings.about.server").assertTextEquals("https://tunes.example")
         waitUntil(timeoutMillis = 5_000) { env.vm.state.value.about.serverVersion == "1.4.2" }
         onNodeWithTag("settings.about.serverVersion").assertTextEquals("1.4.2")
+        env.scope.cancel()
+    }
+
+    @Test
+    fun aboutShowsTheThirdPartyNotices() = runDesktopComposeUiTest(width = 1000, height = 900) {
+        val env = Env()
+        var notices: String? = "TogetherTunes for desktop: third-party notices\n\nio.ktor (Apache-2.0)\n  ktor-client-core 3.6.2\n\n--- Apache-2.0 ---\nApache License"
+        setContent {
+            TogetherTunesTheme {
+                androidx.compose.runtime.CompositionLocalProvider(LocalNoticesLoader provides { notices }) {
+                    SettingsContent(env.vm, { _, _, _ -> }, wide = true)
+                }
+            }
+        }
+        env.vm.hostChanged()
+        onNodeWithTag("settings.tab.ABOUT").performClick()
+        onNodeWithTag("settings.about.notices").assertTextEquals("Third-party notices").performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("io.ktor (Apache-2.0)\n  ktor-client-core 3.6.2").fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithText("--- Apache-2.0 ---\nApache License").assertExists()
+        onNodeWithTag("settings.about.notices.close").performClick()
+        waitForIdle()
+        onNodeWithTag("settings.about.notices.dialog").assertDoesNotExist()
+        // A build without the file says so.
+        notices = null
+        onNodeWithTag("settings.about.notices").performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("settings.about.notices.missing").fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithTag("settings.about.notices.missing").assertTextEquals("This build has no third-party notices.")
         env.scope.cancel()
     }
 }

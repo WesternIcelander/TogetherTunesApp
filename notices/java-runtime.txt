@@ -1,0 +1,4 @@
+Java runtime
+------------
+
+The installed app has its own trimmed Java runtime (the "runtime" folder next to the app), made with jlink from the JDK 21 the installer was built with: Eclipse Temurin (OpenJDK, https://adoptium.net) for the Windows and Linux installers. OpenJDK is GPL-2.0 with the Classpath Exception, which lets applications run on it under their own licences. The runtime's own licence texts and the notices of the third-party code in it are in its "legal" folder (runtime/legal/<module>/), and its version is in runtime/release (JAVA_VERSION). Its source code is at https://github.com/adoptium/jdk21u (the tag for that version) and https://adoptium.net.

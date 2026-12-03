@@ -1,0 +1,16 @@
+Skia (in skiko's native library)
+--------------------------------
+
+The desktop app draws with Skia through skiko (org.jetbrains.skiko, listed below), whose native library is built from JetBrains' skia-pack (https://github.com/JetBrains/skia-pack) and contains Skia (BSD-3-Clause, Copyright Google Inc., https://skia.org) with these libraries built in (Skia's own copies, not the system's):
+
+  - ICU (Unicode-3.0, Copyright Unicode, Inc. and others)
+  - HarfBuzz (MIT, Copyright the HarfBuzz authors)
+  - FreeType (FTL, Copyright The FreeType Project; on Windows and Linux)
+  - libpng (libpng-2.0, Copyright Cosmin Truta and others)
+  - libjpeg-turbo (IJG and BSD-3-Clause, Copyright the libjpeg-turbo authors and the Independent JPEG Group)
+  - libwebp (BSD-3-Clause, Copyright Google Inc.)
+  - zlib (Zlib, Copyright Jean-loup Gailly and Mark Adler)
+  - Expat (MIT, Copyright Thai Open Source Software Center Ltd and Clark Cooper)
+  - Wuffs and piex (Apache-2.0, Copyright Google Inc.), the DNG SDK (Adobe's DNG SDK licence, Copyright Adobe Systems Incorporated)
+
+This list follows Skia's default build options and skia-pack's build script; the exact set is in skia-pack's release for skiko's version.

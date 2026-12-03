@@ -1,0 +1,4 @@
+Kotlin/Native
+-------------
+
+The app's shared code is compiled with Kotlin/Native into a framework inside the app. Kotlin/Native links its runtime and standard library into it (Apache-2.0, see "Kotlin's runtime" above); the libraries below are compiled in the same way. The app also uses the system's SQLite (part of the operating system, not shipped with the app).

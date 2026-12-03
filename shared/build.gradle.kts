@@ -11,6 +11,8 @@ plugins {
     alias(libs.plugins.sqldelight)
     // testServer.useIn(task): a throwaway TogetherTunes server for the integration tests (tools/testserver.sh).
     id("togethertunes.test-server")
+    // THIRD-PARTY-NOTICES.txt for the Apple apps (below).
+    id("togethertunes.third-party-notices")
 }
 
 // Web traces (tools/webtraces/): JSON recorded from the server's web modules, replayed by the tests
@@ -119,6 +121,25 @@ val generateAppleVersionFile = tasks.register("generateAppleVersionFile") {
     }
 }
 tasks.matching { it.name == "embedAndSignAppleFrameworkForXcode" }.configureEach { dependsOn(generateAppleVersionFile) }
+
+// The Apple apps' THIRD-PARTY-NOTICES.txt (PLAN.md A12, "Third-party licences and notices"): the libraries compiled
+// into the Shared framework (the target's klibs) and Kotlin/Native's runtime, written to
+// shared/build/xcode-notices/<ios|macos>/ for the Xcode phase "Third-party notices" (apple/scripts/copy-notices.sh),
+// which copies it into the app's resources. The Swift side uses Apple's frameworks only.
+val appleNotices = listOf("ios" to "iosArm64", "macos" to "macosArm64").map { (platform, target) ->
+    // SKIE's runtime (its Kotlin part for the target and its Swift part) is linked into the framework but isn't a klib
+    // dependency.
+    val skie = libs.versions.skie.get()
+    val skieRuntime = listOf("co.touchlab.skie:runtime-kotlin-${target.lowercase()}:$skie", "co.touchlab.skie:runtime-swift:$skie")
+    thirdPartyNotices.register("generateThirdPartyNotices${platform.replaceFirstChar { it.uppercase() }}", "${target}CompileKlibraries", extraModules = skieRuntime) {
+        title.set("TogetherTunes for ${if (platform == "ios") "iOS and iPadOS" else "macOS"}: third-party notices")
+        val notices = rootProject.layout.projectDirectory.dir("notices")
+        sectionFiles.from(notices.file("kotlin.txt"), notices.file("kotlin-native.txt"))
+        sectionLicenses.set(listOf("Apache-2.0", "BSL-1.0"))
+        outputDirectory.set(layout.buildDirectory.dir("xcode-notices/$platform"))
+    }
+}
+tasks.matching { it.name == "embedAndSignAppleFrameworkForXcode" }.configureEach { dependsOn(appleNotices) }
 
 // `:shared:recordWebTraces` reruns the web trace recorder (tools/webtraces/record.sh; it builds the
 // server in ../ first when its compiled web modules are missing or out of date). Never part of a build.
