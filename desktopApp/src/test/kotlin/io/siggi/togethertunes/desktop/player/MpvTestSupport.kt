@@ -62,19 +62,18 @@ object TestMedia {
  * output and decoder by hand) and a way to run code on its player thread, plus every event the
  * players sent.
  */
-class PlayerHarness : AutoCloseable {
-    val factory = MpvPlatformPlayerFactory(
-        TestMedia.lib(),
-        MpvPlayerOptions(
-            audioOutput = System.getenv("MPV_TEST_AO") ?: "null",
-            hwdec = System.getenv("MPV_TEST_HWDEC") ?: "no",
-            // ao=null pretends to have a 200 ms device buffer that a paused seek doesn't empty, so mpv's position
-            // after one is off by it (real outputs aren't); a small one keeps the tests' positions meaningful.
-            extra = if (System.getenv("MPV_TEST_AO") == null) mapOf("ao-null-buffer" to "0.02") else emptyMap(),
-            // Without an output mpv starts within ~8 ms of `pause=no` (the default is for real outputs).
-            initialUnpauseLeadMs = if (System.getenv("MPV_TEST_AO") == null) 8.0 else MpvPlatformPlayer.INITIAL_UNPAUSE_LEAD_MS,
-        ),
-    )
+class PlayerHarness(
+    options: MpvPlayerOptions = MpvPlayerOptions(
+        audioOutput = System.getenv("MPV_TEST_AO") ?: "null",
+        hwdec = System.getenv("MPV_TEST_HWDEC") ?: "no",
+        // ao=null pretends to have a 200 ms device buffer that a paused seek doesn't empty, so mpv's position
+        // after one is off by it (real outputs aren't); a small one keeps the tests' positions meaningful.
+        extra = if (System.getenv("MPV_TEST_AO") == null) mapOf("ao-null-buffer" to "0.02") else emptyMap(),
+        // Without an output mpv starts within ~8 ms of `pause=no` (the default is for real outputs).
+        initialUnpauseLeadMs = if (System.getenv("MPV_TEST_AO") == null) 8.0 else MpvPlatformPlayer.INITIAL_UNPAUSE_LEAD_MS,
+    ),
+) : AutoCloseable {
+    val factory = MpvPlatformPlayerFactory(TestMedia.lib(), options)
     val events = CopyOnWriteArrayList<Pair<PlatformPlayer, PlayerEvent>>()
 
     fun <T> on(action: () -> T): T {

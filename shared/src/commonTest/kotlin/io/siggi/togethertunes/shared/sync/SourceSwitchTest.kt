@@ -296,6 +296,33 @@ class SourceSwitchTest {
     }
 
     @Test
+    fun noAudioOutputKeepsTheOriginalAndItsErrorLineEndsWhenPlaybackRecovers() {
+        val env = Env()
+        env.library.failures["/m/a1/original"] = PlayerError(PlayerError.Kind.AUDIO_OUTPUT, message = "mpv: error -14")
+        env.engine.start()
+        env.update(state(audio("a1"), env.s(0.0)))
+        env.runTo(100.0)
+        assertEquals("player: No audio output device", env.engine.debug().lastError)
+        assertEquals(emptySet(), env.engine.debug().fallback, "the file isn't to blame")
+        // A device appears: the next song plays its original, and the error line goes.
+        env.library.failures.clear()
+        env.update(state(audio("a2"), env.s(1000.0), entryId = "e2"))
+        env.runTo(5000.0)
+        val d = env.engine.debug()
+        assertEquals("/m/a2/original", d.source!!.media.key)
+        assertEquals(emptySet(), d.fallback)
+        assertNull(d.lastError)
+        assertTrue(abs(env.holding("/m/a2/original")!!.heardPositionMs - env.timelineMs()) <= STEADY_MS)
+    }
+
+    @Test
+    fun playerErrorLines() {
+        assertEquals("player: No audio output device", playerErrorText(PlayerError(PlayerError.Kind.AUDIO_OUTPUT, message = "x")))
+        assertEquals("player: HTTP 403", playerErrorText(PlayerError(PlayerError.Kind.HTTP, 403, "x")))
+        assertEquals("player: OTHER", playerErrorText(PlayerError(PlayerError.Kind.OTHER, message = "secret")))
+    }
+
+    @Test
     fun anOriginalThatKeepsNeedingHardSeeksIsGivenUp() {
         val env = Env(FakePlayerModel(skewPpm = 400_000.0))
         env.engine.start()

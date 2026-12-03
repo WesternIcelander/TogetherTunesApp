@@ -214,6 +214,12 @@ data class PlayerError(
         /** The file's format or codec isn't supported, or decoding failed. */
         DECODE,
 
+        /**
+         * The audio output couldn't start (no audio device): says nothing about the file, so an original
+         * isn't given up for it.
+         */
+        AUDIO_OUTPUT,
+
         /** Anything else. */
         OTHER,
     }

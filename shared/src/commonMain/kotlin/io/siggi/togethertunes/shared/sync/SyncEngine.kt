@@ -203,7 +203,7 @@ class SyncEngine(
             is PlayerEvent.PausedChanged -> if (!event.paused) tick()
             is PlayerEvent.OutputLatencyChanged -> tick()
             is PlayerEvent.Error -> {
-                lastError = "player: ${event.error.kind} ${event.error.httpStatus ?: ""}".trim()
+                lastError = playerErrorText(event.error)
                 val deck = decks.find { it.player === player }
                 val src = deck?.src
                 val entryId = deck?.entryId
@@ -213,7 +213,9 @@ class SyncEngine(
                     // An original that can't be played: audio.m4a from now on. Not for a refused URL
                     // (401/403: the resolver fetches new ones), which says nothing about the file.
                     val refused = event.error.httpStatus == 401 || event.error.httpStatus == 403
-                    if (src.original && !refused) {
+                    // Nor for an audio output that couldn't start (no device), which says nothing about it either.
+                    val noOutput = event.error.kind == PlayerError.Kind.AUDIO_OUTPUT
+                    if (src.original && !refused && !noOutput) {
                         giveUpOriginal(deck)
                     } else {
                         // Look again soon: the resolver may have dropped the source.
@@ -311,9 +313,17 @@ class SyncEngine(
         if (released) return
         try {
             tickOnce()
+            clearRecoveredPlayerError()
         } catch (e: Exception) {
             lastError = "tick: $e"
         }
+    }
+
+    /** Playback recovered (the current entry's player plays, ready): a player error's debug line is over. */
+    private fun clearRecoveredPlayerError() {
+        if (lastError?.startsWith(PLAYER_ERROR_PREFIX) != true) return
+        val p = active?.player ?: return
+        if (p.error == null && p.readyState == ReadyState.READY && !p.paused) lastError = null
     }
 
     private fun tickOnce() {
@@ -808,4 +818,15 @@ data class SyncDebug(
         /** What the last tick did: start, steady, nudge, rate, seek, settling, seeking, paused, ending, reload, … */
         val lastAction: String,
     )
+}
+
+private const val PLAYER_ERROR_PREFIX = "player: "
+
+/**
+ * A player error's line on the debug screen: `player: NETWORK`, `player: HTTP 403`, and for an output that couldn't
+ * start `player: No audio output device`. Never the error's message (only the platform's log gets that).
+ */
+internal fun playerErrorText(e: PlayerError): String = when (e.kind) {
+    PlayerError.Kind.AUDIO_OUTPUT -> PLAYER_ERROR_PREFIX + "No audio output device"
+    else -> "$PLAYER_ERROR_PREFIX${e.kind} ${e.httpStatus ?: ""}".trim()
 }

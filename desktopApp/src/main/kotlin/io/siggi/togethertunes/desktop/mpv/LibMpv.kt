@@ -134,6 +134,7 @@ interface LibMpv : Library {
 
         // mpv_error (the ones the player tells apart)
         const val ERROR_LOADING_FAILED = -13
+        const val ERROR_AO_INIT_FAILED = -14
         const val ERROR_GENERIC = -20
         const val ERROR_UNSUPPORTED = -18
         const val ERROR_NOTHING_TO_PLAY = -16

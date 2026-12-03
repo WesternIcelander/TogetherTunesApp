@@ -40,6 +40,10 @@ import kotlin.math.pow
  *   and [outputLatencyMs] is 0; adding a latency here would count it twice. `audio-delay` stays 0. A change of the
  *   output (`audio-device-list`, an audio reconfiguration) still sends [PlayerEvent.OutputLatencyChanged], so the
  *   engine looks again.
+ * - **No audio device**: `ao` is the platform's outputs ending in `null` ([defaultAudioOutputs]), so without a device
+ *   mpv plays silently in time instead of failing the file (`MPV_ERROR_AO_INIT_FAILED`, which would be
+ *   [PlayerError.Kind.AUDIO_OUTPUT]); when the device list changes while it plays to `null`, `ao-reload` lets a
+ *   device that appeared take over.
  * - **Play while downloading** (PLAN.md A10): a [MediaSource.Cached] file is read through the shared range reader
  *   over mpv's stream callbacks ([MpvCacheStreams], `ttcache://`), so it is stored while it plays and fetched once.
  * - **HTTP**: the source's headers (the bearer header) go into `http-header-fields` before each `loadfile`. The HTTP
@@ -77,6 +81,15 @@ class MpvPlatformPlayer internal constructor(
     }
 
     private val mpv = Mpv(lib)
+
+    /**
+     * mpv's `ao`: the chosen list, else the platform's real outputs ending in `null` ([defaultAudioOutputs]), so a
+     * computer without an audio device still plays (in time, silently) instead of failing every file.
+     */
+    private val audioOutputs: String? = options.audioOutput ?: defaultAudioOutputs(System.getProperty("os.name").orEmpty())
+
+    /** Whether a real output may take over from `null` ([reloadAudioOutputIfSilent]). */
+    private val hasRealOutput = audioOutputs?.split(',')?.any { it.isNotBlank() && it.trim() != "null" } ?: false
     private val videoSize = AtomicReference<Pair<Int, Int>?>()
 
     /** This player's video frames (drawn by `PlayerVideo` when it's the factory's [MpvPlatformPlayerFactory.videoPlayer]). */
@@ -86,7 +99,7 @@ class MpvPlatformPlayer internal constructor(
     init {
         try {
             mpv.setOption("vo", "libmpv") // frames only through the render API, never a window of mpv's own
-            options.audioOutput?.let { mpv.setOption("ao", it) }
+            audioOutputs?.let { mpv.setOption("ao", it) }
             mpv.setOption("hwdec", options.hwdec)
             mpv.setOption("terminal", "no")
             mpv.setOption("config", "no")
@@ -115,7 +128,12 @@ class MpvPlatformPlayer internal constructor(
             mpv.observe("eof-reached", LibMpv.FORMAT_FLAG) { v -> post { onEof(v == true) } }
             mpv.observe("paused-for-cache", LibMpv.FORMAT_FLAG) { v -> post { onCacheWait(v == true) } }
             mpv.observe("duration", LibMpv.FORMAT_DOUBLE) { v -> post { onDuration(v as? Double) } }
-            mpv.observe("audio-device-list", LibMpv.FORMAT_NONE) { post { outputChanged() } }
+            mpv.observe("audio-device-list", LibMpv.FORMAT_NONE) {
+                post {
+                    reloadAudioOutputIfSilent()
+                    outputChanged()
+                }
+            }
             mpv.observe("dwidth", LibMpv.FORMAT_INT64) { updateVideoSize() }
             mpv.observe("dheight", LibMpv.FORMAT_INT64) { updateVideoSize() }
             mpv.startEventLoop()
@@ -482,6 +500,16 @@ class MpvPlatformPlayer internal constructor(
         httpStatus = status
     }
 
+    /**
+     * The device list changed while mpv plays to `null` (it had no device when the audio started): `ao-reload` goes
+     * through the list again, so a device that appeared takes over without waiting for the next file. Nothing
+     * happens while a real output plays (mpv moves between devices itself) or nothing is loaded.
+     */
+    private fun reloadAudioOutputIfSilent() {
+        if (released || !hasRealOutput || source == null || !fileLoaded) return
+        if (mpv.getString("current-ao") == "null") mpv.enqueue("ao-reload")
+    }
+
     private fun outputChanged() {
         if (!released) emit(PlayerEvent.OutputLatencyChanged(outputLatencyMs))
     }
@@ -559,19 +587,8 @@ class MpvPlatformPlayer internal constructor(
         if (state == ReadyState.READY && !seeking) resolvePrerolls(true)
     }
 
-    private fun errorFor(code: Int, reason: Int): PlayerError {
-        val status = httpStatus
-        val local = source is MediaSource.File
-        val message = "mpv: ${mpvErrorName(code)} (reason $reason)" // not-ui (log text, no URL)
-        return when {
-            status != null && status >= 400 -> PlayerError(PlayerError.Kind.HTTP, status, message)
-            code == LibMpv.ERROR_UNKNOWN_FORMAT || code == LibMpv.ERROR_NOTHING_TO_PLAY ->
-                PlayerError(PlayerError.Kind.DECODE, message = message)
-            local -> PlayerError(PlayerError.Kind.FILE, message = message)
-            code == LibMpv.ERROR_LOADING_FAILED -> PlayerError(PlayerError.Kind.NETWORK, message = message)
-            else -> PlayerError(PlayerError.Kind.OTHER, message = message)
-        }
-    }
+    private fun errorFor(code: Int, reason: Int): PlayerError =
+        mpvPlayerError(code, reason, httpStatus, local = source is MediaSource.File)
 
     private fun fail(e: PlayerError) {
         if (released || error != null) return
@@ -717,7 +734,10 @@ class MpvPlatformPlayer internal constructor(
 
 /** How the factory sets up its mpv instances. */
 data class MpvPlayerOptions(
-    /** mpv's `ao` (null: mpv's default for the OS; `"null"` for tests without sound). */
+    /**
+     * mpv's `ao` (null: the OS's real outputs ending in `null`, [defaultAudioOutputs]; `"null"` for tests without
+     * sound).
+     */
     val audioOutput: String? = null,
     /** mpv's `hwdec`: hardware decoding with copy-back where it's known to work, else software. */
     val hwdec: String = "auto-copy-safe",
@@ -726,6 +746,38 @@ data class MpvPlayerOptions(
     /** Further mpv options (e.g. `ao-null-buffer` for tests). */
     val extra: Map<String, String> = emptyMap(),
 )
+
+/**
+ * The [PlayerError] for mpv's error [code] of a file that ended with [reason]: [httpStatus] is the status of a refused
+ * request since the load (from the log), [local] whether the file is a local one. An output that couldn't start
+ * (`MPV_ERROR_AO_INIT_FAILED`) is [PlayerError.Kind.AUDIO_OUTPUT], whatever the file.
+ */
+internal fun mpvPlayerError(code: Int, reason: Int, httpStatus: Int?, local: Boolean): PlayerError {
+    val message = "mpv: ${mpvErrorName(code)} (reason $reason)" // not-ui (log text, no URL)
+    return when {
+        code == LibMpv.ERROR_AO_INIT_FAILED -> PlayerError(PlayerError.Kind.AUDIO_OUTPUT, message = message)
+        httpStatus != null && httpStatus >= 400 -> PlayerError(PlayerError.Kind.HTTP, httpStatus, message)
+        code == LibMpv.ERROR_UNKNOWN_FORMAT || code == LibMpv.ERROR_NOTHING_TO_PLAY ->
+            PlayerError(PlayerError.Kind.DECODE, message = message)
+        local -> PlayerError(PlayerError.Kind.FILE, message = message)
+        code == LibMpv.ERROR_LOADING_FAILED -> PlayerError(PlayerError.Kind.NETWORK, message = message)
+        else -> PlayerError(PlayerError.Kind.OTHER, message = message)
+    }
+}
+
+/**
+ * mpv's `ao` for the OS named [osName] (`os.name`) when none was chosen: its real outputs, ending in `null`, so mpv
+ * still plays (and keeps time) when no audio device works; null (mpv's own default) on any other OS.
+ */
+internal fun defaultAudioOutputs(osName: String): String? {
+    val os = osName.lowercase(Locale.ROOT)
+    return when {
+        os.startsWith("windows") -> "wasapi,null"
+        os.startsWith("linux") -> "pipewire,pulse,alsa,null"
+        os.startsWith("mac") || os.startsWith("darwin") -> "coreaudio,null"
+        else -> null
+    }
+}
 
 /** mpv's `volume` (cubic) for a linear [gain]: `100 · ∛gain`. */
 internal fun mpvVolumeFor(gain: Double): Double = 100 * cbrt(gain.coerceAtLeast(0.0))
@@ -748,6 +800,7 @@ internal fun number(v: Double): String = String.format(Locale.ROOT, "%.6f", v)
 
 private fun mpvErrorName(code: Int): String = when (code) {
     LibMpv.ERROR_LOADING_FAILED -> "loading failed"
+    LibMpv.ERROR_AO_INIT_FAILED -> "audio output initialization failed"
     LibMpv.ERROR_NOTHING_TO_PLAY -> "nothing to play"
     LibMpv.ERROR_UNKNOWN_FORMAT -> "unknown format"
     else -> "error $code"
