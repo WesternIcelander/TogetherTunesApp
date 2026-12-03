@@ -286,6 +286,50 @@ class AppViewModelTest {
     }
 
     @Test
+    fun loggingOutOrRemovingTheServerDeletesTheAccountsPrefs() = runTest {
+        val f = Fixture()
+        val prefs = f.playback.prefs as MemoryKeyValueStore
+        prefs.set("togethertunes.volume", "0.5")
+        prefs.set("account.gone.u9.alone.state", "left behind by an earlier run")
+        val app = f.app()
+        f.onVm { app.start() }
+        f.signIn(app)
+        val s1 = f.list.state.value.servers.single().id
+        // The start deleted the prefs of an account no longer in the list.
+        awaitPrefs(prefs) { k -> k.none { it.startsWith("account.gone.") } }
+        for (key in listOf("alone.state", "alone.away", "alone.recent", "alone.autoplay", "plays.queue", "appearance", "tt.upload.x")) {
+            prefs.set("account.$s1.u1.$key", "{}")
+        }
+
+        // Bob on another server: his frame replaces Alice's.
+        f.onVm { app.openServers() }
+        f.signIn(app, "other.example", "bob")
+        val s2 = f.list.state.value.servers.first { it.baseUrl == "https://other.example" }.id
+        prefs.set("account.$s2.u2.alone.state", "{}")
+        prefs.set("account.$s2.u2.appearance", "{}")
+
+        // Alice logs out: her prefs go, Bob's and the device's stay.
+        f.onVm { app.openServers() }
+        f.onVm { app.servers.logOut(s1, "u1") }
+        awaitPrefs(prefs) { k -> k.none { it.startsWith("account.$s1.") } }
+        assertTrue("account.$s2.u2.alone.state" in prefs.keys)
+        assertEquals("0.5", prefs.get("togethertunes.volume"))
+
+        // Bob's server is removed (his frame in use): his prefs go too.
+        f.onVm { app.servers.removeServer(s2) }
+        f.await<AppScreen.SignIn>(app)
+        awaitPrefs(prefs) { k -> k.none { it.startsWith("account.") } }
+        withContext(Dispatchers.Default) { kotlinx.coroutines.delay(200) }
+        assertEquals(setOf("togethertunes.volume"), prefs.keys.filter { !it.startsWith("togethertunes.window") }.toSet())
+        f.onVm { app.close() }
+        f.close()
+    }
+
+    private suspend fun awaitPrefs(prefs: MemoryKeyValueStore, ok: (Set<String>) -> Boolean) = withContext(Dispatchers.Default) {
+        withTimeout(5_000) { while (!ok(prefs.keys)) kotlinx.coroutines.delay(10) }
+    }
+
+    @Test
     fun a401KeepsTheOfflineDataAndRemovingTheServerDeletesIt() = runTest {
         val f = Fixture()
         val data = OfflineData.make()

@@ -13,6 +13,15 @@ interface KeyValueStore {
 
     /** Stores [value] under [key]; null removes it. */
     fun set(key: String, value: String?)
+
+    /**
+     * Removes every key that starts with [prefix], except those that start with one of [except] (an account's part
+     * of the prefs when it signs out, or every account no longer in the server list). Stores that can't list their
+     * keys throw.
+     */
+    fun removeAll(prefix: String, except: Collection<String> = emptyList()) {
+        throw UnsupportedOperationException("removeAll isn't supported by $this") // not-ui
+    }
 }
 
 /** A [KeyValueStore] in memory (tests, and where nothing needs to survive a restart). */
@@ -24,6 +33,13 @@ class MemoryKeyValueStore(initial: Map<String, String> = emptyMap()) : KeyValueS
     override fun set(key: String, value: String?) {
         if (value == null) values.remove(key) else values[key] = value
     }
+
+    override fun removeAll(prefix: String, except: Collection<String>) {
+        values.keys.removeAll { k -> k.startsWith(prefix) && except.none { k.startsWith(it) } }
+    }
+
+    /** The keys stored (for tests). */
+    val keys: Set<String> get() = values.keys.toSet()
 
     override fun toString(): String = "MemoryKeyValueStore(${values.keys})"
 }

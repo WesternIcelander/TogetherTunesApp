@@ -512,14 +512,16 @@ class AppViewModel(
     /** Reads the server list and shows the frame or the sign-in. */
     fun start() {
         scope.launch {
-            try {
+            val loaded = try {
                 serverList.load()
+                true
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 // The sign-in screen shows the list's problem.
+                false
             }
-            watchAccounts()
+            watchAccounts(sweep = loaded)
             switching = false
             pendingLink?.let { link ->
                 pendingLink = null
@@ -682,24 +684,54 @@ class AppViewModel(
 
     /**
      * Follows the server list once it is read: an account that leaves it (signed out, its server removed) has its
-     * offline database and both media stores deleted. A `401` keeps the account in the list (signed out, to sign in
-     * again), so its data stay for it; another account has its own and starts empty.
+     * part of the prefs (local alone mode's state, the plays to report, the appearance, the uploads and admin
+     * remembered), its offline database and both media stores deleted. With [sweep] (the list was read), prefs of
+     * accounts not in it (left behind by an earlier run) are deleted at once. A `401` keeps the account in the list (signed out,
+     * to sign in again), so its data stay for it; another account has its own and starts empty.
      */
-    private fun watchAccounts() {
-        if (offlineDatabases == null && offlineMedia == null) return
+    private fun watchAccounts(sweep: Boolean) {
         accountsJob?.cancel()
         accountsJob = scope.launch {
             serverList.state.collect { st ->
                 val now = st.servers.flatMap { s -> s.accounts.map { AccountKey(s.id, it.userId) } }.toSet()
                 val before = knownAccounts
                 knownAccounts = now
-                if (before != null) for (gone in before - now) deleteOfflineData(gone)
+                if (before == null) {
+                    if (sweep) deleteAccountPrefs(except = now)
+                } else {
+                    for (gone in before - now) deleteAccountData(gone)
+                }
             }
+        }
+    }
+
+    /** Deletes [key]'s part of the prefs, its offline database and its media. */
+    private suspend fun deleteAccountData(key: AccountKey) {
+        reporters.remove(key)
+        deleteAccountPrefs(only = key)
+        deleteOfflineData(key)
+    }
+
+    /**
+     * Deletes the prefs of [only] (null: of every account except those in [except]). On the caller's thread, like
+     * every other use of the prefs (a few small files).
+     */
+    private fun deleteAccountPrefs(only: AccountKey? = null, except: Set<AccountKey> = emptySet()) {
+        val prefs = playback.prefs ?: memoryPrefs
+        try {
+            if (only != null) {
+                prefs.removeAll(accountPrefix(only.serverId, only.userId))
+            } else {
+                prefs.removeAll(ACCOUNT_PREFIX, except.map { accountPrefix(it.serverId, it.userId) })
+            }
+        } catch (_: Exception) {
+            // What couldn't be deleted now goes on the next start (no account in the list owns it).
         }
     }
 
     /** Deletes [key]'s offline database and media (its store closed first). */
     private suspend fun deleteOfflineData(key: AccountKey) {
+        if (offlineDatabases == null && offlineMedia == null) return
         if (downloadsAccount == key) stopDownloads()
         mediaStores.remove(key)
         val store = offlineStores.remove(key)
@@ -1017,7 +1049,10 @@ class AppViewModel(
 
     /** [session]'s account's part of the prefs (its alone state, plays to report, appearance). */
     private fun accountStore(session: AccountSession): KeyValueStore =
-        PrefixedKeyValueStore(playback.prefs ?: memoryPrefs, "account." + session.serverId + "." + session.userId + ".") // not-ui
+        PrefixedKeyValueStore(playback.prefs ?: memoryPrefs, accountPrefix(session.serverId, session.userId))
+
+    /** The keys of an account's part of the prefs start with this. */
+    private fun accountPrefix(serverId: String, userId: String): String = ACCOUNT_PREFIX + serverId + "." + userId + "."
 
     /** The prefs without a platform store (tests): in memory for this run. */
     private val memoryPrefs = MemoryKeyValueStore()
@@ -1068,6 +1103,9 @@ class AppViewModel(
     companion object {
         /** Where this install's window id is kept. */
         const val WINDOW_ID_KEY = "togethertunes.windowId"
+
+        /** Every account's part of the prefs starts with this (then `<server>.<user>.`). */
+        const val ACCOUNT_PREFIX = "account." // not-ui
 
         /** The debug screen's way back to the app. */
         const val CLOSE_DEBUG = "Close debug screen"
