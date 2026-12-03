@@ -84,41 +84,47 @@ class MpvPlatformPlayer internal constructor(
     private val renderer: MpvSoftwareRenderer
 
     init {
-        mpv.setOption("vo", "libmpv") // frames only through the render API, never a window of mpv's own
-        options.audioOutput?.let { mpv.setOption("ao", it) }
-        mpv.setOption("hwdec", options.hwdec)
-        mpv.setOption("terminal", "no")
-        mpv.setOption("config", "no")
-        mpv.setOption("load-scripts", "no")
-        mpv.setOption("ytdl", "no")
-        mpv.setOption("input-default-bindings", "no")
-        mpv.setOption("idle", "yes") // stays alive with nothing loaded
-        mpv.setOption("keep-open", "yes") // stops (paused) at the end instead of unloading
-        mpv.setOption("pause", "yes")
-        mpv.setOption("hr-seek", "yes")
-        mpv.setOption("audio-pitch-correction", "yes")
-        mpv.setOption("audio-display", "no")
-        mpv.setOption("volume-max", "1000")
-        mpv.setOption("audio-client-name", "TogetherTunes") // not-ui (the name in the OS's audio mixer)
-        mpv.setOption("user-agent", "TogetherTunes") // not-ui
-        mpv.setOption("network-timeout", "20")
-        mpv.setOption("cache", "yes")
-        for ((k, v) in options.extra) mpv.setOption(k, v)
-        mpv.initialize()
-        MpvCacheStreams.install(mpv)
-        renderer = MpvSoftwareRenderer(mpv, { videoSize.get() }, frames::publish)
+        try {
+            mpv.setOption("vo", "libmpv") // frames only through the render API, never a window of mpv's own
+            options.audioOutput?.let { mpv.setOption("ao", it) }
+            mpv.setOption("hwdec", options.hwdec)
+            mpv.setOption("terminal", "no")
+            mpv.setOption("config", "no")
+            mpv.setOption("load-scripts", "no")
+            mpv.setOption("ytdl", "no")
+            mpv.setOption("input-default-bindings", "no")
+            mpv.setOption("idle", "yes") // stays alive with nothing loaded
+            mpv.setOption("keep-open", "yes") // stops (paused) at the end instead of unloading
+            mpv.setOption("pause", "yes")
+            mpv.setOption("hr-seek", "yes")
+            mpv.setOption("audio-pitch-correction", "yes")
+            mpv.setOption("audio-display", "no")
+            mpv.setOption("volume-max", "1000")
+            mpv.setOption("audio-client-name", "TogetherTunes") // not-ui (the name in the OS's audio mixer)
+            mpv.setOption("user-agent", "TogetherTunes") // not-ui
+            mpv.setOption("network-timeout", "20")
+            mpv.setOption("cache", "yes")
+            for ((k, v) in options.extra) mpv.setOption(k, v)
+            mpv.initialize()
+            MpvCacheStreams.install(mpv)
+            renderer = MpvSoftwareRenderer(mpv, { videoSize.get() }, frames::publish)
 
-        mpv.addEventInfoListener { e -> post { onMpvEvent(e) } }
-        mpv.addLogListener { _, _, text -> httpStatusIn(text)?.let { status -> post { onHttpStatus(status) } } }
-        mpv.requestLogMessages("warn")
-        mpv.observe("eof-reached", LibMpv.FORMAT_FLAG) { v -> post { onEof(v == true) } }
-        mpv.observe("paused-for-cache", LibMpv.FORMAT_FLAG) { v -> post { onCacheWait(v == true) } }
-        mpv.observe("duration", LibMpv.FORMAT_DOUBLE) { v -> post { onDuration(v as? Double) } }
-        mpv.observe("audio-device-list", LibMpv.FORMAT_NONE) { post { outputChanged() } }
-        mpv.observe("dwidth", LibMpv.FORMAT_INT64) { updateVideoSize() }
-        mpv.observe("dheight", LibMpv.FORMAT_INT64) { updateVideoSize() }
-        mpv.startEventLoop()
-        mpv.enqueue("set", "volume", "100")
+            mpv.addEventInfoListener { e -> post { onMpvEvent(e) } }
+            mpv.addLogListener { _, _, text -> httpStatusIn(text)?.let { status -> post { onHttpStatus(status) } } }
+            mpv.requestLogMessages("warn")
+            mpv.observe("eof-reached", LibMpv.FORMAT_FLAG) { v -> post { onEof(v == true) } }
+            mpv.observe("paused-for-cache", LibMpv.FORMAT_FLAG) { v -> post { onCacheWait(v == true) } }
+            mpv.observe("duration", LibMpv.FORMAT_DOUBLE) { v -> post { onDuration(v as? Double) } }
+            mpv.observe("audio-device-list", LibMpv.FORMAT_NONE) { post { outputChanged() } }
+            mpv.observe("dwidth", LibMpv.FORMAT_INT64) { updateVideoSize() }
+            mpv.observe("dheight", LibMpv.FORMAT_INT64) { updateVideoSize() }
+            mpv.startEventLoop()
+            mpv.enqueue("set", "volume", "100")
+        } catch (e: Exception) {
+            // Nothing else holds this instance: free mpv here (the factory turns the failure into a player error).
+            runCatching { mpv.close() }
+            throw e
+        }
     }
 
     override var listener: PlayerListener? = null

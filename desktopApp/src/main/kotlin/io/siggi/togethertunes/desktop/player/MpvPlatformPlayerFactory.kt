@@ -13,6 +13,7 @@ import io.siggi.togethertunes.desktop.mpv.MpvVideo
 import io.siggi.togethertunes.shared.player.PlatformPlayer
 import io.siggi.togethertunes.shared.player.PlatformPlayerFactory
 import io.siggi.togethertunes.shared.player.PlayerCandidate
+import io.siggi.togethertunes.shared.player.PlayerError
 import io.siggi.togethertunes.shared.player.pickMain
 import io.siggi.togethertunes.shared.player.pickVideo
 import kotlinx.coroutines.CoroutineDispatcher
@@ -70,7 +71,13 @@ class MpvPlatformPlayerFactory(
     /** Player thread only. */
     override fun create(): PlatformPlayer {
         check(!released) { "released" } // not-ui
-        val p = MpvPlatformPlayer(lib, executor, host, options)
+        val p = try {
+            MpvPlatformPlayer(lib, executor, host, options)
+        } catch (e: Exception) {
+            // mpv didn't start: a player whose loads fail, so it shows as a player error (never an uncaught one).
+            System.err.println("Player: mpv didn't start: ${e.message}") // not-ui (log)
+            return FailedPlatformPlayer(PlayerError(PlayerError.Kind.OTHER, message = "mpv: ${e.message}"), executor) // not-ui
+        }
         players += p
         return p
     }

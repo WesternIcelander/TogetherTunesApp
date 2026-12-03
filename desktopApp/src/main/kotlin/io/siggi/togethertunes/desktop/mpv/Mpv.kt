@@ -28,7 +28,7 @@ class MpvException(val code: Int, message: String) : RuntimeException(message)
  * Use [MpvSoftwareRenderer] to get the video frames; set `vo=libmpv` before [initialize] for that.
  */
 class Mpv(private val lib: LibMpv = LibMpvLocator.load().lib) : AutoCloseable {
-    private val handle: Pointer = lib.mpv_create() ?: throw MpvException(-1, "mpv_create failed")
+    private val handle: Pointer = MpvLocale.create(lib) ?: throw MpvException(-1, MpvLocale.createFailedMessage())
     internal val rawHandle: Pointer get() = handle
     internal val library: LibMpv get() = lib
 

@@ -4,8 +4,9 @@
 # (desktopApp/native/libmpv/collect-linux.sh) and runs `./gradlew :desktopApp:packageLinuxDeb :desktopApp:packageLinuxRpm`
 # (no Android SDK needed). The packages land in desktopApp/build/linux-packages/<arch>/.
 # --test then installs each package in a clean container (Ubuntu 24.04 for the .deb, Fedora for the .rpm; neither has
-# libmpv), runs `TogetherTunes --self-test` (bundled libmpv, trimmed runtime, SQLite, TLS), checks that the menu entry
-# registers the togethertunes: scheme, and removes the package again.
+# libmpv), runs `TogetherTunes --self-test` (bundled libmpv, a short tone played through the app's player, trimmed
+# runtime, SQLite, TLS) under a real non-C locale (de_DE.UTF-8, as on a desktop: libmpv refuses a non-C LC_NUMERIC
+# unless the app resets it), checks that the menu entry registers the togethertunes: scheme, and removes the package.
 #   tools/linux-package.sh [--arch amd64|arm64] [--test] [--test-only]
 # On a Linux machine without Docker, the same steps run directly: install the Dockerfile's packages, then
 # desktopApp/native/libmpv/collect-linux.sh and the two Gradle tasks.
@@ -20,7 +21,7 @@ while [ $# -gt 0 ]; do
         --arch) ARCH=$2; shift 2 ;;
         --test) TEST=1; shift ;;
         --test-only) TEST=1; BUILD=0; shift ;;
-        --help) sed -n '2,11p' "$0"; exit 0 ;;
+        --help) sed -n '2,12p' "$0"; exit 0 ;;
         *) echo "linux-package: unknown option $1" >&2; exit 2 ;;
     esac
 done
@@ -68,7 +69,16 @@ if [ $TEST = 1 ]; then
         echo "scheme: registered ($(grep "x-scheme-handler/togethertunes=" "$cache"))"
         ls /opt/togethertunes/lib/app/resources/libmpv.so.2 >/dev/null
         if ldconfig -p | grep -q "libmpv.so.2 "; then echo "the system has libmpv: not a clean check" >&2; exit 1; fi
-        TOGETHERTUNES_APP_DATA=/tmp/ttdata /opt/togethertunes/bin/TogetherTunes --self-test
+        # A desktop locale (C.UTF-8 does not count: its LC_NUMERIC is C-like and mpv accepts it).
+        locale -a | grep -qix "de_DE\.utf-\?8" || { echo "de_DE.UTF-8 not generated" >&2; exit 1; }
+        status=0
+        LANG=de_DE.UTF-8 LC_ALL= TOGETHERTUNES_APP_DATA=/tmp/ttdata /opt/togethertunes/bin/TogetherTunes --self-test \
+            > /tmp/selftest.log 2>&1 || status=$?
+        cat /tmp/selftest.log
+        [ $status = 0 ] || { echo "self-test failed ($status)" >&2; exit 1; }
+        grep -q "^libmpv: OK (.*LC_NUMERIC de_DE.UTF-8 set to C)" /tmp/selftest.log \
+            || { echo "self-test did not run under de_DE.UTF-8" >&2; exit 1; }
+        grep -q "^playback: OK" /tmp/selftest.log
     '
     # A desktop has a menu folder (xdg-desktop-menu, which the install scripts call, needs it) and desktop-file-utils,
     # which updates the scheme handlers; the minimal images have neither.
@@ -76,7 +86,8 @@ if [ $TEST = 1 ]; then
     docker run --rm --platform "linux/$ARCH" -v "$OUT:/pkg:ro" ubuntu:24.04 bash -euc "
         export DEBIAN_FRONTEND=noninteractive
         apt-get update -qq >/dev/null
-        apt-get install -y -qq desktop-file-utils >/dev/null
+        apt-get install -y -qq desktop-file-utils locales >/dev/null
+        locale-gen de_DE.UTF-8 >/dev/null
         mkdir -p /etc/xdg/menus /usr/share/applications /usr/share/desktop-directories
         apt-get install -y -qq /pkg/$(basename "$DEB") >/dev/null
         $CHECK
@@ -87,7 +98,7 @@ if [ $TEST = 1 ]; then
     "
     echo "== .rpm on Fedora: $(basename "$RPM")"
     docker run --rm --platform "linux/$ARCH" -v "$OUT:/pkg:ro" fedora:latest bash -euc "
-        dnf install -y -q desktop-file-utils >/dev/null
+        dnf install -y -q desktop-file-utils glibc-langpack-de >/dev/null
         mkdir -p /etc/xdg/menus /usr/share/applications /usr/share/desktop-directories
         dnf install -y -q /pkg/$(basename "$RPM") >/dev/null 2>&1
         $CHECK
