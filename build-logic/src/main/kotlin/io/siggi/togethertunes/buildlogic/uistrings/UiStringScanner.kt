@@ -69,6 +69,8 @@ object UiStringScanner {
 
     private fun isTestPath(dirs: List<String>): Boolean =
         dirs.zipWithNext().any { (a, b) -> a == "src" && b.contains("test", ignoreCase = true) } ||
+            // The link features' test source sets (src/linkFeatures/fullTest/, PLAN.md A12).
+            dirs.zipWithNext().any { (a, b) -> a == "linkFeatures" && b.contains("test", ignoreCase = true) } ||
             dirs.any { it.endsWith("Tests") }
 
     private fun isViewModel(dirs: List<String>, name: String): Boolean =

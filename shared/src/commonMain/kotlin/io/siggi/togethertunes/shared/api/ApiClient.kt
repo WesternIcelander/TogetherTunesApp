@@ -27,8 +27,6 @@ import io.siggi.togethertunes.shared.api.model.ApiError
 import io.siggi.togethertunes.shared.api.model.ApiErrorBody
 import io.siggi.togethertunes.shared.api.model.ApiJson
 import io.siggi.togethertunes.shared.api.model.CursorPage
-import io.siggi.togethertunes.shared.api.model.YoutubeImportRequest
-import io.siggi.togethertunes.shared.api.model.YoutubeImportResult
 import io.siggi.togethertunes.shared.upload.UploadTransport
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -80,15 +78,15 @@ fun interface ApiAnswerObserver {
  */
 class ApiClient(
     baseUrl: String,
-    private val tokens: BearerTokenSource = BearerTokenSource { null },
+    internal val tokens: BearerTokenSource = BearerTokenSource { null },
     engine: HttpClientEngine? = null,
-    private val observer: ApiAnswerObserver? = null,
+    internal val observer: ApiAnswerObserver? = null,
     /** Told whether the server could be reached (any answer) or not (a failed connection), PLAN.md A10. */
-    private val reachability: io.siggi.togethertunes.shared.offline.ServerReachability? = null,
+    internal val reachability: io.siggi.togethertunes.shared.offline.ServerReachability? = null,
 ) : AutoCloseable {
     val baseUrl: String = baseUrl.trimEnd('/')
 
-    private val http: HttpClient = appHttpClient(engine) {
+    internal val http: HttpClient = appHttpClient(engine) {
         expectSuccess = false
         // Never follow redirects: the token would go along to wherever it points. The base URL is the
         // server's own publicBaseUrl, so a redirect is an error (`http_3xx`).
@@ -306,7 +304,7 @@ class ApiClient(
         return text
     }
 
-    private fun HttpRequestBuilder.prepare(method: HttpMethod, path: String, body: JsonElement?, token: String?, accept: ContentType) {
+    internal fun HttpRequestBuilder.prepare(method: HttpMethod, path: String, body: JsonElement?, token: String?, accept: ContentType) {
         this.method = method
         url.takeFrom(absoluteUrl(path))
         header(HttpHeaders.Accept, accept.toString())
@@ -352,85 +350,15 @@ class ApiClient(
         return builder.build().encodedPathAndQuery
     }
 
-    // ---- POST /api/imports/youtube ----
-
-    /**
-     * Imports a link (`POST /api/imports/youtube`), asking for the lookup's stages
-     * (`Accept: application/x-ndjson`). The flow emits [YoutubeImportEvent.Progress] per stage while a
-     * new video is looked up, then one [YoutubeImportEvent.Result], and completes. A known item, or an
-     * error before the lookup starts, comes back as plain JSON at once, so the answer's `Content-Type`
-     * decides how it is read. A failure (also the stream's `error` line, with its status) is thrown as
-     * the matching [ApiException], e.g. [NeedsClassificationException] after an import into the library.
-     */
-    fun importYoutube(request: YoutubeImportRequest): Flow<YoutubeImportEvent> = channelFlow<Any> {
-        // A channel flow, because Ktor may run `execute`'s block in another context (Apple), where a
-        // plain flow mustn't emit. A failure is sent as the last element rather than thrown here, so
-        // the stages already sent still reach the collector before it.
-        try {
-            val token = tokens.bearerToken()
-            val body = ApiJson.encodeToJsonElement(YoutubeImportRequest.serializer(), request)
-            network {
-                http.prepareRequest { prepare(HttpMethod.Post, IMPORT_PATH, body, token, NDJSON) }.execute { response ->
-                    observer?.onAnswer(response.status.value, token)
-                    if (!response.isNdjson()) {
-                        val text = response.bodyAsText()
-                        if (!response.status.isSuccess()) throw failure(response, text)
-                        send(YoutubeImportEvent.Result(decode(YoutubeImportResult.serializer(), text, response.status.value)))
-                        return@execute
-                    }
-                    if (!response.status.isSuccess()) throw ApiException.of(response.status.value, null, response.retryAfter(), response.status.description)
-                    val channel = response.bodyAsChannel()
-                    while (true) {
-                        val line = channel.readUTF8Line() ?: throw NetworkException(STREAM_CUT_OFF)
-                        if (line.isBlank()) continue
-                        val event = parseImportLine(line, response.status.value) ?: continue
-                        send(event)
-                        if (event is YoutubeImportEvent.Result) return@execute
-                    }
-                }
-            }
-        } catch (e: ApiException) {
-            send(ImportFailed(e))
-        }
-    }.transform { element ->
-        if (element is ImportFailed) throw element.exception
-        emit(element as YoutubeImportEvent)
-    }
-
-    private class ImportFailed(val exception: ApiException)
-
-    /** One line of the import stream: an event, `null` for a type this client doesn't know, or the thrown error line. */
-    private fun parseImportLine(line: String, status: Int): YoutubeImportEvent? {
-        val obj = decode(JsonObject.serializer(), line, status)
-        return when (obj["type"]?.jsonPrimitive?.contentOrNull) {
-            "progress" -> YoutubeImportEvent.Progress(
-                stage = obj["stage"]?.jsonPrimitive?.contentOrNull ?: "",
-                text = obj["text"]?.jsonPrimitive?.contentOrNull ?: "",
-            )
-            "result" -> YoutubeImportEvent.Result(decode(YoutubeImportResult.serializer(), line, status))
-            "error" -> {
-                val lineStatus = obj["status"]?.jsonPrimitive?.intOrNull ?: 500
-                val error = obj["error"]?.let { e ->
-                    try { ApiJson.decodeFromJsonElement(ApiError.serializer(), e) } catch (_: SerializationException) { null } catch (_: IllegalArgumentException) { null }
-                }
-                throw ApiException.of(lineStatus, error, obj["retryAfter"]?.jsonPrimitive?.longOrNull)
-            }
-            else -> null
-        }
-    }
-
     override fun close() = http.close()
 
     // ---- Helpers ----
 
-    private fun HttpResponse.isNdjson(): Boolean =
-        contentType()?.withoutParameters()?.match(NDJSON) == true
-
-    private fun HttpResponse.retryAfter(): Long? =
+    internal fun HttpResponse.retryAfter(): Long? =
         headers[HttpHeaders.RetryAfter]?.trim()?.toLongOrNull()?.takeIf { it >= 0 }
 
     /** The exception for a failed answer with body [text]. */
-    private fun failure(response: HttpResponse, text: String): ApiException =
+    internal fun failure(response: HttpResponse, text: String): ApiException =
         failure(response.status.value, text, response.retryAfter(), response.status.description)
 
     private fun failure(status: Int, text: String, retryAfter: Long?, description: String): ApiException {
@@ -444,7 +372,7 @@ class ApiClient(
         return ApiException.of(status, error, retryAfter, description)
     }
 
-    private fun <T> decode(deserializer: DeserializationStrategy<T>, text: String, status: Int): T {
+    internal fun <T> decode(deserializer: DeserializationStrategy<T>, text: String, status: Int): T {
         try {
             @Suppress("UNCHECKED_CAST")
             if (deserializer == Unit.serializer()) return Unit as T
@@ -457,7 +385,7 @@ class ApiClient(
     }
 
     /** Runs a network exchange; anything but an [ApiException] or a cancellation becomes a [NetworkException]. */
-    private suspend inline fun <R> network(block: () -> R): R {
+    internal suspend inline fun <R> network(block: () -> R): R {
         try {
             return block().also { reachability?.reached() }
         } catch (e: CancellationException) {
@@ -472,13 +400,10 @@ class ApiClient(
     }
 
     companion object {
-        const val IMPORT_PATH = "/api/imports/youtube"
         const val INVALID_RESPONSE = "invalid_response"
-        private const val STREAM_CUT_OFF = "The connection closed before the import finished"
         private const val MAX_ERROR_BYTES = 64 * 1024
         private const val PARAM_CURSOR = "cursor"
         private const val PARAM_LIMIT = "limit"
-        val NDJSON = ContentType("application", "x-ndjson")
     }
 }
 
@@ -489,13 +414,4 @@ sealed interface Conditional<out T> {
 
     /** A new answer, with its `ETag` (null: the server sent none). */
     data class Fresh<T>(val value: T, val etag: String?) : Conditional<T>
-}
-
-/** What `POST /api/imports/youtube` reports while it runs. */
-sealed interface YoutubeImportEvent {
-    /** A lookup stage ([io.siggi.togethertunes.shared.api.model.YoutubeLookupStage]) with the server's text. */
-    data class Progress(val stage: String, val text: String) : YoutubeImportEvent
-
-    /** The import is done (the last event). */
-    data class Result(val result: YoutubeImportResult) : YoutubeImportEvent
 }

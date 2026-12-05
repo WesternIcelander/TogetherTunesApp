@@ -4,7 +4,6 @@ import io.siggi.togethertunes.shared.api.model.IngestStep
 import io.siggi.togethertunes.shared.api.model.ItemDetails
 import io.siggi.togethertunes.shared.api.model.ItemKind
 import io.siggi.togethertunes.shared.api.model.ItemPin
-import io.siggi.togethertunes.shared.api.model.ItemSource
 import io.siggi.togethertunes.shared.api.model.ItemStatus
 import io.siggi.togethertunes.shared.api.model.JobKind
 import io.siggi.togethertunes.shared.api.model.JobState
@@ -68,7 +67,7 @@ fun ingestText(s: IngestStatus?): String {
         }
         JobState.FAILED -> if (!s.error.isNullOrEmpty()) "Failed: " + s.error else "Failed"
         else -> {
-            val download = s.kind == null || s.kind == JobKind.YOUTUBE || s.kind == JobKind.REFETCH
+            val download = s.kind == null || extraJobDownloads(s.kind)
             (if (download) "Waiting to download" else "Waiting to encode") + (s.position?.let { " (" + ordinal(it) + " in line)" } ?: "")
         }
     }
@@ -91,12 +90,10 @@ fun ingestInProgress(status: String): Boolean = status == ItemStatus.PENDING || 
 /** A job kind's name; a download is "Download" (the web names the service). */
 fun jobKindText(kind: String): String = when (kind) {
     JobKind.UPLOAD -> "Upload"
-    JobKind.YOUTUBE -> "Download"
     JobKind.REENCODE -> "Re-encode"
-    JobKind.REFETCH -> "Refetch"
     JobKind.QUALITY -> "Quality re-encode"
     JobKind.TRIM -> "Trim"
-    else -> kind
+    else -> extraJobKindText(kind)
 }
 
 /** A short line about a job (`jobSummary`): "Download: running, 42%", "Upload: queued", "Trim: failed after 2 attempts". */
@@ -151,11 +148,11 @@ fun allowedTypes(kind: String, videoKept: Boolean = false): List<String> =
 
 /**
  * The warning for an item detected as a still image while its video is kept (`stillImageWarning`), with the
- * deletion time already formatted. An upload's video is gone for good after that; a fetched item's can be fetched again.
+ * deletion time already formatted. The video is gone for good after that, unless the server can get it again ([restorable]).
  */
-fun stillImageWarning(source: String, deletedAt: String): String =
+fun stillImageWarning(restorable: Boolean, deletedAt: String): String =
     "This video was detected as a still image, so it plays as audio. Its video part will be deleted at " + deletedAt +
-        if (source == ItemSource.UPLOAD) {
+        if (!restorable) {
             " unless you undo this (Undo, or choose a video media type); after that it can't be brought back."
         } else {
             " unless you undo this (Undo, or choose a video media type)."

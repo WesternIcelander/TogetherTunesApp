@@ -1,7 +1,6 @@
 package io.siggi.togethertunes.ui.frame
 
 import androidx.compose.runtime.CompositionLocalProvider
-import io.siggi.togethertunes.shared.StoreBuild
 import io.siggi.togethertunes.ui.LocalPlayingSong
 import io.siggi.togethertunes.ui.LocalTTColours
 import io.siggi.togethertunes.ui.icons.TTIcon
@@ -95,7 +94,7 @@ import io.siggi.togethertunes.ui.rooms.ManageRoomContent
 import io.siggi.togethertunes.shared.viewmodel.SongInteractionState
 import io.siggi.togethertunes.ui.library.ListHeader
 import io.siggi.togethertunes.ui.library.LibraryPlaylistRow
-import io.siggi.togethertunes.ui.library.AddFromLinkDialogs
+import io.siggi.togethertunes.ui.library.FrameExtraDialogs
 import io.siggi.togethertunes.ui.library.UploadDialogs
 import io.siggi.togethertunes.ui.library.UploadsBox
 import io.siggi.togethertunes.ui.library.PlaylistDialogs
@@ -108,7 +107,6 @@ import io.siggi.togethertunes.ui.library.SongDialogs
 import io.siggi.togethertunes.ui.library.SongSelectionBar
 import io.siggi.togethertunes.ui.library.libraryListActions
 import io.siggi.togethertunes.ui.library.libraryListItems
-import io.siggi.togethertunes.ui.library.onlineResultsItems
 import io.siggi.togethertunes.ui.library.SearchFieldWithDrop
 import io.siggi.togethertunes.shared.viewmodel.MobilePane
 import io.siggi.togethertunes.ui.rooms.LeaveDialog
@@ -243,8 +241,7 @@ private fun NarrowFrameBody(
         }
     }
     PlaylistDialogs(state.sidebar.playlistDialog, actions.playlists)
-    // A store build has no Add from link (StoreBuild; R8 drops the dialog there).
-    if (!StoreBuild.enabled) AddFromLinkDialogs(actions.addLink)
+    FrameExtraDialogs(actions.frameExtras)
     UploadDialogs(actions.uploads)
     LeaveDialog(state.leave, actions::leaveAnswer)
     PersonDialogs(state.panel?.personDialog, actions.panel)
@@ -353,8 +350,7 @@ private fun NarrowScreen(
     }
     val songState = listVm?.songs?.state?.collectAsState()?.value ?: SongInteractionState()
     // The search screen's Online results section.
-    val online = listVm?.online
-    val onlineState = online?.state?.collectAsState()?.value
+    val extraItems = io.siggi.togethertunes.ui.library.rememberListExtraItems(listVm, wide = false)
     // Remembered: a new actions object would make every row recompose (the rows' lambdas capture it).
     val listActions = remember(listVm, actions) { listVm?.let { vm -> libraryListActions(vm, actions::navigate) } }
     // A playlist's rows or, on the Library pane, the playlists drag into a new order.
@@ -390,7 +386,7 @@ private fun NarrowScreen(
                 if (listActions != null && listState != null) {
                     item(key = "list.header") { ListHeader(listState, listActions, cover, wide = false, showTitle = false, songState) }
                     libraryListItems(listState, listActions, cover, wide = false, songState, entryReorder)
-                    if (!StoreBuild.enabled && online != null && onlineState != null && online.allowed) onlineResultsItems(onlineState, online, wide = false)
+                    extraItems()
                     return@LazyColumn
                 }
                 if (itemVm != null) {

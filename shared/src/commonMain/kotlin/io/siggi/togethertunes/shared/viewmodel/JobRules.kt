@@ -1,7 +1,5 @@
 package io.siggi.togethertunes.shared.viewmodel
 
-import io.siggi.togethertunes.shared.StoreBuild
-import io.siggi.togethertunes.shared.api.model.ItemSource
 import io.siggi.togethertunes.shared.api.model.ItemStatus
 import io.siggi.togethertunes.shared.api.model.JobKind
 import io.siggi.togethertunes.shared.api.model.JobState
@@ -30,12 +28,10 @@ object JobRules {
     /** What a job does, for people (`kindText`; a download isn't named after the service). */
     fun kindText(kind: String): String = when (kind) {
         JobKind.UPLOAD -> "Upload"
-        JobKind.YOUTUBE -> "Download"
-        JobKind.REFETCH -> "Refetch"
         JobKind.REENCODE -> "Re-encode (new output profile)"
         JobKind.QUALITY -> "Quality re-encode"
         JobKind.TRIM -> "Trim"
-        else -> kind
+        else -> extraJobKindText(kind)
     }
 
     /** The preset tier, or "" when the job decides when it starts (`tierText`). */
@@ -106,11 +102,12 @@ object JobRules {
     fun errorOf(row: JobRow): String? = if (row.state == JobState.FAILED) row.item.error?.ifEmpty { null } else null
 
     /**
-     * Whether a row's item may offer Retry at all: a failed job of an item that failed and was fetched from a link (a
-     * failed upload's file isn't kept), never in a store build (it fetches the link again). Whether this user may retry it is the item's `you.canRetry`, from the server.
+     * Whether a row's item may offer Retry at all: a failed job of an item that failed and that the server can get again
+     * ([restorable]; a failed upload's file isn't kept). Whether this user may retry it is the item's `you.canRetry`,
+     * from the server.
      */
     fun mayOfferRetry(row: JobRow): Boolean =
-        !StoreBuild.enabled && row.state == JobState.FAILED && row.item.status == ItemStatus.FAILED && row.item.source == ItemSource.YOUTUBE
+        row.state == JobState.FAILED && row.item.status == ItemStatus.FAILED && row.item.restorable()
 
     /** After Retry. */
     fun retriedText(title: String): String = "Queued \"$title\" again."

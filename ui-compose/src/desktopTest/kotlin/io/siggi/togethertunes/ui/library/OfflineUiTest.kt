@@ -64,7 +64,7 @@ import kotlin.test.assertEquals
 @OptIn(ExperimentalTestApi::class)
 class OfflineUiTest {
     private fun item(id: String, title: String) =
-        ItemSummary(id = id, kind = "audio", title = title, artist = "Artist", source = "upload", status = "ready", mediaType = "audio", mediaVersion = 1)
+        ItemSummary(id = id, kind = "audio", title = title, artist = "Artist", status = "ready", mediaType = "audio", mediaVersion = 1)
 
     private class FakeApi(val playlist: PlaylistWithEntries) : LibraryApi {
         override suspend fun libraryPage(path: String, params: List<Pair<String, String>>, cursor: String?, limit: Int) = CursorPage<LibraryEntry>()

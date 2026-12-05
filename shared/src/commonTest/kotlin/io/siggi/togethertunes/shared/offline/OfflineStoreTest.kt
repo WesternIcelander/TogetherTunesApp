@@ -33,7 +33,6 @@ internal fun testItem(id: String, title: String = "Song $id", mediaVersion: Int 
     artist = "Artist",
     album = null,
     durationMs = 1000,
-    source = "upload",
     status = "ready",
     mediaType = if (show != null) "show" else "audio",
     show = show,

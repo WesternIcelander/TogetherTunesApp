@@ -141,7 +141,7 @@ class OfflineStore(private val driver: SqlDriver) : AutoCloseable {
     /** Replaces the stored item with [item] (idempotent). */
     fun putItem(item: ItemSummary) {
         db.itemsQueries.upsert(
-            item.id, item.kind, item.title, item.artist, item.album, item.durationMs, item.source, item.youtubeId,
+            item.id, item.kind, item.title, item.artist, item.album, item.durationMs,
             item.status, if (item.presentAsAudio) 1 else 0, item.mediaType, item.show?.name,
             item.show?.season?.toLong(), item.show?.episode?.toLong(), item.mediaVersion.toLong(),
         )
@@ -188,7 +188,7 @@ class OfflineStore(private val driver: SqlDriver) : AutoCloseable {
     /** The library, most recently added first (as `GET /api/library` lists it by default). */
     fun libraryEntries(): List<LibraryEntry> = db.libraryQueries.storedLibraryRows().executeAsList().map { r ->
         LibraryEntry(
-            item(r.id, r.kind, r.title, r.artist, r.album, r.duration_ms, r.source, r.youtube_id, r.status, r.present_as_audio, r.media_type, r.show_name, r.show_season, r.show_episode, r.media_version),
+            item(r.id, r.kind, r.title, r.artist, r.album, r.duration_ms, r.status, r.present_as_audio, r.media_type, r.show_name, r.show_season, r.show_episode, r.media_version),
             r.added_at,
             r.via,
         )
@@ -197,7 +197,7 @@ class OfflineStore(private val driver: SqlDriver) : AutoCloseable {
     /** The library's entry of [itemId], null when it isn't in the library. */
     fun libraryEntry(itemId: String): LibraryEntry? = db.libraryQueries.storedLibraryRow(itemId).executeAsOneOrNull()?.let { r ->
         LibraryEntry(
-            item(r.id, r.kind, r.title, r.artist, r.album, r.duration_ms, r.source, r.youtube_id, r.status, r.present_as_audio, r.media_type, r.show_name, r.show_season, r.show_episode, r.media_version),
+            item(r.id, r.kind, r.title, r.artist, r.album, r.duration_ms, r.status, r.present_as_audio, r.media_type, r.show_name, r.show_season, r.show_episode, r.media_version),
             r.added_at,
             r.via,
         )
@@ -263,7 +263,7 @@ class OfflineStore(private val driver: SqlDriver) : AutoCloseable {
     fun playlistEntries(id: String): List<PlaylistEntry> = db.playlistsQueries.storedPlaylistRows(id).executeAsList().map { r ->
         PlaylistEntry(
             r.entry_id,
-            item(r.id, r.kind, r.title, r.artist, r.album, r.duration_ms, r.source, r.youtube_id, r.status, r.present_as_audio, r.media_type, r.show_name, r.show_season, r.show_episode, r.media_version),
+            item(r.id, r.kind, r.title, r.artist, r.album, r.duration_ms, r.status, r.present_as_audio, r.media_type, r.show_name, r.show_season, r.show_episode, r.media_version),
             r.entry_added_at,
         )
     }
@@ -419,7 +419,7 @@ class OfflineStore(private val driver: SqlDriver) : AutoCloseable {
     // ---- Mapping ----
 
     private fun Stored_item.toSummary(): ItemSummary =
-        item(id, kind, title, artist, album, duration_ms, source, youtube_id, status, present_as_audio, media_type, show_name, show_season, show_episode, media_version)
+        item(id, kind, title, artist, album, duration_ms, status, present_as_audio, media_type, show_name, show_season, show_episode, media_version)
 
     private fun item(
         id: String,
@@ -428,8 +428,6 @@ class OfflineStore(private val driver: SqlDriver) : AutoCloseable {
         artist: String?,
         album: String?,
         durationMs: Long?,
-        source: String,
-        youtubeId: String?,
         status: String,
         presentAsAudio: Long,
         mediaType: String,
@@ -444,8 +442,6 @@ class OfflineStore(private val driver: SqlDriver) : AutoCloseable {
         artist = artist,
         album = album,
         durationMs = durationMs,
-        source = source,
-        youtubeId = youtubeId,
         status = status,
         presentAsAudio = presentAsAudio != 0L,
         mediaType = mediaType,

@@ -31,7 +31,7 @@ class SongDetailsRulesTest {
     ) = ItemDetails(
         id = "i", kind = "audio", title = "T", artist = artist, artists = artists, albumArtist = albumArtist, track = track,
         trackTotal = trackTotal, disc = disc, discTotal = discTotal, isrc = isrc, date = date, genre = genre,
-        copyright = copyright, label = label, barcode = barcode, source = "upload", status = "ready", mediaType = "audio",
+        copyright = copyright, label = label, barcode = barcode, status = "ready", mediaType = "audio",
     )
 
     private fun body(artist: String?, artists: List<String>, names: List<String>, input: DetailsInput = DetailsInput()): Map<String, JsonElement> =

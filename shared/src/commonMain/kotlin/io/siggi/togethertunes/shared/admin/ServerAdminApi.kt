@@ -11,7 +11,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 // Administration's server half (the web's `admin.ts` settings, fonts, card images; `storage.ts`, `fonts.ts`,
-// `customcards.ts`, `youtubeservice.ts`; ../plan/docs/api.md#admin): the server calls and their answers. Every route
+// `customcards.ts`; ../plan/docs/api.md#admin): the server calls and their answers. Every route
 // needs `admin.settings`; the server checks it (and every value) again.
 
 /** One server setting (`GET /api/admin/settings`); a `secret` has no [value], only [isSet]. */
@@ -42,58 +42,6 @@ data class StorageStatus(val freeBytes: Long? = null, val totalBytes: Long? = nu
 /** `GET /api/admin/encoding`: what saving an output profile / bitrate would do. */
 @Serializable
 data class EncodingInfo(val current: String = "", val encoding: String = "", val reencodeItems: Int = 0)
-
-// ---- The online video service box (`youtubeservice.ts`) ----
-
-/** The service's active tool versions (shown with generic labels). */
-@Serializable
-data class ServiceVersions(
-    val ytdlp: String? = null,
-    val ytdlpEjs: String? = null,
-    val tokenPlugin: String? = null,
-    val tokenProvider: String? = null,
-    val deno: String? = null,
-    val ffmpeg: String? = null,
-    val channel: String? = null,
-)
-
-@Serializable
-data class ServiceProviders(val ready: Int = 0, val total: Int = 0)
-
-@Serializable
-data class ServiceLastUpdate(val time: String? = null, val result: String? = null)
-
-/** `GET /api/admin/youtube-service`. */
-@Serializable
-data class ServiceStatus(
-    val configured: Boolean = false,
-    val reachable: Boolean = false,
-    val error: String? = null,
-    val versions: ServiceVersions? = null,
-    val providers: ServiceProviders? = null,
-    val updating: Boolean? = null,
-    val staging: Boolean? = null,
-    val lastUpdate: ServiceLastUpdate? = null,
-    val activeJobs: Int? = null,
-)
-
-/** `POST …/update`. */
-@Serializable
-data class UpdateStarted(val started: Boolean = false, val reason: String? = null)
-
-/** `GET …/update-log`; no [log] before the first update. */
-@Serializable
-data class UpdateLog(val log: String? = null, val truncated: Boolean = false)
-
-/** `POST …/test`. */
-@Serializable
-data class ConnectionTest(
-    val url: String? = null,
-    val reachable: Boolean = false,
-    val tokenAccepted: Boolean? = null,
-    val httpStatus: Int? = null,
-    val error: String? = null,
-)
 
 // ---- Card fonts (`fonts.ts`) ----
 
@@ -185,18 +133,6 @@ interface ServerAdminApi {
     /** `GET /api/admin/encoding?profile=&videoBitrateKbps=`. */
     suspend fun encoding(profile: String?, videoBitrateKbps: Long?): EncodingInfo
 
-    /** `GET /api/admin/youtube-service`. */
-    suspend fun serviceStatus(): ServiceStatus
-
-    /** `POST /api/admin/youtube-service/update`. */
-    suspend fun updateService(): UpdateStarted
-
-    /** `GET /api/admin/youtube-service/update-log`. */
-    suspend fun serviceLog(): UpdateLog
-
-    /** `POST /api/admin/youtube-service/test` with the form's unsaved URL and token (each null: the stored one). */
-    suspend fun testService(url: String?, token: String?): ConnectionTest
-
     /** `GET /api/admin/fonts`. */
     suspend fun fonts(): FontsInfo
 
@@ -245,20 +181,6 @@ class SessionServerAdminApi(private val api: ApiClient) : ServerAdminApi {
         return api.request(HttpMethod.Get, url.build().encodedPathAndQuery, EncodingInfo.serializer())
     }
 
-    override suspend fun serviceStatus(): ServiceStatus = api.request(HttpMethod.Get, SERVICE, ServiceStatus.serializer())
-
-    override suspend fun updateService(): UpdateStarted = api.request(HttpMethod.Post, "$SERVICE/update", UpdateStarted.serializer())
-
-    override suspend fun serviceLog(): UpdateLog = api.request(HttpMethod.Get, "$SERVICE/update-log", UpdateLog.serializer())
-
-    override suspend fun testService(url: String?, token: String?): ConnectionTest {
-        val body = buildMap<String, JsonElement> {
-            if (url != null) put("url", JsonPrimitive(url))
-            if (token != null) put("token", JsonPrimitive(token))
-        }
-        return api.request(HttpMethod.Post, "$SERVICE/test", ConnectionTest.serializer(), JsonObject(body))
-    }
-
     override suspend fun fonts(): FontsInfo = api.request(HttpMethod.Get, FONTS, FontsInfo.serializer())
 
     override suspend fun downloadFont(id: String) = api.send(HttpMethod.Post, "$FONTS/scripts/" + id.encodeURLPathPart() + "/download")
@@ -283,7 +205,6 @@ class SessionServerAdminApi(private val api: ApiClient) : ServerAdminApi {
 
     companion object {
         private const val SETTINGS = "/api/admin/settings"
-        private const val SERVICE = "/api/admin/youtube-service"
         private const val FONTS = "/api/admin/fonts"
         private const val CARDS = "/api/admin/cards"
     }

@@ -52,7 +52,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import io.siggi.togethertunes.shared.StoreBuild
 import io.siggi.togethertunes.shared.api.model.MediaType
 import io.siggi.togethertunes.shared.nav.Route
 import io.siggi.togethertunes.shared.viewmodel.DetailField
@@ -115,8 +114,7 @@ fun ItemPageContent(vm: ItemPageViewModel, navigate: (Route) -> Unit, cover: Cov
         }
     }
     ItemDialogs(s.question, vm)
-    // A store build has no Find a music video (StoreBuild; R8 drops the dialog there).
-    if (!StoreBuild.enabled) t.videoSearch?.let { VideoSearchDialog(it, vm.tools) }
+    ItemPageExtraDialogs(t, vm)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -225,19 +223,7 @@ private fun Actions(s: ItemPageState, vm: ItemPageViewModel) {
             ) { Text(s.labelOf(a)) }
         }
         if (s.canAddToPlaylist) PlaylistPicker(s, vm)
-        // A store build shows nothing of an item's origin (StoreBuild).
-        if (!StoreBuild.enabled) s.sourceUrl?.let { url ->
-            TextButton(
-                onClick = {
-                    try {
-                        uri.openUri(url)
-                    } catch (_: Exception) {
-                        // No browser to open it with.
-                    }
-                },
-                modifier = Modifier.testTag("item.openInBrowser"),
-            ) { Text(I.OPEN_IN_BROWSER) }
-        }
+        ItemPageExtraButtons(s)
     }
 }
 

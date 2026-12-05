@@ -1,6 +1,6 @@
 package io.siggi.togethertunes.shared.viewmodel
 
-import io.siggi.togethertunes.shared.StoreBuild
+import io.siggi.togethertunes.shared.ExtraApis
 import io.siggi.togethertunes.shared.alone.LOCAL_ALONE_ROOM_ID
 import io.siggi.togethertunes.shared.alone.LeaveChoice
 import io.siggi.togethertunes.shared.room.RoomLink
@@ -34,7 +34,6 @@ import io.siggi.togethertunes.shared.frame.isAlone
 import io.siggi.togethertunes.shared.library.ItemApi
 import io.siggi.togethertunes.shared.library.LibraryApi
 import io.siggi.togethertunes.shared.library.SearchApi
-import io.siggi.togethertunes.shared.library.LinkImportApi
 import io.siggi.togethertunes.shared.library.PlaylistApi
 import io.siggi.togethertunes.shared.time.MonotonicClock
 import io.siggi.togethertunes.shared.time.wallClockMs
@@ -339,8 +338,8 @@ class FrameViewModel(
     libraryApi: LibraryApi? = null,
     /** The playlist management's server calls (null: the playlists only open). */
     playlistApi: PlaylistApi? = null,
-    /** Add from link's import (null: no "+ Add from link"). */
-    linkImportApi: LinkImportApi? = null,
+    /** More server calls, for the parts only some builds have. */
+    extraApis: ExtraApis = ExtraApis(),
     /** The item page's server calls (null: the item page shows only its title). */
     itemApi: ItemApi? = null,
     /** Makes the item page's player (the trim preview; null: no player on the page). */
@@ -409,16 +408,16 @@ class FrameViewModel(
         availability ?: MutableStateFlow(io.siggi.togethertunes.shared.offline.Availability.ONLINE)
 
     /** Edits can't be made now (the server can't be reached). */
-    private val editsOffline: Boolean get() = availability.value.offline
+    internal val editsOffline: Boolean get() = availability.value.offline
 
     private val libraryApi: LibraryApi? = libraryApi
 
     /** The library lists in the middle ([LibraryLists.list] for a list route, the search results too), or null without [libraryApi]. */
-    val library: LibraryLists? = libraryApi?.let { LibraryLists(it, scope, prefs, titleOf = ::title, host = songHost(), search = searchApi, offline = offlinePlaylists) }
+    val library: LibraryLists? = libraryApi?.let { LibraryLists(it, scope, prefs, titleOf = ::title, host = songHost(), search = searchApi, offline = offlinePlaylists, extraApis = extraApis) }
 
     /** The search field's dropdown (the wide header, the narrow Search tab's bar), or null without [searchApi]. */
     val searchDrop: SearchDropViewModel? = if (libraryApi != null && searchApi != null) {
-        SearchDropViewModel(searchApi, libraryApi, scope, songHost(), { navigate(it) }, nowMs)
+        SearchDropViewModel(searchApi, libraryApi, scope, songHost(), { navigate(it) }, nowMs, extraApis = extraApis)
     } else {
         null
     }
@@ -441,7 +440,7 @@ class FrameViewModel(
     val admin: AdminViewModel? = adminApi?.let {
         AdminViewModel(
             it, scope, adminHost(), adminStore ?: io.siggi.togethertunes.shared.prefs.MemoryKeyValueStore(),
-            server = serverAdminApi, jobs = adminJobsApi,
+            server = serverAdminApi, jobs = adminJobsApi, extraApis = extraApis,
         )
     }
 
@@ -451,8 +450,8 @@ class FrameViewModel(
     /** The settings section last opened (the route's), so a return to the settings reopens the right tab. */
     private var openedSettings: Route.Account? = null
 
-    /** The Add from link dialog (with its classify question), or null without a [LinkImportApi] or in a store build. */
-    val addLink: AddFromLinkViewModel? = if (StoreBuild.enabled) null else linkImportApi?.let { AddFromLinkViewModel(it, scope, onAdded = { _, text, _ -> linkAdded(text) }, nowMs = nowMs) }
+    /** The frame's parts only some builds have. */
+    val extras: FrameExtras = frameExtras(this, extraApis, scope, nowMs)
 
     /**
      * The uploads (the box, the type question, the Show episodes dialog) of picked files, or null without an
@@ -470,7 +469,7 @@ class FrameViewModel(
     }
 
     /** The item pages in the middle ([ItemPages.page] for an item route), or null without an [ItemApi]. */
-    val items: ItemPages? = itemApi?.let { ItemPages(it, scope, itemHost()) }
+    val items: ItemPages? = itemApi?.let { ItemPages(it, scope, itemHost(), extraApis) }
 
     /** Manage Room in the middle ([ManageRooms.page] for a Manage Room route), or null without a [ManageRoomApi]. */
     val manage: ManageRooms? = manageApi?.let { ManageRooms(it, scope, manageHost(), if (tickMs > 0) ManageRoomViewModel.LIVE_TICK_MS else 0L) }
@@ -625,7 +624,7 @@ class FrameViewModel(
         mutablePresence.value = null
         roomsList.close()
         settings?.storage?.close()
-        addLink?.cancel()
+        extras.close()
         uploads?.stop()
         searchDrop?.stop()
         library?.close()
@@ -1084,15 +1083,15 @@ class FrameViewModel(
 
     // ---- Internals ----
 
-    /** May import links (`library.youtube`; never in a store build): Add from link, Find a music video…. */
-    private fun mayImportLinks(): Boolean = !StoreBuild.enabled && me?.permissions?.contains(IMPORT_LINKS_PERMISSION) == true
+    /** The signed-in account holds [permission]. */
+    internal fun hasPermission(permission: String): Boolean = me?.permissions?.contains(permission) == true
 
     /** The song interactions' view of the frame: the room open here, the account's rights, the refreshes. */
     private fun songHost(): SongHost = object : SongHost {
         override val room: FrameRoom? get() = this@FrameViewModel.room
         override val availability: io.siggi.togethertunes.shared.offline.Availability get() = this@FrameViewModel.availability.value
         override val signedIn: Boolean get() = (me?.kind?.ifEmpty { null } ?: ActorKind.USER) == ActorKind.USER
-        override val canImportLinks: Boolean get() = mayImportLinks()
+        override fun hasPermission(permission: String): Boolean = this@FrameViewModel.hasPermission(permission)
 
         override fun libraryChanged() = refreshLibrary()
 
@@ -1101,14 +1100,10 @@ class FrameViewModel(
             redraw()
         }
 
-        override val canAddFromLink: Boolean get() = addLink != null && canImportLinks
+        override val frameExtras: FrameExtras get() = extras
 
-        override fun addFromLink(options: AddLinkOptions) {
-            if (editsOffline) showError(OFFLINE_ACTION) else addLink?.open(options)
-        }
-
-        override fun findVideo(itemId: String) {
-            items?.findVideoNext(itemId)
+        override fun whenItemShown(itemId: String, action: (ItemPageViewModel) -> Unit) {
+            items?.whenShown(itemId, action)
         }
 
         override val canUpload: Boolean get() = canUploadFiles()
@@ -1142,7 +1137,7 @@ class FrameViewModel(
 
         override fun libraryChanged() = refreshLibrary()
 
-        override val canImportLinks: Boolean get() = mayImportLinks()
+        override fun hasPermission(permission: String): Boolean = this@FrameViewModel.hasPermission(permission)
 
         override val canPreview: Boolean get() = previewPlayers != null
 
@@ -1169,9 +1164,9 @@ class FrameViewModel(
             room?.state?.value?.takeIf { it.room.id == roomId && !it.room.alone }?.outputs
     }
 
-    /** A link was added: the list shown loads again with the notice, and the sidebar's counts follow. */
-    private fun linkAdded(text: String) {
-        library?.linkAdded(text)
+    /** Something was added: the list shown loads again with the notice, and the sidebar's counts follow. */
+    internal fun addedWithNotice(text: String) {
+        library?.addedWithNotice(text)
         refreshLibrary()
     }
 
@@ -1219,7 +1214,7 @@ class FrameViewModel(
     private fun dragDropHost(): DragDropHost = object : DragDropHost {
         override val roomState: RoomState? get() = room?.state?.value
         override val canUpload: Boolean get() = canUploadFiles()
-        override val canImportLinks: Boolean get() = addLink != null && mayImportLinks()
+        override val frameExtras: FrameExtras get() = extras
 
         override fun list(route: Route): LibraryListViewModel? = library?.shown(route)
 
@@ -1236,10 +1231,6 @@ class FrameViewModel(
                 return
             }
             u.upload(UploadTarget.Room(st.room.id.ifEmpty { r.ref }), files) { msg -> r.request(msg) }
-        }
-
-        override fun addFromLink(options: AddLinkOptions) {
-            if (editsOffline) showError(OFFLINE_ACTION) else addLink?.open(options)
         }
 
         override fun movePlaylist(id: String, before: String?) = playlistManager.move(id, before)
@@ -1617,7 +1608,7 @@ class FrameViewModel(
 
     private fun loadRooms() = roomsList.load()
 
-    private fun showError(text: String) {
+    internal fun showError(text: String) {
         error = text
         redraw()
     }
@@ -1629,7 +1620,7 @@ class FrameViewModel(
         val s = build()
         mutableState.value = s
         updateMediaSession()
-        // The room open here and the account's rights decide the search's actions (Search online, Add to Queue).
+        // The room open here and the account's rights decide the search's actions.
         searchDrop?.hostChanged()
         library?.hostChanged()
         // The room view's outputs load after drawing (an answer draws again).
@@ -1971,8 +1962,6 @@ class FrameViewModel(
         const val PLAYLIST = "Playlist"
         const val MANAGE_ROOM = "Manage Room"
         const val ERROR = "Error"
-        /** The permission to import links (`library.youtube`): Find a music video… in the song menu. */
-        const val IMPORT_LINKS_PERMISSION = "library.youtube" // not-ui
         const val UPLOAD_PERMISSION = "library.upload" // not-ui
     }
 }

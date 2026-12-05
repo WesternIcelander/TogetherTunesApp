@@ -60,9 +60,8 @@ struct AdminSettingsSection: View {
                         AdminHeading(text: SAR.STORAGE)
                     }
                     #if !APP_STORE
-                    // A store build has no online video service box (PLAN.md A12).
-                    if s.serviceShown {
-                        AdminServiceBox(admin: admin, box: s.service)
+                    if let box = admin.vm.settings?.extras.service {
+                        AdminServiceBox(vm: box)
                     }
                     #endif
                     ForEach(Array(s.groups.enumerated()), id: \.offset) { i, g in
@@ -236,44 +235,6 @@ extension View {
     }
 }
 
-#if !APP_STORE
-/// The online video service box: status, versions, the last update, Update now, Show update log, Test connection.
-private struct AdminServiceBox: View {
-    @ObservedObject var admin: AdminModel
-    let box: ServiceBoxState
-
-    var body: some View {
-        let b = box
-        Section {
-            AdminMuted(SAR.SERVICE_INTRO)
-            Text(b.status).accessibilityIdentifier("admin.service.status")
-            ForEach(Array(b.versions.enumerated()), id: \.offset) { i, v in
-                AdminSmall("• " + v, id: "admin.service.version.\(i)")
-            }
-            if let p = b.provider { Text(p).accessibilityIdentifier("admin.service.provider") }
-            if let last = b.lastUpdate {
-                if b.lastUpdateWarning { AdminError(last, id: "admin.service.last") } else { Text(last).accessibilityIdentifier("admin.service.last") }
-            }
-            Button(SAR.UPDATE_NOW) { admin.runSettings { $0.updateService() } }
-                .disabled(!b.canUpdate || b.busy)
-                .accessibilityIdentifier("admin.service.update")
-            Button(SAR.SHOW_LOG) { admin.runSettings { $0.showServiceLog() } }
-                .disabled(!b.canShowLog || b.busy)
-                .accessibilityIdentifier("admin.service.log")
-            Button(SAR.TEST_CONNECTION) { admin.runSettings { $0.testService() } }
-                .disabled(b.busy)
-                .accessibilityIdentifier("admin.service.test")
-            if let r = b.result {
-                if b.resultOk { Text(r).accessibilityIdentifier("admin.service.result") } else { AdminError(r, id: "admin.service.result") }
-            }
-            if let log = b.log { LogTextView(text: log, id: "admin.service.logText") }
-            if let e = b.error { AdminError(e, id: "admin.service.error") }
-        } header: {
-            AdminHeading(text: SAR.SERVICE_TITLE, id: "admin.service")
-        }
-    }
-}
-#endif
 
 // ---- Fonts ----
 

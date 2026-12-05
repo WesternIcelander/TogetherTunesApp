@@ -1,18 +1,13 @@
 package io.siggi.togethertunes.shared.viewmodel
 
-import io.siggi.togethertunes.shared.StoreBuild
 import io.siggi.togethertunes.shared.admin.AdminSetting
 import io.siggi.togethertunes.shared.admin.CardOutput
 import io.siggi.togethertunes.shared.admin.CardScreen
 import io.siggi.togethertunes.shared.admin.CardsInfo
-import io.siggi.togethertunes.shared.admin.ConnectionTest
 import io.siggi.togethertunes.shared.admin.EncodingInfo
 import io.siggi.togethertunes.shared.admin.FontsInfo
 import io.siggi.togethertunes.shared.admin.ScriptFont
-import io.siggi.togethertunes.shared.admin.ServiceStatus
 import io.siggi.togethertunes.shared.admin.StorageStatus
-import io.siggi.togethertunes.shared.admin.UpdateLog
-import io.siggi.togethertunes.shared.admin.UpdateStarted
 import io.siggi.togethertunes.shared.jobs.JobRow
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -31,7 +26,7 @@ import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
 
 // Administration's server half, without UI: the web's `admin.ts` settings form (field values, the PATCH body of what
-// changed, defaults, the encoding question), `storage.ts`, `fonts.ts`, `customcards.ts`, `youtubeservice.ts` (in
+// changed, defaults, the encoding question), `storage.ts`, `fonts.ts`, `customcards.ts` (in
 // generic words: an app string never names the service, CLAUDE.md) and `jobs.ts`'s admin actions. The server checks
 // every value again.
 
@@ -54,8 +49,6 @@ object ServerAdminRules {
     const val ADMIN_JOBS = "admin.jobs" // not-ui
 
     // Setting keys the forms treat specially (never shown from here: the form shows the server's keys).
-    const val SERVICE_URL = "youtube.serviceUrl" // not-ui
-    const val SERVICE_TOKEN = "youtube.serviceToken" // not-ui
     const val OUTPUT_PROFILE = "output.profile" // not-ui
     const val OUTPUT_BITRATE = "output.videoBitrateKbps" // not-ui
     const val CARD_FONT_KEY = "cards.font" // not-ui
@@ -139,15 +132,8 @@ object ServerAdminRules {
     /** What an unset value means, where it isn't just "none". */
     private val UNSET_TEXT = mapOf(OUTPUT_BITRATE to "the profile's default")
 
-    /**
-     * Whether the Settings section shows setting [key]: a store build leaves out the link features' settings (the
-     * online video service, the online search's limit, Find a music video's, guests adding links; [StoreBuild]).
-     */
-    fun shown(key: String): Boolean =
-        !StoreBuild.enabled || !(LINK_SETTING_PREFIXES.any { key.startsWith(it) } || key == RoomSettingsRules.GUESTS_LINKS)
-
-    /** The prefixes of the link features' server settings (wire names). */
-    private val LINK_SETTING_PREFIXES = listOf("youtube.", "mvfinder.") // not-ui
+    /** Whether the Settings section shows the server's setting [key] ([settingShown]). */
+    fun shown(key: String): Boolean = settingShown(key)
 
     /** The Settings section leaves out the card font settings (the Fonts section edits them). */
     fun withoutFonts(items: List<AdminSetting>): List<AdminSetting> = items.filter { it.group != FONTS_GROUP }
@@ -304,41 +290,6 @@ object ServerAdminRules {
 
     private fun adjustedSuffix(adjusted: List<String>?, after: (String) -> Boolean?): String =
         RoomSettingsRules.adjustedNotice(adjusted, after) { it }?.let { " $it" }.orEmpty()
-
-    // ---- The online video service box (youtubeservice.ts, in generic words) ----
-
-    const val SERVICE_TITLE = LinkTexts.SERVICE_TITLE
-    const val SERVICE_INTRO = LinkTexts.SERVICE_INTRO
-    const val UPDATE_NOW = "Update now"
-    const val SHOW_LOG = "Show update log"
-    const val TEST_CONNECTION = "Test connection"
-    const val TESTING = "Testing…"
-
-    /** While an update runs (the box polls meanwhile and Update now is off). */
-    fun updating(s: ServiceStatus): Boolean = s.updating == true
-
-    // The box's texts are in ServiceBoxTexts (src/linkTexts/: empty in a store build of the Apple apps, StoreBuild).
-
-    /** The first line: set up or not, reachable or not. */
-    fun serviceStatusText(s: ServiceStatus): String = ServiceBoxTexts.statusText(s, updating(s))
-
-    /** One line per known version, with generic labels. */
-    fun versionLines(s: ServiceStatus): List<String> = ServiceBoxTexts.versionLines(s)
-
-    /** The token providers' health, or null if unknown. */
-    fun providerText(s: ServiceStatus): String? = ServiceBoxTexts.providerText(s)
-
-    /** The last update's line and whether it is a warning (even the newest tools fail), or null. */
-    fun lastUpdateText(s: ServiceStatus): Pair<String, Boolean>? = ServiceBoxTexts.lastUpdateText(s)
-
-    /** What Update now says. */
-    fun startedText(u: UpdateStarted): String = ServiceBoxTexts.startedText(u)
-
-    /** The update log's text. */
-    fun logText(l: UpdateLog): String = ServiceBoxTexts.logText(l)
-
-    /** Test connection's result and whether it is good (the service answers and accepts the token). */
-    fun testText(t: ConnectionTest): Pair<String, Boolean> = ServiceBoxTexts.testText(t)
 
     // ---- Fonts (fonts.ts) ----
 

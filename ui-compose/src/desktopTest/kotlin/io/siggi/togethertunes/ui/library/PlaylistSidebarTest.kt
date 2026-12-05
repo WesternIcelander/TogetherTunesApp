@@ -371,4 +371,4 @@ class PlaylistSidebarTest {
 }
 
 private fun item(id: String, title: String) =
-    ItemSummary(id = id, kind = "audio", title = title, source = "upload", status = "ready", mediaType = "audio", mediaVersion = 1)
+    ItemSummary(id = id, kind = "audio", title = title, status = "ready", mediaType = "audio", mediaVersion = 1)

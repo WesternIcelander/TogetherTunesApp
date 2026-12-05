@@ -12,9 +12,6 @@ import io.siggi.togethertunes.shared.api.model.LibraryEntry
 import io.siggi.togethertunes.shared.api.model.LinkedItem
 import io.siggi.togethertunes.shared.api.model.LookupResult
 import io.siggi.togethertunes.shared.api.model.MediaUrls
-import io.siggi.togethertunes.shared.api.model.VideoCandidate
-import io.siggi.togethertunes.shared.api.model.VideoPickResult
-import io.siggi.togethertunes.shared.api.model.VideoSearchResult
 import io.siggi.togethertunes.shared.listen.mediaUrls
 import io.siggi.togethertunes.shared.api.model.Playlist
 import io.siggi.togethertunes.shared.api.model.ShowInfo
@@ -75,12 +72,6 @@ interface ItemApi {
 
     /** `GET /api/library?q=…&limit=10`: the user's library items matching [query], for the linked media editor. */
     suspend fun searchLibrary(query: String): List<LinkedItem> = unsupported()
-
-    /** `POST /api/items/{id}/video-search`: Find a music video's candidates. */
-    suspend fun videoSearch(id: String): List<VideoCandidate> = unsupported()
-
-    /** `POST /api/items/{id}/video-search/pick {videoId}`: imports and links the picked video. */
-    suspend fun videoPick(id: String, videoId: String): VideoPickResult = unsupported()
 
     /** `POST /api/items/{id}/lookup` with [body] (`{}` or a picked album). */
     suspend fun lookup(id: String, body: JsonObject): LookupResult = unsupported()
@@ -156,16 +147,6 @@ class SessionItemApi(private val api: ApiClient) : ItemApi {
             LinkedItem(e.item.id, e.item.title, e.item.artist, status = e.item.status, mediaType = e.item.mediaType)
         }
 
-    override suspend fun videoSearch(id: String): List<VideoCandidate> =
-        api.request(HttpMethod.Post, itemPath(id) + "/video-search", VideoSearchResult.serializer()).candidates
-
-    override suspend fun videoPick(id: String, videoId: String): VideoPickResult = api.request(
-        HttpMethod.Post,
-        itemPath(id) + "/video-search/pick",
-        VideoPickResult.serializer(),
-        JsonObject(mapOf("videoId" to JsonPrimitive(videoId))),
-    )
-
     override suspend fun lookup(id: String, body: JsonObject): LookupResult =
         api.request(HttpMethod.Post, itemPath(id) + "/lookup", LookupResult.serializer(), body)
 
@@ -198,11 +179,3 @@ class SessionItemApi(private val api: ApiClient) : ItemApi {
         }
     }
 }
-
-/** The page of the item's source in the system browser ("Open in browser"), for an item fetched from a link; else null. */
-fun sourcePageUrl(source: String, sourceId: String?): String? =
-    if (source == io.siggi.togethertunes.shared.api.model.ItemSource.YOUTUBE && !sourceId.isNullOrEmpty()) {
-        "https://www.youtube.com/watch?v=" + sourceId.encodeURLParameter()
-    } else {
-        null
-    }

@@ -85,7 +85,7 @@ data class UploadTypeQuestion(
     /** "Add" (the question asked at once), "Add to library" (the server's classify question). */
     val submitLabel: String = UploadsViewModel.ADD,
 ) {
-    val title: String get() = AddFromLinkViewModel.MEDIA_TYPE
+    val title: String get() = ClassifyTexts.MEDIA_TYPE
     val showFieldsShown: Boolean get() = fields.mediaType == MediaType.SHOW
 }
 
@@ -365,7 +365,7 @@ class UploadsViewModel(
             api.addToPlaylist(t.id, done.itemId, t.beforeEntryId, choice)
             return true
         } catch (e: NeedsClassificationException) {
-            val a = askType(b, classifyQuestion(f.source.name), CLASSIFY_TYPES, classifyDefaults(e.suggested), AddFromLinkViewModel.ADD_TO_LIBRARY).await()
+            val a = askType(b, classifyQuestion(f.source.name), CLASSIFY_TYPES, classifyDefaults(e.suggested), ClassifyTexts.ADD_TO_LIBRARY).await()
             val c = (a as? TypeAnswer.Chosen)?.choice ?: return false
             api.addToPlaylist(t.id, done.itemId, t.beforeEntryId, c)
             return true
@@ -505,7 +505,7 @@ class UploadsViewModel(
      */
     suspend fun askClassify(title: String, suggested: io.siggi.togethertunes.shared.api.model.ClassificationSuggestion?): MediaTypeChoice? {
         if (closed) return null
-        val a = askType(null, classifyQuestion(title), CLASSIFY_TYPES, classifyDefaults(suggested), AddFromLinkViewModel.ADD_TO_LIBRARY).await()
+        val a = askType(null, classifyQuestion(title), CLASSIFY_TYPES, classifyDefaults(suggested), ClassifyTexts.ADD_TO_LIBRARY).await()
         return (a as? TypeAnswer.Chosen)?.choice
     }
 

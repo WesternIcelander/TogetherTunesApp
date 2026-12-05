@@ -1,6 +1,5 @@
 package io.siggi.togethertunes.shared.viewmodel
 
-import io.siggi.togethertunes.shared.StoreBuild
 import io.siggi.togethertunes.shared.api.ApiException
 import io.siggi.togethertunes.shared.api.NeedsClassificationException
 import io.siggi.togethertunes.shared.api.model.ClassificationSuggestion
@@ -45,14 +44,14 @@ sealed class Dropped {
     /** Files from outside (the platform's file manager). */
     data class Files(val files: kotlin.collections.List<UploadSource>) : Dropped()
 
-    /** A link from outside (null: the text dropped wasn't one). */
-    data class Link(val url: String?) : Dropped()
+    /** Text from outside, as [textFromDrop] reads it (null: nothing this build takes). */
+    data class Text(val value: String?) : Dropped()
 
     val content: DropContent
         get() = when (this) {
             is Internal -> DropContent.INTERNAL
             is Files -> DropContent.FILES
-            is Link -> DropContent.LINK
+            is Text -> DropContent.TEXT
         }
 }
 
@@ -61,9 +60,11 @@ interface DragDropHost {
     /** The state of the room open here (null: none, or not yet). */
     val roomState: RoomState?
 
-    /** The account may upload files (`library.upload`) and import links. */
+    /** The account may upload files (`library.upload`). */
     val canUpload: Boolean
-    val canImportLinks: Boolean
+
+    /** The frame's parts only some builds have (null: none). */
+    val frameExtras: FrameExtras? get() = null
 
     /** The list view model of [route] while it is the list shown. */
     fun list(route: Route): LibraryListViewModel?
@@ -73,9 +74,6 @@ interface DragDropHost {
 
     /** Uploads [files] as requests in the room open here, each requested once uploaded. */
     fun uploadRequests(files: kotlin.collections.List<UploadSource>)
-
-    /** Opens Add from link. */
-    fun addFromLink(options: AddLinkOptions)
 
     /** Moves the user's playlist [id] before [before] (null: the end). */
     fun movePlaylist(id: String, before: String?)
@@ -113,7 +111,7 @@ interface DragDropHost {
  * The frame's drop targets ([accepts], [positioned]) and drops ([drop]) for one account, on [host]. Runs on [scope]
  * (the main thread).
  */
-class DragDrop(private val host: DragDropHost, private val scope: CoroutineScope) {
+class DragDrop(internal val host: DragDropHost, internal val scope: CoroutineScope) {
     /**
      * Whether [target] takes a drag of [content] ([payload]: ours, for drags that started in the app). Refused drags
      * aren't taken (the platform shows no drop there; an outer target may take it).
@@ -121,7 +119,7 @@ class DragDrop(private val host: DragDropHost, private val scope: CoroutineScope
     fun accepts(target: DropTarget, content: DropContent, payload: DragPayload?): Boolean = when (target) {
         is DropTarget.SidebarPlaylist -> when (content) {
             DropContent.FILES -> host.canUpload
-            DropContent.LINK -> host.canImportLinks
+            DropContent.TEXT -> textDropAllowed(host)
             DropContent.INTERNAL -> playlistDrop(PlaylistTarget(target.id, inView = false), payload) !is PlaylistDrop.None
             DropContent.NONE -> false
         }
@@ -132,7 +130,7 @@ class DragDrop(private val host: DragDropHost, private val scope: CoroutineScope
             is ListDropTarget.Library -> libraryTakes(content)
             is ListDropTarget.Playlist -> when (content) {
                 DropContent.FILES -> host.canUpload
-                DropContent.LINK -> host.canImportLinks
+                DropContent.TEXT -> textDropAllowed(host)
                 DropContent.INTERNAL -> playlistDrop(PlaylistTarget(t.id, inView = true, ordered = t.ordered), payload) !is PlaylistDrop.None
                 DropContent.NONE -> false
             }
@@ -205,12 +203,12 @@ class DragDrop(private val host: DragDropHost, private val scope: CoroutineScope
     }
 
     private fun libraryTakes(content: DropContent): Boolean = libraryAccepts(content) &&
-        (if (content == DropContent.FILES) host.canUpload else host.canImportLinks)
+        (if (content == DropContent.FILES) host.canUpload else textDropAllowed(host))
 
     private fun toLibrary(t: LibraryTarget, showName: String?, dropped: Dropped) {
         when (dropped) {
             is Dropped.Files -> host.upload(UploadTarget.Library(t, showName), dropped.files)
-            is Dropped.Link -> host.addFromLink(libraryLinkPreset(t, dropped.url.orEmpty()))
+            is Dropped.Text -> extraTextToLibrary(host, t, dropped.value)
             is Dropped.Internal -> Unit
         }
     }
@@ -218,7 +216,7 @@ class DragDrop(private val host: DragDropHost, private val scope: CoroutineScope
     private fun toPlaylist(id: String, name: String, inView: Boolean, ordered: Boolean, dropped: Dropped, before: String?) {
         when (dropped) {
             is Dropped.Files -> host.upload(UploadTarget.Playlist(id, name, before), dropped.files)
-            is Dropped.Link -> host.addFromLink(AddLinkOptions(playlistId = id, beforeEntryId = before, url = dropped.url.orEmpty()))
+            is Dropped.Text -> extraTextToPlaylist(host, id, before, dropped.value)
             is Dropped.Internal -> {
                 val what = playlistDrop(PlaylistTarget(id, inView, ordered), dropped.payload) as? PlaylistDrop.Add ?: return
                 scope.launch { addAll(id, name, what.itemIds, dropped.titles, before, inView) }
@@ -286,27 +284,7 @@ class DragDrop(private val host: DragDropHost, private val scope: CoroutineScope
         host.showError(null)
         when (dropped) {
             is Dropped.Files -> host.uploadRequests(dropped.files)
-            is Dropped.Link -> {
-                // A store build never requests a link (StoreBuild; the queue doesn't take one there).
-                if (StoreBuild.enabled) return
-                val url = dropped.url
-                if (url == null) {
-                    host.showError(NOT_A_LINK)
-                    return
-                }
-                scope.launch {
-                    try {
-                        host.request(buildJsonObject {
-                            put("type", "queue.add")
-                            put("youtubeUrl", url) // not-ui
-                        })
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        host.showError(message(e))
-                    }
-                }
-            }
+            is Dropped.Text -> extraTextToQueue(dropped.value)
             is Dropped.Internal -> when (val what = queueDrop(s, dropped.payload, section, before)) {
                 is QueueDrop.Move -> {
                     val ids = (dropped.payload as DragPayload.Items).entryIds.orEmpty()
@@ -337,10 +315,9 @@ class DragDrop(private val host: DragDropHost, private val scope: CoroutineScope
         if (failed.isNotEmpty()) host.showError(failed.joinToString("; "))
     }
 
-    private fun message(e: Exception): String = (e as? ApiException)?.message ?: e.message ?: FrameViewModel.ERROR
+    internal fun message(e: Exception): String = (e as? ApiException)?.message ?: e.message ?: FrameViewModel.ERROR
 
     companion object {
         /** A text dropped on the queue that isn't a link. */
-        const val NOT_A_LINK = "That isn't a link."
     }
 }

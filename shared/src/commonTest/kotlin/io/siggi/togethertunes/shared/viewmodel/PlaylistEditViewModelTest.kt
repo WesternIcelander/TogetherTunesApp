@@ -101,7 +101,6 @@ class PlaylistEditViewModelTest {
         val events = mutableListOf<String>()
         override val room: FrameRoom? = null
         override val signedIn = true
-        override val canImportLinks = false
         override fun libraryChanged() {
             events += "libraryChanged"
         }
@@ -112,7 +111,7 @@ class PlaylistEditViewModelTest {
 
     companion object {
         fun item(id: String, title: String = id.uppercase()) = ItemSummary(
-            id = id, kind = "audio", title = title, source = "upload", status = "ready", mediaType = "audio", mediaVersion = 1,
+            id = id, kind = "audio", title = title, status = "ready", mediaType = "audio", mediaVersion = 1,
         )
     }
 

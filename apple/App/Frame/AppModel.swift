@@ -214,8 +214,10 @@ final class FrameModel: ObservableObject {
     /// What can play on this device now (PLAN.md A10): offline, the lists grey out songs without a local copy, and
     /// the rows' cached badges read its local copies.
     @Published private(set) var availability: Availability
+    #if !APP_STORE
     /// The Add from link dialog (nil when the frame has none).
     let addLink: AddLinkModel?
+    #endif
     /// The search field's dropdown (nil when the frame has none).
     let searchDrop: SearchDropModel?
     /// The uploads: their box and questions (nil when the frame has none).
@@ -238,7 +240,9 @@ final class FrameModel: ObservableObject {
         self.viewModel = viewModel
         self.players = players
         self.previews = previews
-        addLink = viewModel.addLink.map { AddLinkModel(vm: $0) }
+        #if !APP_STORE
+        addLink = viewModel.extras.addLink.map { AddLinkModel(vm: $0) }
+        #endif
         searchDrop = viewModel.searchDrop.map { SearchDropModel(vm: $0) }
         uploads = viewModel.uploads.map { UploadsModel(vm: $0) }
         settings = viewModel.settings.map { SettingsModel(vm: $0) }

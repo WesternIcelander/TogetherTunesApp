@@ -95,7 +95,7 @@ struct LibraryListScreen: View {
                         SongTable(list: list, frame: frame, actions: actions)
                             .editing(list.songs.selecting) { list.interactions.setSelecting(on: $0) }
                         LoadMoreView(list: list)
-                    } else if list.online == nil {
+                    } else if !list.hasExtraSection {
                         Spacer(minLength: 0)
                     }
                     #if !APP_STORE
@@ -291,7 +291,7 @@ private struct ListHeaderView: View {
         return true
         #else
         let s = list.state
-        return s.backToShows || s.playlistHeader || list.songs.addAll || s.addLink != nil || s.upload != nil || !s.summary.isEmpty || (frame.state.error != nil && !(wide && frame.state.panel != nil))
+        return s.backToShows || s.playlistHeader || list.songs.addAll || list.hasExtraAction || s.upload != nil || !s.summary.isEmpty || (frame.state.error != nil && !(wide && frame.state.panel != nil))
             || list.songs.notice != nil || list.songs.error != nil || s.loadingText != nil || s.failure != nil || s.isEmpty
             || list.offlineToggle != nil
         #endif
@@ -314,8 +314,7 @@ private struct ListHeaderView: View {
     @ViewBuilder
     private var actionRow: some View {
         #if !APP_STORE
-        // A store build has no Add from link (PLAN.md A12).
-        if list.state.addLink != nil {
+        if list.state.extras.addLink != nil {
             Button(AT.BUTTON) { list.viewModel.addFromLink() }
                 .lineLimit(1)
                 .accessibilityIdentifier("list.addLink")
@@ -360,7 +359,7 @@ private struct ListHeaderView: View {
             if !s.summary.isEmpty {
                 Text(s.summary).foregroundColor(.secondary).accessibilityIdentifier("list.summary")
             }
-            if s.addLink != nil || s.upload != nil || list.songs.addAll {
+            if list.hasExtraAction || s.upload != nil || list.songs.addAll {
                 // The action row: + Add from link (All My Songs, own playlists and Liked Songs, with the right to add
                 // links), then Add All (an own playlist with songs): to the room's queue in order or shuffled. Narrow:
                 // Add All goes under the button (one row doesn't fit beside the cover).

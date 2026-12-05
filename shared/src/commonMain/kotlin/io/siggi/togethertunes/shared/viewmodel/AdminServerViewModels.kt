@@ -1,11 +1,9 @@
 package io.siggi.togethertunes.shared.viewmodel
 
-import io.siggi.togethertunes.shared.StoreBuild
 import io.siggi.togethertunes.shared.admin.AdminSetting
 import io.siggi.togethertunes.shared.admin.CardsInfo
 import io.siggi.togethertunes.shared.admin.FontsInfo
 import io.siggi.togethertunes.shared.admin.ServerAdminApi
-import io.siggi.togethertunes.shared.admin.ServiceStatus
 import io.siggi.togethertunes.shared.admin.SettingsResponse
 import io.siggi.togethertunes.shared.upload.UploadSource
 import kotlinx.coroutines.CancellationException
@@ -99,23 +97,6 @@ data class SettingFieldView(
 /** A heading and its fields (consecutive settings of one group, in the server's order, as the web shows them). */
 data class SettingGroupView(val label: String, val fields: List<SettingFieldView>)
 
-/** The online video service box. */
-data class ServiceBoxState(
-    val status: String = FrameViewModel.LOADING,
-    val versions: List<String> = emptyList(),
-    val provider: String? = null,
-    val lastUpdate: String? = null,
-    val lastUpdateWarning: Boolean = false,
-    val canUpdate: Boolean = false,
-    val canShowLog: Boolean = false,
-    val busy: Boolean = false,
-    /** What Update now or Test connection said, and whether it is good. */
-    val result: String? = null,
-    val resultOk: Boolean = true,
-    val log: String? = null,
-    val error: String? = null,
-)
-
 /** What the Settings section shows. */
 data class AdminSettingsState(
     val loaded: Boolean = false,
@@ -130,9 +111,6 @@ data class AdminSettingsState(
     val storageWarning: String? = null,
     /** The note without the tool that removes personal data from uploads, or null. */
     val cleaningNote: String? = null,
-    val service: ServiceBoxState = ServiceBoxState(),
-    /** The online video service box shows (never in a store build: [StoreBuild]). */
-    val serviceShown: Boolean = !StoreBuild.enabled,
     val saving: Boolean = false,
     /** The output encoding question before a save or reset, or null. */
     val question: String? = null,
@@ -140,19 +118,22 @@ data class AdminSettingsState(
     val questionOk: String get() = ServerAdminRules.CHANGE
 }
 
-/** Administration → Settings: the server settings form, the storage box and the online video service box. */
+/** Administration → Settings: the server settings form, the storage box (and the build's own boxes, [extras]). */
 class AdminSettingsViewModel(
     private val api: ServerAdminApi,
     scope: CoroutineScope,
     pollMs: Long = POLL_MS,
+    extraApis: io.siggi.togethertunes.shared.ExtraApis = io.siggi.togethertunes.shared.ExtraApis(),
 ) : PollingAdminPart(scope, pollMs) {
     private val mutableState = MutableStateFlow(AdminSettingsState())
     val state: StateFlow<AdminSettingsState> = mutableState.asStateFlow()
 
     private var settings: List<AdminSetting> = emptyList()
-    private val drafts = mutableMapOf<String, SettingDraft>()
+    internal val drafts = mutableMapOf<String, SettingDraft>()
     private var resetting: String? = null
-    private var service: ServiceStatus? = null
+
+    /** The section's parts only some builds have. */
+    val extras: AdminSettingsExtras = AdminSettingsExtras(this, extraApis)
 
     /** What the open question goes on with. */
     private var pending: (suspend () -> Unit)? = null
@@ -161,14 +142,14 @@ class AdminSettingsViewModel(
         if (!closed) mutableState.value = f(mutableState.value)
     }
 
-    /** Loads the settings, then the storage and the service boxes. */
+    /** Loads the settings, then the storage box (and the build's own). */
     fun load() = launchGuarded({ e -> update { it.copy(error = e, loaded = true) } }, load = true) {
         val r = api.settings()
         if (closed) return@launchGuarded
         applySettings(r, resetAll = true)
         update { it.copy(loaded = true, error = null) }
         loadStorage()
-        if (!StoreBuild.enabled) loadService()
+        extras.load()
     }
 
     private fun applySettings(r: SettingsResponse, resetAll: Boolean, keys: Collection<String> = emptyList()) {
@@ -353,101 +334,23 @@ class AdminSettingsViewModel(
         }
     }
 
-    // ---- The online video service box ----
+    override fun needsPoll(): Boolean = extras.needsPoll()
 
-    private suspend fun loadService() {
-        if (StoreBuild.enabled) return
-        val s = try {
-            api.serviceStatus()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            update { it.copy(service = it.service.copy(status = ServerAdminRules.SERVICE_TITLE + ": " + message(e), canUpdate = false, canShowLog = false)) }
-            return
-        }
-        service = s
-        val last = ServerAdminRules.lastUpdateText(s)
-        val usable = s.configured && s.reachable
-        update {
-            it.copy(
-                service = it.service.copy(
-                    status = ServerAdminRules.serviceStatusText(s),
-                    versions = ServerAdminRules.versionLines(s),
-                    provider = ServerAdminRules.providerText(s),
-                    lastUpdate = last?.first,
-                    lastUpdateWarning = last?.second == true,
-                    canUpdate = usable && !ServerAdminRules.updating(s),
-                    canShowLog = usable,
-                ),
-            )
-        }
-        pollIfNeeded()
+    override suspend fun pollOnce() = extras.pollOnce()
+
+    /** Polls while [needsPoll] says so (the build's own boxes). */
+    internal fun pollNow() = pollIfNeeded()
+
+    internal fun launchExtra(block: suspend () -> Unit) {
+        scope.launch { block() }
     }
 
-    override fun needsPoll(): Boolean = service?.let(ServerAdminRules::updating) == true
+    internal val isClosed: Boolean get() = closed
 
-    override suspend fun pollOnce() {
-        if (!StoreBuild.enabled) loadService()
-    }
-
-    private fun serviceAction(block: suspend () -> Unit) {
-        if (closed || mutableState.value.service.busy) return
-        update { it.copy(service = it.service.copy(busy = true, error = null)) }
-        scope.launch {
-            try {
-                block()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                update { it.copy(service = it.service.copy(error = message(e))) }
-            } finally {
-                update { it.copy(service = it.service.copy(busy = false)) }
-            }
-        }
-    }
-
-    /** Update now: the service fetches and tests newer tools; the box polls while it updates. Not in a store build. */
-    fun updateService() {
-        if (!StoreBuild.enabled) updateServiceNow()
-    }
-
-    private fun updateServiceNow() = serviceAction {
-        val text = ServerAdminRules.startedText(api.updateService())
-        update { it.copy(service = it.service.copy(result = text, resultOk = true)) }
-        loadService()
-    }
-
-    /** Show update log. */
-    fun showServiceLog() {
-        if (!StoreBuild.enabled) showServiceLogNow()
-    }
-
-    private fun showServiceLogNow() = serviceAction {
-        val text = ServerAdminRules.logText(api.serviceLog())
-        update { it.copy(service = it.service.copy(log = text)) }
-    }
-
-    /** Test connection: the URL and token in the form (saved or not), else the stored ones. */
-    fun testService() {
-        if (!StoreBuild.enabled) testServiceNow()
-    }
-
-    private fun testServiceNow() = serviceAction {
-        val url = drafts[ServerAdminRules.SERVICE_URL]?.text?.trim()?.ifEmpty { null }
-        val token = drafts[ServerAdminRules.SERVICE_TOKEN]?.text?.trim()?.ifEmpty { null }
-        update { it.copy(service = it.service.copy(result = ServerAdminRules.TESTING, resultOk = true)) }
-        val t = try {
-            api.testService(url, token)
-        } catch (e: Exception) {
-            update { it.copy(service = it.service.copy(result = null)) }
-            throw e
-        }
-        val (text, ok) = ServerAdminRules.testText(t)
-        update { it.copy(service = it.service.copy(result = text, resultOk = ok)) }
-    }
+    internal fun errorText(e: Exception): String = message(e)
 
     companion object {
-        /** How often the service box is fetched again while it updates (the web's 3 s). */
+        /** How often a box is fetched again while it changes (the web's 3 s). */
         const val POLL_MS = 3000L
     }
 }

@@ -96,7 +96,7 @@ class AdminRulesTest {
         assertEquals("\"plain\"", AdminRules.detailsText(JsonPrimitive("plain")))
         assertEquals("[1,2]", AdminRules.detailsText(Json.parseToJsonElement("[1, 2]")))
         assertEquals("2026-11-11 12:00:05", AdminRules.formatTime(1_794_398_405_000, TimeZone.UTC))
-        assertTrue("admin.ytdlp_update" in AdminRules.AUDIT_ACTIONS, "older audit rows can still be filtered by it")
+        assertTrue(AdminRules.AUDIT_ACTIONS.containsAll(EXTRA_AUDIT_ACTIONS), "the build's own actions are suggested too")
         assertTrue("auth.login" in AdminRules.AUDIT_ACTIONS)
         assertEquals(listOf("auth.login", "auth.login_failed", "auth.login_throttled", "auth.logout"), AdminRules.actionSuggestions("auth.log"))
         assertEquals(emptyList(), AdminRules.actionSuggestions(" "))

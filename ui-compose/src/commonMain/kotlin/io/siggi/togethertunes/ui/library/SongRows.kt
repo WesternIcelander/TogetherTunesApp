@@ -1,6 +1,5 @@
 package io.siggi.togethertunes.ui.library
 
-import io.siggi.togethertunes.shared.StoreBuild
 import io.siggi.togethertunes.ui.dnd.LocalAppDrag
 import io.siggi.togethertunes.ui.icons.TTIcon
 import io.siggi.togethertunes.shared.viewmodel.IconName
@@ -61,7 +60,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
-import io.siggi.togethertunes.shared.viewmodel.AddFromLinkViewModel
 import io.siggi.togethertunes.shared.viewmodel.LibraryListState
 import io.siggi.togethertunes.shared.viewmodel.LibraryRow
 import io.siggi.togethertunes.shared.viewmodel.Mods
@@ -281,25 +279,21 @@ internal fun SongHeaderActions(
     songState: SongInteractionState,
     songs: SongInteractions,
     wide: Boolean,
-    /** "+ Add from link" (shown while [LibraryListState.addLink] is set). */
-    onAddLink: () -> Unit = {},
+    /** The list's own action of this build ([ListExtraButtons]). */
+    onExtra: () -> Unit = {},
     /** "+ Upload files" (null: not shown; [LibraryListState.upload] and a file picker). */
     onUpload: (() -> Unit)? = null,
 ) {
     val select = !wide && state.rows.isNotEmpty()
-    val addLink = !StoreBuild.enabled && state.addLink != null
-    if (!songState.addAll && !select && !addLink && onUpload == null) return
+    val extra = hasListExtraButtons(state)
+    if (!songState.addAll && !select && !extra && onUpload == null) return
     FlowRow(
         Modifier.padding(top = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        if (addLink) {
-            // A captured label: a lambda without captures would be a singleton that R8 keeps in a store build.
-            val label = AddFromLinkViewModel.BUTTON
-            OutlinedButton(onClick = onAddLink, modifier = Modifier.testTag("list.addLink")) { Text(label) }
-        }
+        ListExtraButtons(state, onExtra)
         if (onUpload != null) {
             OutlinedButton(onClick = onUpload, modifier = Modifier.testTag("list.upload")) { Text(io.siggi.togethertunes.shared.viewmodel.UploadsViewModel.UPLOAD_FILES) }
         }

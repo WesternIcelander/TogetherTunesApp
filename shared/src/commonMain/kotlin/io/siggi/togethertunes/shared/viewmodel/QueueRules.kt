@@ -1,11 +1,9 @@
 package io.siggi.togethertunes.shared.viewmodel
 
-import io.siggi.togethertunes.shared.StoreBuild
 import io.siggi.togethertunes.shared.api.model.Actor
 import io.siggi.togethertunes.shared.api.model.ActorKind
 import io.siggi.togethertunes.shared.api.model.AutoplayStopped
 import io.siggi.togethertunes.shared.api.model.EntryStatus
-import io.siggi.togethertunes.shared.api.model.ItemSource
 import io.siggi.togethertunes.shared.api.model.PlayHistoryEntry
 import io.siggi.togethertunes.shared.api.model.PresentPerson
 import io.siggi.togethertunes.shared.api.model.QueueSection
@@ -81,21 +79,9 @@ fun canRemove(s: RoomState, e: WaitingEntry, actor: Actor?): Boolean {
     return you.canModerate || addedBy(e.addedBy, actor) || (s.room.controlMode == "open" && you.canRequest && you.identified)
 }
 
-/**
- * Whether a room entry gets Retry (`jobtext.ts` `canRetryEntry`): a failed entry fetched from a link, for the owner
- * and moderators, and for whoever requested it while they may still add links in the room. A failed upload never
- * does (its file isn't kept). Nor does anything in a store build (Retry fetches the link again; [StoreBuild]).
- */
-fun canRetryEntry(status: String, source: String?, canModerate: Boolean, mine: Boolean, canYoutube: Boolean): Boolean {
-    if (status != EntryStatus.FAILED || source != ItemSource.YOUTUBE || StoreBuild.enabled) return false
-    return canModerate || (mine && canYoutube)
-}
-
-/** Whether a failed entry may be fetched again (`canRetry`). */
-fun canRetry(s: RoomState, e: WaitingEntry, actor: Actor?): Boolean {
-    val you = s.room.you
-    return canRetryEntry(e.status, e.item.source, you.canModerate, addedBy(e.addedBy, actor), you.canYoutube)
-}
+/** Whether a failed entry may be fetched again (`canRetry`; [entryRetryAllowed]). */
+fun canRetry(s: RoomState, e: WaitingEntry, actor: Actor?): Boolean =
+    entryRetryAllowed(e.status, e.item, s.room.you, addedBy(e.addedBy, actor))
 
 /** The buttons of a queued entry's row (`entryButtons`). */
 fun entryButtons(s: RoomState, e: WaitingEntry, actor: Actor?): EntryButtons {

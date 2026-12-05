@@ -69,21 +69,24 @@ final class AppDragTests: XCTestCase {
         d.files.forEach { $0.close() }
     }
 
+    #if !APP_STORE
+    // Links dropped in from outside: full builds only (PLAN.md A12).
     func testLinksAndText() {
         let url = NSItemProvider(object: URL(string: "https://www.example.com/watch?v=abc")! as NSURL)
-        XCTAssertEqual(dropContentOf([url]), .link)
-        XCTAssertEqual((load([url]) as? Dropped.Link)?.url, "https://www.example.com/watch?v=abc")
+        XCTAssertEqual(dropContentOf([url]), .text)
+        XCTAssertEqual((load([url]) as? Dropped.Text)?.value, "https://www.example.com/watch?v=abc")
 
         let text = NSItemProvider(object: "  https://example.org/x  \n" as NSString)
-        XCTAssertEqual(dropContentOf([text]), .link)
-        XCTAssertEqual((load([text]) as? Dropped.Link)?.url, "https://example.org/x")
+        XCTAssertEqual(dropContentOf([text]), .text)
+        XCTAssertEqual((load([text]) as? Dropped.Text)?.value, "https://example.org/x")
 
         // Text that isn't a link: a Link without one ("That isn't a link." on the queue).
         let words = NSItemProvider(object: "just words" as NSString)
-        let d = load([words]) as? Dropped.Link
+        let d = load([words]) as? Dropped.Text
         XCTAssertNotNil(d)
-        XCTAssertNil(d?.url)
+        XCTAssertNil(d?.value)
     }
+    #endif
 
     func testNothingUsable() {
         let p = NSItemProvider()

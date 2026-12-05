@@ -89,18 +89,6 @@ fun classifyDefaults(e: NeedsClassificationException): ClassifyFields = classify
 fun classifyQuestion(what: String?): String =
     (if (!what.isNullOrEmpty()) "$what: w" else "W") + "hat kind of video is this? It needs a type before it goes into a library."
 
-/** What the page says before the lookup has named a stage (`LOOKUP_TEXT`). */
-const val LOOKUP_TEXT = "Looking up the video…"
-
-/**
- * The line shown while a link is looked up: the latest stage's text (or [LOOKUP_TEXT]) and the whole seconds
- * since it started, so it visibly moves when the lookup is quiet: "Reading the video page… 6 s" (`lookupText`).
- */
-fun lookupText(stageText: String?, elapsedMs: Double): String {
-    val s = max(0.0, floor(elapsedMs / 1000)).toLong()
-    return (if (!stageText.isNullOrEmpty()) stageText else LOOKUP_TEXT) + " " + s + " s"
-}
-
 const val CHOOSE_MEDIA_TYPE = "Choose a media type."
 const val CHOOSE_KIND = "Choose what kind of video this is."
 const val SHOW_NEEDS_NAME = "A show episode needs the show's name."
@@ -119,4 +107,22 @@ private fun wholeNumber(raw: String): Field {
     if (s.isEmpty()) return Field.Blank
     if (s.length > 7 || !s.all { it in '0'..'9' }) return Field.Invalid
     return Field.Value(s.toInt())
+}
+
+/** A choice of the media type picker. */
+data class MediaTypeOption(val type: String, val label: String)
+
+/** The media type question's texts (uploads' type question, the server's classify question). */
+object ClassifyTexts {
+    const val ADD = "Add"
+    const val CANCEL = "Cancel"
+    const val SHOW_NAME = "Show name"
+    const val SEASON = "Season"
+    const val SEASON_PLACEHOLDER = "none"
+    const val EPISODE = "Episode"
+    const val MEDIA_TYPE = "Media type"
+    const val CHOOSE = "Choose…"
+    const val ADD_TO_LIBRARY = "Add to library"
+    const val LEAVE_UNCATEGORIZED = "Leave uncategorized"
+    const val LEAVE_HINT = "Add it without a type for now"
 }

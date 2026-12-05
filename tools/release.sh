@@ -3,9 +3,11 @@
 #
 # Usage: tools/release.sh android|android-store|ios|ios-sideload|macos|android-key [options] [-h|--help]
 #
-# Store builds (PLAN.md A12, "Store builds without fetching from links"): what goes to the App Store / TestFlight
-# (ios) and to Google Play (android-store) is the store build, without the features that make the server fetch media
-# from another service; tools/store-scan.py checks each for their texts before it is handed out. The APK handed out
+# Store builds (PLAN.md A12, "Store builds with no trace of the link features"): what goes to the App Store /
+# TestFlight (ios) and to Google Play (android-store) is the store build, compiled without the features that make the
+# server fetch media from another service (shared's and ui-compose's src/linkFeatures/store/, the Swift files left out
+# by the AppStore configuration); tools/store-scan.py checks each for any trace of them (names, texts, server paths,
+# JSON fields) and this script refuses to produce or upload one that fails it. The APK handed out
 # (android), the sideload IPA (ios-sideload) and the Mac DMG (macos) are full builds.
 #
 #   android      the signed release APK handed out on GitHub (the full build; universal: one APK for every ABI) with
@@ -176,7 +178,8 @@ android_store() {
   fi
   release_checks
   cd "$APP_ROOT"
-  TOGETHERTUNES_ANDROID_SIGNING="$sf" ./gradlew :androidApp:bundleStore --console=plain
+  # The store source sets (PLAN.md A12); --rerun-tasks so nothing compiled for a full build is reused.
+  TOGETHERTUNES_ANDROID_SIGNING="$sf" ./gradlew :androidApp:bundleStore -Ptogethertunes.storeBuild=true --rerun-tasks --console=plain
   aab="androidApp/build/outputs/bundle/store/androidApp-store.aab"
   mapping="androidApp/build/outputs/mapping/store/mapping.txt"
   [ -f "$aab" ] || die "no bundle at $aab"
@@ -276,6 +279,10 @@ ios_release() {
   # The store build (the AppStore configuration, PLAN.md A12).
   archive TogetherTunes-iOS AppStore 'generic/platform=iOS' "$work/TogetherTunes.xcarchive"
   store_scan --absent "$work/TogetherTunes.xcarchive/Products/Applications/TogetherTunes.app"
+  # Only the app goes out: no dSYM inside the app.
+  if find "$work/TogetherTunes.xcarchive/Products/Applications/TogetherTunes.app" -name '*.dSYM' | grep -q .; then
+    die "the app holds a dSYM"
+  fi
   log "archived: $work/TogetherTunes.xcarchive"
   [ -n "$TEST" ] && { log "trial build: no upload"; return; }
   auth="$(asc_auth)"
@@ -288,6 +295,7 @@ ios_release() {
   xcodebuild -exportArchive -archivePath "$work/TogetherTunes.xcarchive" -exportPath "$work/export" \
     -exportOptionsPlist "$work/ExportOptions.plist" -allowProvisioningUpdates $auth
   if [ -n "$EXPORT_ONLY" ]; then
+    store_scan --absent "$work/export/"*.ipa
     cp "$work/export/"*.ipa "$OUT/$NAME.ipa"
     log "done: $OUT/$NAME.ipa (upload it with Transporter, or run without --export-only)"
   else

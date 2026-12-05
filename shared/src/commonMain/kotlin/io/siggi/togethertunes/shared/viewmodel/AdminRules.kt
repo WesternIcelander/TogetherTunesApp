@@ -366,8 +366,8 @@ object AdminRules {
     const val ONLY_THIS_ACTION = "Show only this action"
 
     /**
-     * Actions the server writes, offered as suggestions for the action filter (any text is accepted). The web's list
-     * minus the online video service's update action, whose name would name the service in the app's own strings.
+     * Actions the server writes, offered as suggestions for the action filter (any text is accepted): the web's list,
+     * with the build's own ([EXTRA_AUDIT_ACTIONS]).
      */
     val AUDIT_ACTIONS: List<String> = listOf(
         "account.register", "account.setup",
@@ -377,13 +377,12 @@ object AdminRules {
         "admin.role_created", "admin.role_deleted", "admin.role_permissions_set", "admin.role_updated",
         "admin.settings_changed",
         "admin.user_created", "admin.user_password_set", "admin.user_roles_set", "admin.user_updated",
-        "admin.ytdlp_update",
         "app.authorized",
         "auth.delete_failed", "auth.identity_linked", "auth.identity_unlinked", "auth.login", "auth.login_failed", "auth.login_throttled",
         "auth.logout", "auth.password_change_failed", "auth.password_changed", "auth.session_revoked",
         "auth.sessions_revoked", "auth.token",
         "guest.created", "guest.merged", "guest.renamed",
-        "item.deleted", "item.ingest_retried", "item.media_undone", "item.pinned", "item.purged", "item.trimmed", "item.unpinned",
+        "item.deleted", "item.media_undone", "item.pinned", "item.purged", "item.trimmed", "item.unpinned",
         "item.updated",
         "job.cancelled", "job.retried",
         "room.card_removed", "room.card_uploaded", "room.created", "room.deleted", "room.guest_banned", "room.guest_unbanned", "room.member_removed",
@@ -391,7 +390,7 @@ object AdminRules {
         "room.output_updated", "room.owner_transferred", "room.updated", "room.user_restricted",
         "room.user_restriction_lifted",
         "user.avatar_changed", "user.avatar_removed", "user.deleted", "user.purged",
-    ) // not-ui
+    ).plus(EXTRA_AUDIT_ACTIONS).sorted() // not-ui
 
     /** The action filter's suggestions for what is typed (prefix first, then the ones containing it). */
     fun actionSuggestions(typed: String, max: Int = 8): List<String> {

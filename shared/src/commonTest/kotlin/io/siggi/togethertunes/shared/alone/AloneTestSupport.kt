@@ -21,7 +21,6 @@ internal fun song(id: String, durationMs: Long = 60_000, status: String = "ready
     title = "Song $id",
     durationMs = durationMs,
     status = status,
-    source = "upload",
     audioUrl = if (status == "ready") "/media/$id/v/1/audio.m4a" else null,
 )
 

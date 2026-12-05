@@ -1,6 +1,5 @@
 package io.siggi.togethertunes.shared.viewmodel
 
-import io.siggi.togethertunes.shared.StoreBuild
 import io.siggi.togethertunes.shared.api.model.MediaType
 import io.siggi.togethertunes.shared.api.model.RoomState
 import kotlinx.serialization.json.Json
@@ -114,29 +113,17 @@ fun decodePayload(s: String?): DragPayload? {
 }
 
 /** What is being dragged over a target, from the drag's data types (all that is readable before the drop). */
-enum class DropContent { INTERNAL, FILES, LINK, NONE }
+enum class DropContent { INTERNAL, FILES, TEXT, NONE }
 
 /**
- * The drag's content from its data types (`dropContent`): ours first, then files, then links. The web's types are
+ * The drag's content from its data types (`dropContent`): ours first, then files, then text. The web's types are
  * [DRAG_TYPE], "Files", "text/uri-list" and "text/plain"; the platforms name theirs the same way.
  */
 fun dropContent(types: List<String>): DropContent = when {
     DRAG_TYPE in types -> DropContent.INTERNAL
     "Files" in types -> DropContent.FILES
-    "text/uri-list" in types || "text/plain" in types -> DropContent.LINK
+    "text/uri-list" in types || "text/plain" in types -> DropContent.TEXT
     else -> DropContent.NONE
-}
-
-private val LINK = Regex("^https?://\\S+$", RegexOption.IGNORE_CASE)
-
-/** The first http(s) link of a dropped `text/uri-list` (comments start with #) or plain text (`linkFromDrop`). */
-fun linkFromDrop(uriList: String, text: String): String? {
-    for (raw in (uriList + "\n" + text).split(Regex("\\r?\\n"))) {
-        val line = raw.trim()
-        if (line.isEmpty() || line.startsWith("#")) continue
-        if (LINK.matches(line)) return line
-    }
-    return null
 }
 
 // ---- Playlists as drop targets ----
@@ -200,8 +187,8 @@ fun queueShowsPosition(s: RoomState, p: DragPayload?): Boolean =
     p is DragPayload.Items && p.source == DragSource.QUEUE && canMoveQueue(s)
 
 /**
- * What a link or files dragged in from outside do on the queue (`queueExternalDrop`): a link is requested
- * (`queue.add {youtubeUrl}`, needs `you.canYoutube`), files are uploaded as requests in the room and then requested
+ * What text or files dragged in from outside do on the queue (`queueExternalDrop`): text as the build takes it
+ * ([extraQueueTextDrop]), files are uploaded as requests in the room and then requested
  * (`queue.add {uploadId}`, needs `you.canUpload`). Only for people the room knows and who aren't banned or timed out.
  * [DropContent.NONE]: the queue isn't a drop target for it. The server checks everything again.
  */
@@ -209,7 +196,7 @@ fun queueExternalDrop(s: RoomState, content: DropContent): DropContent {
     val you = s.room.you
     if (!you.identified || you.restriction != null) return DropContent.NONE
     return when (content) {
-        DropContent.LINK -> if (you.canYoutube && !StoreBuild.enabled) DropContent.LINK else DropContent.NONE
+        DropContent.TEXT -> if (extraQueueTextDrop(you)) DropContent.TEXT else DropContent.NONE
         DropContent.FILES -> if (you.canUpload) DropContent.FILES else DropContent.NONE
         else -> DropContent.NONE
     }
@@ -218,23 +205,10 @@ fun queueExternalDrop(s: RoomState, content: DropContent): DropContent {
 // ---- The library views as drop targets ----
 
 /**
- * Whether a library view takes a drag (`libraryAccepts`): files and links from outside (links not in a store build: they
- * open Add from link), nothing from inside the app.
+ * Whether a library view takes a drag (`libraryAccepts`): files from outside, text where the build takes it
+ * ([TEXT_DROPS]), nothing from inside the app.
  */
-fun libraryAccepts(content: DropContent): Boolean = content == DropContent.FILES || (content == DropContent.LINK && !StoreBuild.enabled)
-
-/**
- * What Add from link (opened by a link dropped on [t]) presets (`libraryLinkPreset`): All My Songs nothing (the server
- * asks for an uncategorized video's type as usual); Movies and Videos their type; Uncategorized Items "leave
- * uncategorized"; Shows the show fields. The dialog names the view.
- */
-fun libraryLinkPreset(t: LibraryTarget, url: String = ""): AddLinkOptions = when (t) {
-    LibraryTarget.SONGS -> AddLinkOptions(url = url, targetName = t.title)
-    LibraryTarget.MOVIES -> AddLinkOptions(url = url, targetName = t.title, mediaType = MediaType.MOVIE)
-    LibraryTarget.VIDEOS -> AddLinkOptions(url = url, targetName = t.title, mediaType = MediaType.VIDEO)
-    LibraryTarget.UNCATEGORIZED -> AddLinkOptions(url = url, targetName = t.title, mediaType = MediaType.UNCATEGORIZED)
-    LibraryTarget.SHOWS -> AddLinkOptions(url = url, targetName = t.title, showFields = true)
-}
+fun libraryAccepts(content: DropContent): Boolean = content == DropContent.FILES || (content == DropContent.TEXT && TEXT_DROPS)
 
 /** "1 song", "3 songs" dragged (the drag's label beside the pointer): the title for one, else the count. */
 fun dragLabel(titles: List<String>): String = if (titles.size == 1) titles[0] else songCount(titles.size)

@@ -19,7 +19,9 @@ struct NarrowFrameView: View {
             // The uploads' box above the mini player and the tab bar.
             .uploads(model, boxBottom: 130)
             .playlistDialogs(model)
+            #if !APP_STORE
             .addLinkDialogs(model)
+            #endif
             .leaveDialog(model)
             .personDialogs(model)
             .sheet(isPresented: $menuShown) {

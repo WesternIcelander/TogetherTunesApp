@@ -67,15 +67,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
-import io.siggi.togethertunes.shared.StoreBuild
 import io.siggi.togethertunes.shared.viewmodel.DropMode
 import io.siggi.togethertunes.shared.viewmodel.FrameViewModel.Companion as T
 import io.siggi.togethertunes.shared.viewmodel.IconName
 import io.siggi.togethertunes.shared.viewmodel.LibraryRow
-import io.siggi.togethertunes.shared.viewmodel.OnlineAction
-import io.siggi.togethertunes.shared.viewmodel.OnlineResults
-import io.siggi.togethertunes.shared.viewmodel.OnlineResultsState
-import io.siggi.togethertunes.shared.viewmodel.OnlineRow
 import io.siggi.togethertunes.shared.viewmodel.SearchDropViewModel
 import io.siggi.togethertunes.shared.viewmodel.SearchTexts
 import io.siggi.togethertunes.shared.viewmodel.SongEffect
@@ -172,42 +167,21 @@ fun SearchFieldWithDrop(
 @Composable
 fun SearchDropdown(drop: SearchDropViewModel, cover: CoverImage, wide: Boolean) {
     val s by drop.state.collectAsState()
-    val online by drop.online.state.collectAsState()
     val songs by drop.songs.state.collectAsState()
     Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
-        // Top: Search online in the library results (for those who may), "← Library results" in the online ones. A store
-        // build has no online search; the checks of StoreBuild let R8 drop its code and texts there.
-        if (StoreBuild.enabled) {
-            // No Search online.
-        } else if (s.mode == DropMode.ONLINE) {
-            TextButton(onClick = drop::backToLibrary, modifier = Modifier.padding(horizontal = 8.dp).testTag("search.drop.back")) {
-                Text(SearchTexts.LIBRARY_RESULTS)
-            }
-        } else if (s.canSearchOnline) {
-            OutlinedButton(onClick = drop::searchOnline, modifier = Modifier.padding(horizontal = 12.dp).testTag("search.drop.online")) {
-                Text(SearchTexts.SEARCH_ONLINE)
-            }
-        }
-        val status = if (s.mode == DropMode.LIBRARY) s.status else online.status
-        if (status.isNotEmpty()) Muted(status, Modifier.testTag("search.drop.status"))
+        // Top: the build's own buttons (another kind of results, and back from it).
+        SearchDropTop(drop, s)
         if (s.mode == DropMode.LIBRARY) {
+            if (s.status.isNotEmpty()) Muted(s.status, Modifier.testTag("search.drop.status"))
             for ((i, row) in s.rows.withIndex()) DropLibraryRow(drop, row, i, i == s.active, cover, wide)
-        } else if (!StoreBuild.enabled) {
-            for ((i, row) in online.rows.withIndex()) {
-                OnlineRowView(
-                    row, online, i == s.active, wide,
-                    onAct = { a -> drop.act(row, a) },
-                    onClick = { drop.online.click(row) },
-                    tag = "search.drop.online.$i",
-                )
+            val error = s.error ?: songs.error
+            val notice = songs.notice
+            when {
+                error != null -> SearchErrorText(error, "search.drop.error")
+                notice != null -> Muted(notice, Modifier.testTag("search.drop.notice"))
             }
-        }
-        val error = if (s.mode == DropMode.LIBRARY) s.error ?: songs.error else online.error
-        val notice = if (s.mode == DropMode.LIBRARY) songs.notice else online.notice
-        when {
-            error != null -> ErrorText(error, "search.drop.error")
-            s.mode == DropMode.ONLINE && online.noticeError && notice != null -> ErrorText(notice, "search.drop.error")
-            notice != null -> Muted(notice, Modifier.testTag("search.drop.notice"))
+        } else {
+            SearchDropExtraResults(drop, s, wide)
         }
         HorizontalDivider(Modifier.padding(top = 4.dp))
         TextButton(onClick = drop::seeAll, modifier = Modifier.padding(horizontal = 8.dp).testTag("search.drop.all")) { Text(SearchTexts.SEE_ALL) }
@@ -291,84 +265,13 @@ private fun DropSongMenu(drop: SearchDropViewModel, row: LibraryRow, wide: Boole
     }
 }
 
-/**
- * An online result: its still, title, "uploader · length", **Open in browser** and the actions ([state]'s, the
- * same for every row; Add to Queue disabled while it runs). [onClick] is a click on the row itself (a double-click
- * adds it where Add to Queue is shown).
- */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun OnlineRowView(
-    row: OnlineRow,
-    state: OnlineResultsState,
-    active: Boolean,
-    wide: Boolean,
-    onAct: (OnlineAction) -> Unit,
-    onClick: () -> Unit,
-    tag: String,
-) {
-    val uri = LocalUriHandler.current
-    val env = LocalItemToolsEnv.current
-    Row(
-        Modifier.fillMaxWidth()
-            .background(if (active) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface.copy(alpha = 0f))
-            .combinedClickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp)
-            .testTag(tag),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        env.thumbnail(row.thumbnail, Modifier.width(if (wide) 128.dp else 112.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(4.dp)))
-        Column(Modifier.weight(1f)) {
-            Text(row.title, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("$tag.title"))
-            if (row.detail.isNotEmpty()) {
-                Text(row.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("$tag.detail"))
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { openUrl(uri, row.url) }, modifier = Modifier.testTag("$tag.open")) { Text(row.preview) }
-                for (a in state.actions) {
-                    OutlinedButton(
-                        onClick = { onAct(a) },
-                        enabled = a != OnlineAction.ADD_TO_QUEUE || row.videoId !in state.busy,
-                        modifier = Modifier.testTag("$tag." + a.name.lowercase()),
-                    ) { Text(a.label) }
-                }
-            }
-        }
-    }
-}
-
-/**
- * The search screen's **Online results** section ([state] of [online]): the heading, "Searching online…" / "Nothing
- * found online." / the error (the server's, e.g. the hourly limit), the rows and what the last action did.
- */
-fun LazyListScope.onlineResultsItems(state: OnlineResultsState, online: OnlineResults, wide: Boolean) {
-    item(key = "online.title") {
-        Text(
-            SearchTexts.ONLINE_RESULTS,
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(start = if (wide) 8.dp else 16.dp, end = 16.dp, top = 24.dp, bottom = 4.dp)
-                .semantics { heading() }.testTag("online.title"),
-        )
-    }
-    if (state.status.isNotEmpty()) item(key = "online.status") { Muted(state.status, Modifier.testTag("online.status")) }
-    state.error?.let { e -> item(key = "online.error") { ErrorText(e, "online.error") } }
-    state.notice?.let { n ->
-        item(key = "online.notice") { if (state.noticeError) ErrorText(n, "online.notice") else Muted(n, Modifier.testTag("online.notice")) }
-    }
-    itemsIndexed(state.rows, key = { _, r -> "online:" + r.videoId }) { i, row ->
-        OnlineRowView(row, state, active = false, wide = wide, onAct = { a -> online.act(row, a) }, onClick = { online.click(row) }, tag = "online.row.$i")
-    }
-}
-
-@Composable
-private fun ErrorText(text: String, tag: String) {
+internal fun SearchErrorText(text: String, tag: String) {
     Text(text, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag(tag))
 }
 
-private fun openUrl(uri: UriHandler, url: String) {
+internal fun openUrl(uri: UriHandler, url: String) {
     try {
         uri.openUri(url)
     } catch (_: Exception) {

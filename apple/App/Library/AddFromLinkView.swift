@@ -7,6 +7,7 @@ import SwiftUI
 // server asks for a type, the "Media type" sheet comes over it: the question naming the link, the types (a checkmark
 // list on iOS, radio buttons on the Mac), the show fields for a show episode, Leave uncategorized, Cancel and Add to
 // library. Alerts can't hold several fields or a status line, so both are sheets (forms).
+// Full builds only (PLAN.md A12): the AppStore configuration leaves this file out (project.yml).
 
 /// The Add from link texts (shared).
 let AT = AddFromLinkViewModel.companion
@@ -48,20 +49,13 @@ extension View {
     /// The Add from link sheet (and the classify sheet over it) of the frame's view model.
     @ViewBuilder
     func addLinkDialogs(_ model: FrameModel) -> some View {
-        #if APP_STORE
-        // A store build has no Add from link (PLAN.md A12; StoreBuild in shared): the sheets aren't compiled in.
-        self
-        #else
         if let addLink = model.addLink {
             modifier(AddLinkDialogsModifier(model: addLink))
         } else {
             self
         }
-        #endif
     }
 }
-
-#if !APP_STORE
 
 private struct AddLinkDialogsModifier: ViewModifier {
     @ObservedObject var model: AddLinkModel
@@ -191,116 +185,5 @@ private struct ClassifySheet: View {
                 }
             }
         }
-    }
-}
-#endif
-
-/// One media type: a checkmark row on iOS, a radio button on the Mac (none chosen is the web's "Choose…"). Also the item page's classify sheet.
-struct TypeRow: View {
-    let label: String
-    let selected: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack {
-                #if os(macOS)
-                Image(systemName: selected ? "largecircle.fill.circle" : "circle")
-                    .foregroundColor(selected ? .accentColor : .secondary)
-                Text(label)
-                Spacer()
-                #else
-                Text(label).foregroundColor(.primary)
-                Spacer()
-                if selected {
-                    Image(systemName: "checkmark").foregroundColor(.accentColor)
-                }
-                #endif
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-}
-
-/// Show name, season ("none" when empty) and episode.
-struct ShowFieldsSection: View {
-    let prefix: String
-    let name: Binding<String>
-    let season: Binding<String>
-    let episode: Binding<String>
-
-    var body: some View {
-        Section {
-            TextField(AT.SHOW_NAME, text: name)
-                .accessibilityIdentifier(prefix + ".showName")
-            TextField(AT.SEASON, text: season, prompt: Text(AT.SEASON_PLACEHOLDER))
-                #if os(iOS)
-                .keyboardType(.numberPad)
-                #endif
-                .accessibilityIdentifier(prefix + ".season")
-            TextField(AT.EPISODE, text: episode)
-                #if os(iOS)
-                .keyboardType(.numberPad)
-                #endif
-                .accessibilityIdentifier(prefix + ".episode")
-        }
-    }
-}
-
-// ---- The dialog's frame ----
-
-/// A sheet's frame: iOS a navigation bar with the title, Cancel and the OK button; the Mac the title above the form
-/// and the buttons under it (Escape cancels, Return presses OK).
-struct DialogContainer<Content: View>: View {
-    let title: String
-    /// nil: only Cancel (e.g. a list whose rows act).
-    let okLabel: String?
-    let okEnabled: Bool
-    let okId: String
-    let cancelId: String
-    let onOK: () -> Void
-    let onCancel: () -> Void
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        #if os(iOS)
-        NavigationView {
-            content()
-                .navigationTitle(title)
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button(AT.CANCEL, action: onCancel).accessibilityIdentifier(cancelId)
-                    }
-                    ToolbarItem(placement: .confirmationAction) {
-                        if let okLabel {
-                            Button(okLabel, action: onOK).disabled(!okEnabled).accessibilityIdentifier(okId)
-                        }
-                    }
-                }
-        }
-        .navigationViewStyle(.stack)
-        #else
-        VStack(alignment: .leading, spacing: 0) {
-            Text(title).font(.headline).padding([.top, .horizontal], 20)
-            content().formStyle(.grouped)
-            HStack {
-                Spacer()
-                Button(AT.CANCEL, action: onCancel)
-                    .keyboardShortcut(.cancelAction)
-                    .accessibilityIdentifier(cancelId)
-                if let okLabel {
-                    Button(okLabel, action: onOK)
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(!okEnabled)
-                        .accessibilityIdentifier(okId)
-                }
-            }
-            .padding([.bottom, .horizontal], 20)
-        }
-        .frame(minWidth: 440, idealWidth: 480, minHeight: 300)
-        #endif
     }
 }

@@ -1,6 +1,5 @@
 package io.siggi.togethertunes.ui.frame
 
-import io.siggi.togethertunes.shared.StoreBuild
 import io.siggi.togethertunes.ui.icons.AppLogo
 import androidx.compose.runtime.CompositionLocalProvider
 import io.siggi.togethertunes.ui.LocalPlayingSong
@@ -109,7 +108,7 @@ import io.siggi.togethertunes.ui.library.ItemPageScreen
 import io.siggi.togethertunes.ui.rooms.ManageRoomScreen
 import io.siggi.togethertunes.ui.library.LibraryListScreen
 import io.siggi.togethertunes.ui.library.LibraryPlaylistRow
-import io.siggi.togethertunes.ui.library.AddFromLinkDialogs
+import io.siggi.togethertunes.ui.library.FrameExtraDialogs
 import io.siggi.togethertunes.ui.library.UploadDialogs
 import io.siggi.togethertunes.ui.library.UploadsBox
 import io.siggi.togethertunes.ui.library.PlaylistDialogs
@@ -126,7 +125,7 @@ import io.siggi.togethertunes.ui.dnd.dropPart
 import io.siggi.togethertunes.ui.library.playlistItems
 import io.siggi.togethertunes.ui.library.rememberPlaylistReorder
 import io.siggi.togethertunes.ui.library.reorderContainer
-import io.siggi.togethertunes.shared.viewmodel.AddFromLinkViewModel
+import io.siggi.togethertunes.shared.viewmodel.FrameExtras
 import io.siggi.togethertunes.shared.viewmodel.PlaylistManager
 import androidx.compose.foundation.lazy.rememberLazyListState
 import io.siggi.togethertunes.shared.viewmodel.MobileTab
@@ -187,7 +186,7 @@ interface FrameActions {
     val playlists: PlaylistManager? get() = null
 
     /** The Add from link dialog (null: none). */
-    val addLink: AddFromLinkViewModel? get() = null
+    val frameExtras: FrameExtras? get() = null
 
     /** The room list and New Room (null: the sidebar's rooms only). */
     val rooms: RoomsViewModel? get() = null
@@ -268,7 +267,7 @@ fun frameActions(vm: FrameViewModel): FrameActions = object : FrameActions {
     override fun title(route: Route): String = vm.title(route)
     override fun isThisRoom(ref: String): Boolean = vm.isThisRoom(ref)
     override val playlists: PlaylistManager get() = vm.playlistManager
-    override val addLink: AddFromLinkViewModel? get() = vm.addLink
+    override val frameExtras: FrameExtras get() = vm.extras
     override val rooms: RoomsViewModel get() = vm.roomsList
     override fun leaveAnswer(choice: LeaveChoice?) = vm.leaveAnswer(choice)
     override val panel: RoomPanel get() = vm.panel
@@ -392,8 +391,7 @@ private fun WideFrameBody(
         }
     }
     PlaylistDialogs(state.sidebar.playlistDialog, actions.playlists)
-    // A store build has no Add from link (StoreBuild; R8 drops the dialog there).
-    if (!StoreBuild.enabled) AddFromLinkDialogs(actions.addLink)
+    FrameExtraDialogs(actions.frameExtras)
     UploadDialogs(actions.uploads)
     LeaveDialog(state.leave, actions::leaveAnswer)
     PersonDialogs(state.panel?.personDialog, actions.panel)

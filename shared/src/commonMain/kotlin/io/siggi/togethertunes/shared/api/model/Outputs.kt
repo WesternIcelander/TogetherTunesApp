@@ -68,16 +68,6 @@ data class ServerSwitches(
     val autoplay: AutoplayCaps = AutoplayCaps(),
 )
 
-/** The guests' capabilities on this server (`guests.enabled` off turns them all off). */
-@Serializable
-data class GuestSwitches(
-    val enabled: Boolean = true,
-    val canVote: Boolean = true,
-    val canRequestLibrary: Boolean = true,
-    val canUpload: Boolean = true,
-    val canYoutube: Boolean = true,
-)
-
 /** The QR overlay on this server; [videoOverlay]: the room owner may re-encode videos with it (null: an older server). */
 @Serializable
 data class OverlaySwitches(val enabled: Boolean = true, val videoOverlay: Boolean? = null)

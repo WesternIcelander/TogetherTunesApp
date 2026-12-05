@@ -141,10 +141,12 @@ val appleNotices = listOf("ios" to "iosArm64", "macos" to "macosArm64").map { (p
 }
 tasks.matching { it.name == "embedAndSignAppleFrameworkForXcode" }.configureEach { dependsOn(appleNotices) }
 
-// The store build (PLAN.md A12; io.siggi.togethertunes.shared.StoreBuild): `-Ptogethertunes.storeBuild=true` compiles
-// src/linkTexts/store/ (the link features' texts empty, StoreBuild on from the start) instead of src/linkTexts/full/.
-// Only the Apple apps' AppStore configuration sets it (apple/scripts/build-shared.sh); Android's store build type
-// removes the features with R8 instead, and the desktop has no store build.
+// The store build (PLAN.md A12, "Store builds with no trace of the link features"): `-Ptogethertunes.storeBuild=true`
+// compiles src/linkFeatures/store/ instead of src/linkFeatures/full/. The full source set holds everything of the
+// features that make the server fetch media from another service (their code, texts, server calls and JSON fields);
+// the store one only the neutral pieces common code needs, so a store build has nothing of them. The Apple apps'
+// AppStore configuration (apple/scripts/build-shared.sh) and the Google Play bundle (tools/release.sh android-store)
+// set it; every other build is full. The full build's own tests are in src/linkFeatures/fullTest/.
 val storeBuild: Boolean = providers.gradleProperty("togethertunes.storeBuild").orNull?.trim() == "true"
 
 // `:shared:recordWebTraces` reruns the web trace recorder (tools/webtraces/record.sh; it builds the
@@ -201,8 +203,8 @@ kotlin {
         // AppVersion (generateAppVersion).
         commonMain {
             kotlin.srcDir(generateAppVersion)
-            // The link features' texts (LinkTexts): empty in a store build of the Apple apps (StoreBuild).
-            kotlin.srcDir(if (storeBuild) "src/linkTexts/store/kotlin" else "src/linkTexts/full/kotlin")
+            // The link features (full) or the neutral stand-ins of a store build (store); see storeBuild above.
+            kotlin.srcDir(if (storeBuild) "src/linkFeatures/store/kotlin" else "src/linkFeatures/full/kotlin")
         }
         commonMain.dependencies {
             implementation(libs.kotlinx.coroutines.core)
@@ -252,6 +254,8 @@ kotlin {
         // WEB_TRACES_DIR for the trace replay helper (io.siggi.togethertunes.shared.webtraces).
         commonTest {
             kotlin.srcDir(generateWebTraceLocation)
+            // The link features' tests (full builds only).
+            if (!storeBuild) kotlin.srcDir("src/linkFeatures/fullTest/kotlin")
         }
     }
 }

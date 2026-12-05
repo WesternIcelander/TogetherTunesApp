@@ -1,0 +1,28 @@
+-- stored_item without the two columns migration 1 used to make (PLAN.md A12, "Store builds with no trace of the link
+-- features"): nothing offline needs them. The table is made again with only the columns that stay, so a database
+-- made by the old migration 1 and one made by the new one end up the same.
+CREATE TABLE stored_item_new (
+    id TEXT NOT NULL PRIMARY KEY,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    artist TEXT,
+    album TEXT,
+    duration_ms INTEGER,
+    status TEXT NOT NULL,
+    present_as_audio INTEGER NOT NULL DEFAULT 0,
+    media_type TEXT NOT NULL,
+    show_name TEXT,
+    show_season INTEGER,
+    show_episode INTEGER,
+    media_version INTEGER NOT NULL DEFAULT 0
+);
+
+INSERT INTO stored_item_new(id, kind, title, artist, album, duration_ms, status, present_as_audio, media_type, show_name,
+    show_season, show_episode, media_version)
+SELECT id, kind, title, artist, album, duration_ms, status, present_as_audio, media_type, show_name, show_season,
+    show_episode, media_version
+FROM stored_item;
+
+DROP TABLE stored_item;
+
+ALTER TABLE stored_item_new RENAME TO stored_item;

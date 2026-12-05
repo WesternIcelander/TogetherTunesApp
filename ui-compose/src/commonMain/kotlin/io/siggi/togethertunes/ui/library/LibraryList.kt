@@ -1,6 +1,5 @@
 package io.siggi.togethertunes.ui.library
 
-import io.siggi.togethertunes.shared.StoreBuild
 import io.siggi.togethertunes.shared.viewmodel.DropTarget
 import io.siggi.togethertunes.ui.dnd.LocalAppDrag
 import io.siggi.togethertunes.ui.dnd.dropPart
@@ -94,8 +93,8 @@ interface LibraryListActions {
     /** The titles of what a drag starting on [key] carries. */
     fun dragTitles(key: String): List<String> = emptyList()
 
-    /** "+ Add from link". */
-    fun addFromLink() = Unit
+    /** The list's own action of this build (its header button). */
+    fun extraAction() = Unit
 
     /** "+ Upload files": the picked [files]. */
     fun uploadFiles(files: List<io.siggi.togethertunes.shared.upload.UploadSource>) = Unit
@@ -125,7 +124,7 @@ fun libraryListActions(vm: LibraryListViewModel, navigate: (Route) -> Unit): Lib
     override fun dragPayload(key: String) = vm.dragPayload(key)
     override fun dragLinks(key: String): List<String> = vm.dragLinks(key)
     override fun dragTitles(key: String): List<String> = vm.dragTitles(key)
-    override fun addFromLink() = vm.addFromLink()
+    override fun extraAction() = listExtraAction(vm)
     override fun uploadFiles(files: List<io.siggi.togethertunes.shared.upload.UploadSource>) = vm.uploadFiles(files)
     override val availableOffline: StateFlow<OfflineToggle?> get() = vm.availableOffline
     override val offlineItems: StateFlow<Map<String, OfflineItemStatus>> get() = vm.offlineItems
@@ -155,8 +154,7 @@ fun LibraryListScreen(vm: LibraryListViewModel, navigate: (Route) -> Unit, cover
     val state by vm.state.collectAsState()
     val songState by vm.songs.state.collectAsState()
     // The search screen's Online results section.
-    val online = vm.online
-    val onlineState = online?.state?.collectAsState()?.value
+    val extraItems = rememberListExtraItems(vm, wide = true)
     // Remembered: a new actions object would make every row recompose (the rows' lambdas capture it).
     val actions = remember(vm, navigate) { libraryListActions(vm, navigate) }
     val list = rememberLazyListState()
@@ -177,7 +175,7 @@ fun LibraryListScreen(vm: LibraryListViewModel, navigate: (Route) -> Unit, cover
                 val stacked = maxWidth < STACKED_HEADER_BELOW
                 item(key = "list.header") { ListHeader(state, actions, cover, wide = true, showTitle = true, songState, stacked) }
                 libraryListItems(state, actions, cover, wide = true, songState, reorder, columns)
-                if (!StoreBuild.enabled && online != null && onlineState != null && online.allowed) onlineResultsItems(onlineState, online, wide = true)
+                extraItems()
             }
         }
         SongSelectionBar(songState, vm.songs)
@@ -337,7 +335,7 @@ private fun ListHeaderText(state: LibraryListState, actions: LibraryListActions,
         }
         val picker = LocalFilePicker.current
         val onUpload: (() -> Unit)? = if (state.upload != null && picker != null) ({ picker.pick { actions.uploadFiles(it) } }) else null
-        actions.songs?.let { s -> SongHeaderActions(state, songs, s, wide, onAddLink = actions::addFromLink, onUpload = onUpload) }
+        actions.songs?.let { s -> SongHeaderActions(state, songs, s, wide, onExtra = actions::extraAction, onUpload = onUpload) }
         actions.availableOffline?.collectAsState()?.value?.let { OfflineSwitch(it, actions) }
     }
 }

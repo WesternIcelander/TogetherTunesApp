@@ -1,6 +1,5 @@
 package io.siggi.togethertunes.shared.viewmodel
 
-import io.siggi.togethertunes.shared.StoreBuild
 import io.siggi.togethertunes.shared.api.model.ItemLink
 import io.siggi.togethertunes.shared.frame.QueueOutcome
 import io.siggi.togethertunes.shared.api.model.QueueSection
@@ -177,16 +176,12 @@ sealed class SongMenuEntry {
     data class Queue(val itemId: String, override val label: String) : SongMenuEntry()
 
     /** An external link, opened in the system browser. */
-    data class OpenUrl(val url: String, override val label: String) : SongMenuEntry()
-
-    /** Find a music video… (no linked video yet). */
-    data object FindVideo : SongMenuEntry() {
-        override val label: String get() = if (StoreBuild.enabled) "" else FIND_VIDEO
+    data class OpenUrl(val url: String, override val label: String) : SongMenuEntry() {
+        override val withoutRoom: Boolean get() = true
     }
 
-    companion object {
-        const val FIND_VIDEO = LinkTexts.FIND_A_MUSIC_VIDEO
-    }
+    /** The entry stays in the menu without a room open here (it doesn't add to a queue). */
+    open val withoutRoom: Boolean get() = false
 }
 
 /** The link types of [ItemLink.type]. */
@@ -232,10 +227,10 @@ fun externalText(url: String?, label: String?): String {
 /**
  * The song menu's entries from its linked media (`links.ts`): each music or lyric video (in a room "Add Music
  * Video to Queue" as a request; alone "Play Music Video now" and "Add Music Video to Queue"), numbered when
- * there are several of a type; each external link "Open <label or host>". Without a music or lyric video,
- * signed-in users who may import links ([importLinks]: `library.youtube`) get Find a music video….
+ * there are several of a type; each external link "Open <label or host>". Without a music or lyric video, signed-in
+ * users get [extras] (the build's own entries).
  */
-fun linkMenuEntries(links: List<ItemLink>, alone: Boolean, signedIn: Boolean, importLinks: Boolean): List<SongMenuEntry> {
+fun linkMenuEntries(links: List<ItemLink>, alone: Boolean, signedIn: Boolean, extras: List<SongMenuEntry>): List<SongMenuEntry> {
     val out = mutableListOf<SongMenuEntry>()
     val names = linkNames(links)
     var videos = 0
@@ -254,28 +249,28 @@ fun linkMenuEntries(links: List<ItemLink>, alone: Boolean, signedIn: Boolean, im
             out += SongMenuEntry.Request(item.id, "Add $name to Queue")
         }
     }
-    if (videos == 0 && signedIn && importLinks && !StoreBuild.enabled) out += SongMenuEntry.FindVideo
+    if (videos == 0 && signedIn) out += extras
     return out
 }
 
 /**
  * The whole song menu (`interactions.ts` `songMenuEntries`): the song's own adds ([songMenu]), then its linked
  * media ([linkMenuEntries]), then the rest of the song's own entries. Without a room the video entries are
- * left out (there is nothing to add them to); the external links and Find a music video… stay.
+ * left out (there is nothing to add them to); the external links and the build's own entries stay.
  */
 fun songMenuEntries(
     room: Boolean,
     alone: Boolean,
     place: SongPlace,
     signedIn: Boolean,
-    importLinks: Boolean,
+    extras: List<SongMenuEntry>,
     links: List<ItemLink>,
     share: Boolean = false,
 ): List<SongMenuEntry> {
     val own = songMenu(room, alone, place, share).map { SongMenuEntry.Song(it) }
     val adds = own.takeWhile { it.action == SongAction.REQUEST || it.action == SongAction.PLAY_NOW || it.action == SongAction.QUEUE }
     val rest = own.drop(adds.size)
-    val linked = linkMenuEntries(links, alone, signedIn, importLinks)
-        .filter { room || it is SongMenuEntry.OpenUrl || it is SongMenuEntry.FindVideo }
+    val linked = linkMenuEntries(links, alone, signedIn, extras)
+        .filter { room || it.withoutRoom }
     return adds + linked + rest
 }

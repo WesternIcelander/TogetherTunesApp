@@ -41,7 +41,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import io.siggi.togethertunes.shared.StoreBuild
 import io.siggi.togethertunes.shared.upload.UploadSource
 import io.siggi.togethertunes.shared.viewmodel.AdminCardsViewModel
 import io.siggi.togethertunes.shared.viewmodel.AdminFontsViewModel
@@ -54,7 +53,7 @@ import io.siggi.togethertunes.shared.viewmodel.SettingFieldView
 import io.siggi.togethertunes.ui.ServerImage
 
 // Administration's server half (the web's `admin.ts` Settings, Fonts and Card images tabs), drawn from the shared view
-// models with Material 3 controls: the storage and online video service boxes above the server settings form, the card
+// models with Material 3 controls: the storage box (and the build's own boxes) above the server settings form, the card
 // fonts, and the custom card images. Files are picked with the platform's picker ([LocalAdminFilePicker]).
 
 /** What Administration's pickers pick. */
@@ -76,7 +75,7 @@ val LocalAdminFilePicker = staticCompositionLocalOf<AdminFilePicker?> { null }
 
 // ---- Settings ----
 
-/** Settings: the storage box, the note without personal data removal, the online video service box, then the form. */
+/** Settings: the storage box, the note without personal data removal, the build's own boxes, then the form. */
 @Composable
 internal fun SettingsSection(vm: AdminSettingsViewModel, wide: Boolean) {
     DisposableEffect(vm) {
@@ -94,8 +93,7 @@ internal fun SettingsSection(vm: AdminSettingsViewModel, wide: Boolean) {
         s.storageWarning?.let { ErrorLine(it, "admin.storage.warning") }
         s.cleaningNote?.let { Muted(it, "admin.settings.cleaning") }
 
-        // A store build has no online video service box (StoreBuild; R8 drops it there).
-        if (!StoreBuild.enabled && s.serviceShown) ServiceBox(vm)
+        AdminSettingsExtraBoxes(vm)
 
         SectionTitle(R.SETTINGS_TITLE)
         for ((i, g) in s.groups.withIndex()) {
@@ -176,35 +174,6 @@ private fun SettingInput(vm: AdminSettingsViewModel, f: SettingFieldView, tag: S
 @Composable
 private fun NumberField(value: String, onChange: (String) -> Unit, tag: String, modifier: Modifier) {
     OutlinedTextField(value = value, onValueChange = onChange, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = modifier.testTag(tag))
-}
-
-/** The online video service box. */
-@Composable
-private fun ServiceBox(vm: AdminSettingsViewModel) {
-    val s by vm.state.collectAsState()
-    val b = s.service
-    OutlinedCard(Modifier.fillMaxWidth().testTag("admin.service")) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SectionTitle(R.SERVICE_TITLE)
-            Muted(R.SERVICE_INTRO)
-            Text(b.status, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("admin.service.status"))
-            for ((i, v) in b.versions.withIndex()) Small("• $v", "admin.service.version.$i")
-            b.provider?.let { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("admin.service.provider")) }
-            b.lastUpdate?.let {
-                if (b.lastUpdateWarning) ErrorLine(it, "admin.service.last") else Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("admin.service.last"))
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                OutlinedButton(onClick = vm::updateService, enabled = b.canUpdate && !b.busy, modifier = Modifier.testTag("admin.service.update")) { Text(R.UPDATE_NOW) }
-                OutlinedButton(onClick = vm::showServiceLog, enabled = b.canShowLog && !b.busy, modifier = Modifier.testTag("admin.service.log")) { Text(R.SHOW_LOG) }
-                OutlinedButton(onClick = vm::testService, enabled = !b.busy, modifier = Modifier.testTag("admin.service.test")) { Text(R.TEST_CONNECTION) }
-            }
-            b.result?.let {
-                if (b.resultOk) Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("admin.service.result")) else ErrorLine(it, "admin.service.result")
-            }
-            b.log?.let { LogText(it, "admin.service.logText") }
-            b.error?.let { ErrorLine(it, "admin.service.error") }
-        }
-    }
 }
 
 /** A log in a monospace box that scrolls sideways. */

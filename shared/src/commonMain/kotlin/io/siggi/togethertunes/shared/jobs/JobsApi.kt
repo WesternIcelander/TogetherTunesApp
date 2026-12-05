@@ -24,21 +24,6 @@ object JobListState {
     const val DONE = "done"
 }
 
-/** A job row's item. */
-@Serializable
-data class JobItem(
-    val id: String,
-    /** `audio` or `video`. */
-    val kind: String = "",
-    val title: String = "",
-    val artist: String? = null,
-    /** [io.siggi.togethertunes.shared.api.model.ItemSource]. */
-    val source: String = "",
-    /** [io.siggi.togethertunes.shared.api.model.ItemStatus]. */
-    val status: String = "",
-    val error: String? = null,
-)
-
 /** One row of the jobs lists (`JobRow`). */
 @Serializable
 data class JobRow(

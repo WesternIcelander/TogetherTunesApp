@@ -38,7 +38,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.siggi.togethertunes.shared.upload.UploadSource
-import io.siggi.togethertunes.shared.viewmodel.AddFromLinkViewModel
+import io.siggi.togethertunes.shared.viewmodel.ClassifyTexts
 import io.siggi.togethertunes.shared.viewmodel.EpisodesQuestion
 import io.siggi.togethertunes.shared.viewmodel.UploadBatchState
 import io.siggi.togethertunes.shared.viewmodel.UploadTypeQuestion
@@ -163,7 +163,7 @@ private fun TypeDialog(q: UploadTypeQuestion, vm: UploadsViewModel) {
             Row {
                 if (q.allowLeave) {
                     TextButton(onClick = vm::leaveUncategorized, modifier = Modifier.testTag("uploadType.leave")) {
-                        Text(AddFromLinkViewModel.LEAVE_UNCATEGORIZED)
+                        Text(ClassifyTexts.LEAVE_UNCATEGORIZED)
                     }
                 }
                 TextButton(onClick = vm::cancelType, modifier = Modifier.testTag("uploadType.cancel")) { Text(U.CANCEL) }
@@ -197,7 +197,7 @@ private fun EpisodesDialog(e: EpisodesQuestion, vm: UploadsViewModel) {
                         OutlinedTextField(
                             value = r.showName,
                             onValueChange = { vm.setEpisodeShowName(i, it.take(300)) },
-                            label = { Text(AddFromLinkViewModel.SHOW_NAME) },
+                            label = { Text(ClassifyTexts.SHOW_NAME) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth().testTag("episodes.row.$i.showName"),
                         )
@@ -205,8 +205,8 @@ private fun EpisodesDialog(e: EpisodesQuestion, vm: UploadsViewModel) {
                             OutlinedTextField(
                                 value = r.season,
                                 onValueChange = { vm.setEpisodeSeason(i, it) },
-                                label = { Text(AddFromLinkViewModel.SEASON) },
-                                placeholder = { Text(AddFromLinkViewModel.SEASON_PLACEHOLDER) },
+                                label = { Text(ClassifyTexts.SEASON) },
+                                placeholder = { Text(ClassifyTexts.SEASON_PLACEHOLDER) },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 modifier = Modifier.weight(1f).testTag("episodes.row.$i.season"),
@@ -214,7 +214,7 @@ private fun EpisodesDialog(e: EpisodesQuestion, vm: UploadsViewModel) {
                             OutlinedTextField(
                                 value = r.episode,
                                 onValueChange = { vm.setEpisodeNumber(i, it) },
-                                label = { Text(AddFromLinkViewModel.EPISODE) },
+                                label = { Text(ClassifyTexts.EPISODE) },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 modifier = Modifier.weight(1f).testTag("episodes.row.$i.episode"),

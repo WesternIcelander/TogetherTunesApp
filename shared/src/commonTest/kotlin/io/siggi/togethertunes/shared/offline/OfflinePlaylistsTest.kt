@@ -75,10 +75,10 @@ class OfflinePlaylistsTest {
     private fun bytes(n: Int, seed: Int = 7) = ByteArray(n) { ((it * 31 + seed) and 0xff).toByte() }
 
     private fun song(id: String, version: Int = 1, status: String = ItemStatus.READY) =
-        ItemSummary(id = id, kind = ItemKind.AUDIO, title = id, source = "upload", status = status, mediaType = MediaType.AUDIO, mediaVersion = version)
+        ItemSummary(id = id, kind = ItemKind.AUDIO, title = id, status = status, mediaType = MediaType.AUDIO, mediaVersion = version)
 
     private fun video(id: String, version: Int = 1) =
-        ItemSummary(id = id, kind = ItemKind.VIDEO, title = id, source = "upload", status = ItemStatus.READY, mediaType = MediaType.MUSIC_VIDEO, mediaVersion = version)
+        ItemSummary(id = id, kind = ItemKind.VIDEO, title = id, status = ItemStatus.READY, mediaType = MediaType.MUSIC_VIDEO, mediaVersion = version)
 
     /** The server has [item]'s files (audio, cover, and the video of a video item) at its version. */
     private fun Env.serve(item: ItemSummary, seed: Int = 1) {

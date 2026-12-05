@@ -364,11 +364,11 @@ private struct ItemReadyPage: View {
             }
             #if !APP_STORE
             // A store build shows nothing of an item's origin (PLAN.md A12).
-            if let source = s.sourceUrl, let url = URL(string: source) {
+            if let source = s.extras.sourceUrl, let url = URL(string: source) {
                 Button {
                     openURL(url)
                 } label: {
-                    Label(IT.OPEN_IN_BROWSER, systemImage: "safari")
+                    Label(ItemPageExtrasKt.OPEN_IN_BROWSER, systemImage: "safari")
                 }
                 .accessibilityIdentifier("item.openInBrowser")
             }
@@ -433,7 +433,7 @@ private struct ItemEditSection: View {
                 .accessibilityIdentifier("item.edit.mediaType")
                 if e.mediaType == MediaType.shared.SHOW {
                     field(IT.SHOW_NAME, "showName", { $0.edit?.showName ?? "" }, { $0.setShowName(v: $1) })
-                    field(IT.SEASON, "season", { $0.edit?.season ?? "" }, { $0.setSeason(v: $1) }, prompt: AT.SEASON_PLACEHOLDER, number: true)
+                    field(IT.SEASON, "season", { $0.edit?.season ?? "" }, { $0.setSeason(v: $1) }, prompt: CT.SEASON_PLACEHOLDER, number: true)
                     field(IT.EPISODE, "episode", { $0.edit?.episode ?? "" }, { $0.setEpisode(v: $1) }, number: true)
                 }
             }

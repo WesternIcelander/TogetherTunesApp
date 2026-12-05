@@ -1,6 +1,6 @@
 package io.siggi.togethertunes.shared.viewmodel
 
-import io.siggi.togethertunes.shared.StoreBuild
+import io.siggi.togethertunes.shared.ExtraApis
 import io.siggi.togethertunes.shared.alone.mediaUrl
 import io.siggi.togethertunes.shared.api.ApiException
 import io.siggi.togethertunes.shared.api.NeedsClassificationException
@@ -51,8 +51,7 @@ import kotlin.time.Instant
 // episodes), paging, and the "Loading…" / empty / failed + Try again states, with the web's texts. The song
 // interactions (clicks, double-click, multi-select, the song menu, Add All) are [LibraryListViewModel.songs]
 // (SongInteractions); an own playlist's rows move in its own order ([LibraryListViewModel.moveEntries]); the
-// sidebar's playlist management is PlaylistManager. "+ Add from link" ([LibraryListState.addLink]) opens the frame's
-// AddFromLinkViewModel.
+// sidebar's playlist management is PlaylistManager.
 // Edits of an own playlist (and Liked Songs) show at once (the web's `playlistedit.ts`, library/PlaylistEdits.kt): an
 // add ([LibraryListViewModel.addEntries], one change for several songs), a move or a remove changes the rows straight
 // away and is sent with the hash the list should have afterwards; on a match nothing more happens, otherwise the
@@ -162,11 +161,8 @@ data class LibraryListState(
     val othersPlaylist: Boolean = false,
     /** An own playlist (or Liked Songs) shown in its own order (# ascending): its rows drag into a new order. */
     val ownPlaylist: Boolean = false,
-    /**
-     * "+ Add from link" shows (All My Songs, an own playlist or Liked Songs, for people who may import links), and
-     * where it adds; null: no button.
-     */
-    val addLink: AddLinkOptions? = null,
+    /** What only some builds' lists show. */
+    val extras: ListStateExtras = ListStateExtras(),
     /**
      * "+ Upload files" shows (the library views, an own playlist or Liked Songs, for people who may upload files), and
      * where the files go; null: no button.
@@ -244,6 +240,7 @@ class LibraryListViewModel(
     private val wallNowMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     /** The account's "Available offline" (null until its downloads start, or without offline storage). */
     private val offline: StateFlow<OfflinePlaylists?>? = null,
+    extraApis: ExtraApis = ExtraApis(),
 ) {
     private val list: String = listName(route)
     private val columns: List<SortColumn> = if (route is Route.Shows || route is Route.Show) emptyList() else sortableColumns(list)
@@ -261,14 +258,8 @@ class LibraryListViewModel(
         route, api, scope, host, { mutableState.value.rows }, nowMs, reload = { reload() }, removeEntry = { removeEntry(it) },
     )
 
-    /**
-     * The search screen's **Online results** section (Route.Search with a query, for people who may search online):
-     * searched once per screen, not again when the list is sorted or loads again; null on the other lists.
-     */
-    val online: OnlineResults? = (route as? Route.Search)?.query?.takeIf { it.isNotEmpty() }?.let { _ ->
-        search?.let { OnlineResults(it, scope, host, ONLINE_PAGE_LIMIT, nowMs) }
-    }
-    private var onlineStarted = false
+    /** The list's parts only some builds have. */
+    val extras: LibraryListExtras = LibraryListExtras(this, scope, host, nowMs, extraApis)
 
     private var job: Job? = null
 
@@ -287,13 +278,13 @@ class LibraryListViewModel(
 
     private var offlineJob: Job? = null
 
-    /** Where "+ Add from link" adds on this list once loaded, before the account's rights are applied. */
-    private var addLinkTarget: AddLinkOptions? = null
-
     /** Where "+ Upload files" uploads on this list once loaded, before the account's rights are applied. */
-    private var uploadTarget: UploadTarget? = null
-    private var started = false
-    private var closed = false
+    internal var uploadTarget: UploadTarget? = null
+        private set
+    internal var started = false
+        private set
+    internal var closed = false
+        private set
     private var cursor: String? = null
 
     /** The loaded playlist (sorted here, not by the server). */
@@ -319,7 +310,7 @@ class LibraryListViewModel(
         if (started || closed) return
         started = true
         load()
-        startOnline()
+        extras.start()
         startOffline()
     }
 
@@ -500,7 +491,7 @@ class LibraryListViewModel(
         ed.shown.firstOrNull { it.itemId == id }?.let { return it.value.item }
         unknownAdded = true
         return ItemSummary(
-            id = id, kind = "audio", title = title ?: "…", source = "upload", status = ItemStatus.READY,
+            id = id, kind = "audio", title = title ?: "…", status = ItemStatus.READY,
             mediaType = MediaType.AUDIO,
         )
     }
@@ -608,30 +599,21 @@ class LibraryListViewModel(
         songs.rowsChanged()
     }
 
-    /** "+ Add from link": opens the frame's Add from link dialog for this list. */
-    fun addFromLink() {
-        val target = mutableState.value.addLink ?: return
-        if (!closed) host?.addFromLink(target)
-    }
-
     /** "+ Upload files": uploads the picked [files] to this list's target (the frame's uploads box shows them). */
     fun uploadFiles(files: List<io.siggi.togethertunes.shared.upload.UploadSource>) {
         val target = mutableState.value.upload ?: return
         if (!closed && files.isNotEmpty()) host?.upload(target, files)
     }
 
-    /** The account's rights may have changed (they loaded): "+ Add from link" and "+ Upload files" show or go. */
+    /** The account's rights may have changed (they loaded): "+ Upload files" (and the build's own parts) show or go. */
     fun hostChanged() {
         if (closed) return
-        online?.hostChanged()
-        startOnline()
-        val shown = addLinkShown()
-        if (mutableState.value.addLink != shown) mutableState.value = mutableState.value.copy(addLink = shown)
+        extras.hostChanged()
+        val shown = extras.state()
+        if (mutableState.value.extras != shown) mutableState.value = mutableState.value.copy(extras = shown)
         val up = uploadShown()
         if (mutableState.value.upload != up) mutableState.value = mutableState.value.copy(upload = up)
     }
-
-    private fun addLinkShown(): AddLinkOptions? = addLinkTarget?.takeIf { host?.canAddFromLink == true }
 
     private fun uploadShown(): UploadTarget? = uploadTarget?.takeIf { host?.canUpload == true }
 
@@ -708,15 +690,7 @@ class LibraryListViewModel(
         offlineJob?.cancel()
         offlineJob = null
         songs.close()
-        online?.close()
-    }
-
-    /** The online section searches once, as soon as the person is known to be allowed to. */
-    private fun startOnline() {
-        val o = online ?: return
-        if (onlineStarted || closed || !started || !o.allowed) return
-        onlineStarted = true
-        o.search((route as Route.Search).query)
+        extras.close()
     }
 
     /** Route.Search's query, or null on the other lists. */
@@ -793,11 +767,10 @@ class LibraryListViewModel(
             paged != null -> {
                 val page = api.libraryPage(paged.first, paged.second + mutableState.value.sort.params, null, PAGE_SIZE)
                 cursor = page.nextCursor
-                addLinkTarget = if (route is Route.Songs) AddLinkOptions() else null
                 uploadTarget = libraryTargetOf(route)?.let { UploadTarget.Library(it) }
                 mutableState.value = mutableState.value.copy(
                     load = ListLoad.READY,
-                    addLink = addLinkShown(),
+                    extras = extras.state(),
                     upload = uploadShown(),
                     summary = if (route is Route.Uncategorized) UNCATEGORIZED_SUMMARY else "",
                     sections = listOf(LibrarySection(null, entryRows(page.items, 0))),
@@ -873,7 +846,6 @@ class LibraryListViewModel(
     private fun showPlaylist(p: PlaylistWithEntries, own: Boolean, owner: String?) {
         playlist = p
         edits = if (own) PlaylistEdits(entriesOf(p), unique = p.builtin == PlaylistBuiltin.LIKES) else null
-        addLinkTarget = if (own) AddLinkOptions(playlistId = p.id) else null
         uploadTarget = if (own) UploadTarget.Playlist(p.id, p.name) else null
         songs.playlistLoaded(p.id, own, likes = p.builtin == PlaylistBuiltin.LIKES, entries = p.entries.size)
         mutableState.value = mutableState.value.copy(
@@ -883,10 +855,10 @@ class LibraryListViewModel(
             playlistHeader = true,
             coverUrl = coverOf(p),
             sections = listOf(LibrarySection(null, playlistRows(mutableState.value.sort))),
-            emptyText = if (own && !StoreBuild.enabled) EMPTY_OWN_PLAYLIST else EMPTY_PLAYLIST,
+            emptyText = if (own) EMPTY_OWN_PLAYLIST else EMPTY_PLAYLIST,
             othersPlaylist = !own,
             ownPlaylist = own,
-            addLink = addLinkShown(),
+            extras = extras.state(),
             upload = uploadShown(),
         )
     }
@@ -944,9 +916,7 @@ class LibraryListViewModel(
         /** A sortable heading's accessibility label (the web's `title="Sort by …"`), before the column's name. */
         const val SORT_BY = "Sort by "
         const val UNCATEGORIZED_SUMMARY = "Items in your library that have no type yet: open one to give it one."
-        const val EMPTY_SONGS = LinkTexts.EMPTY_SONGS
-        /** All My Songs' empty text in a store build (no Add from link). */
-        const val EMPTY_SONGS_STORE = "No songs or music videos in your library yet. Drop audio and video files here."
+        const val EMPTY_SONGS = EMPTY_SONGS_TEXT
         const val EMPTY_MOVIES = "No movies in your library yet. Drop video files here to add them."
         const val EMPTY_VIDEOS = "No videos in your library yet. Videos are clips and other videos that aren't music videos, " +
             "movies or shows: drop video files here to add them."
@@ -954,7 +924,7 @@ class LibraryListViewModel(
         const val NO_SHOWS = "No shows in your library yet. Episodes of a show are grouped here by show and season: " +
             "drop video files here to add them."
         const val NO_EPISODES = "No episodes of this show in your library."
-        const val EMPTY_OWN_PLAYLIST = LinkTexts.EMPTY_OWN_PLAYLIST
+        const val EMPTY_OWN_PLAYLIST = EMPTY_OWN_PLAYLIST_TEXT
         const val EMPTY_PLAYLIST = "This playlist is empty."
         const val ALREADY_LIKED = "Already in Liked Songs."
 
@@ -975,7 +945,7 @@ class LibraryListViewModel(
             is Route.Movies -> EMPTY_MOVIES
             is Route.Videos -> EMPTY_VIDEOS
             is Route.Uncategorized -> EMPTY_UNCATEGORIZED
-            else -> if (StoreBuild.enabled) EMPTY_SONGS_STORE else EMPTY_SONGS
+            else -> EMPTY_SONGS
         }
     }
 }
@@ -999,6 +969,7 @@ class LibraryLists(
     private val search: SearchApi? = null,
     /** The account's "Available offline" (null until its downloads start, or without offline storage). */
     private val offline: StateFlow<OfflinePlaylists?>? = null,
+    private val extraApis: ExtraApis = ExtraApis(),
 ) {
     private val chosen = mutableMapOf<String, SortState>()
     private var current: LibraryListViewModel? = null
@@ -1008,7 +979,7 @@ class LibraryLists(
         if (!isLibraryList(route) || (route is Route.Search && search == null)) return null
         current?.let { if (it.route == route) return it }
         current?.close()
-        val vm = LibraryListViewModel(route, api, scope, prefs, chosen, dateText, titleOf(route), host, search = search, offline = offline)
+        val vm = LibraryListViewModel(route, api, scope, prefs, chosen, dateText, titleOf(route), host, search = search, offline = offline, extraApis = extraApis)
         current = vm
         vm.start()
         return vm
@@ -1032,7 +1003,7 @@ class LibraryLists(
         if ((vm.dropTarget() as? ListDropTarget.Playlist)?.id == id) vm.reload()
     }
 
-    /** The account's rights loaded: the list shown updates what depends on them ("+ Add from link"). */
+    /** The account's rights loaded: the list shown updates what depends on them. */
     fun hostChanged() {
         current?.hostChanged()
     }
@@ -1049,8 +1020,8 @@ class LibraryLists(
         if (error) vm.songs.showError(text) else vm.songs.showNotice(text)
     }
 
-    /** A link was added from the list shown: it loads again with [text] ("Added.") as its notice. */
-    fun linkAdded(text: String) {
+    /** Something was added from the list shown: it loads again with [text] ("Added.") as its notice. */
+    fun addedWithNotice(text: String) {
         val vm = current ?: return
         vm.reload()
         vm.songs.showNotice(text)

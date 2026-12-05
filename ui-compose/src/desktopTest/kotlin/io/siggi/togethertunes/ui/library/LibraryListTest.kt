@@ -103,8 +103,7 @@ class LibraryListTest {
     }
 
     private fun item(id: String, title: String, artist: String? = null, album: String? = null, durationMs: Long? = null, status: String = "ready",
-        show: ShowInfo? = null) = ItemSummary(id = id, kind = "audio", title = title, artist = artist, album = album, durationMs = durationMs,
-        source = "upload", status = status, mediaType = if (show != null) "show" else "audio", show = show, mediaVersion = 1)
+        show: ShowInfo? = null) = ItemSummary(id = id, kind = "audio", title = title, artist = artist, album = album, durationMs = durationMs, status = status, mediaType = if (show != null) "show" else "audio", show = show, mediaVersion = 1)
 
     private fun vm(route: Route) = LibraryListViewModel(route, api, scope, dateText = { "Nov 30, 2026" }).also { it.start() }
 
@@ -413,7 +412,7 @@ class LibraryListTest {
             "navigate" -> { navigated += (args[0] as Route).path; Unit }
             "title" -> screenTitle(args[0] as Route)
             "isThisRoom" -> false
-            "getPlaylists", "getAddLink", "getRooms", "getPanel", "getSearchDrop", "getUploads", "getDragDrop", "getAvailability" -> null
+            "getPlaylists", "getFrameExtras", "getRooms", "getPanel", "getSearchDrop", "getUploads", "getDragDrop", "getAvailability" -> null
             "hashCode" -> 0
             "equals" -> identity && args[0] === proxy
             "toString" -> "recorder"

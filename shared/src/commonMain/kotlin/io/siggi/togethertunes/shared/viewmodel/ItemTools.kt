@@ -1,6 +1,6 @@
 package io.siggi.togethertunes.shared.viewmodel
 
-import io.siggi.togethertunes.shared.StoreBuild
+import io.siggi.togethertunes.shared.ExtraApis
 import io.siggi.togethertunes.shared.api.ApiException
 import io.siggi.togethertunes.shared.api.model.ItemDetails
 import io.siggi.togethertunes.shared.api.model.ItemKind
@@ -10,7 +10,6 @@ import io.siggi.togethertunes.shared.api.model.JobView
 import io.siggi.togethertunes.shared.api.model.LinkedItem
 import io.siggi.togethertunes.shared.api.model.LookupDetails
 import io.siggi.togethertunes.shared.api.model.LookupResult
-import io.siggi.togethertunes.shared.api.model.VideoCandidate
 import io.siggi.togethertunes.shared.library.ItemApi
 import io.siggi.togethertunes.shared.nav.Route
 import io.siggi.togethertunes.shared.player.MediaSource
@@ -114,27 +113,6 @@ data class LinkEditorState(
     val external: Boolean get() = type == LinkType.EXTERNAL
 }
 
-/** Find a music video: the dialog. */
-data class VideoSearchState(
-    /** The song's title (under the heading). */
-    val songTitle: String,
-    /** "Searching…", "Pick one:", "No music video found.", "Adding <title>…". */
-    val status: String? = null,
-    val candidates: List<VideoCandidateRow> = emptyList(),
-    /** A pick is being added (the buttons are disabled). */
-    val picking: Boolean = false,
-    val error: String? = null,
-)
-
-/** A candidate's row: the still, the title, uploader · length · type, Open in browser and Use this video. */
-data class VideoCandidateRow(
-    val videoId: String,
-    val title: String,
-    val detail: String,
-    val thumbnailUrl: String,
-    val watchUrl: String,
-)
-
 /** Look up details: what the panel under the button shows. */
 data class LookupState(
     val running: Boolean = false,
@@ -182,8 +160,8 @@ data class ItemToolsState(
     val lookup: LookupState? = null,
     /** Replace artwork (editors of a ready item). */
     val artwork: ArtworkState? = null,
-    /** Find a music video's dialog, while open. */
-    val videoSearch: VideoSearchState? = null,
+    /** What only some builds' tools show. */
+    val extras: ItemToolsExtras = ItemToolsExtras(),
 ) {
     val trimShown: Boolean get() = trim.isNotEmpty()
 }
@@ -207,19 +185,22 @@ internal interface ToolsPage {
  */
 class ItemTools internal constructor(
     private val api: ItemApi,
-    private val scope: CoroutineScope,
-    private val host: ItemHost?,
-    private val page: ToolsPage,
+    internal val scope: CoroutineScope,
+    internal val host: ItemHost?,
+    internal val page: ToolsPage,
     private val tickMs: Long = TICK_MS,
     private val searchDelayMs: Long = SEARCH_DELAY_MS,
+    internal val extraApis: ExtraApis = ExtraApis(),
 ) {
     private val mutableState = MutableStateFlow(ItemToolsState())
 
     /** What the tools show. */
     val state: StateFlow<ItemToolsState> = mutableState.asStateFlow()
 
-    private var closed = false
-    private var item: ItemDetails? = null
+    internal var closed = false
+        private set
+    internal var item: ItemDetails? = null
+        private set
     private var formsKey: String? = null
 
     // ---- The player ----
@@ -736,61 +717,6 @@ class ItemTools internal constructor(
     /** Save's refusal of the list (shown under the editor). */
     internal fun linksRefused(text: String) = updateEditor { it.copy(error = text) }
 
-    // ==== Find a music video ====
-
-    /** Opens the dialog and searches (never in a store build: [StoreBuild]). */
-    fun findVideo() {
-        if (StoreBuild.enabled) return
-        val i = item ?: return
-        if (mutableState.value.videoSearch != null) return
-        update { it.copy(videoSearch = VideoSearchState(i.title, status = SEARCHING)) }
-        scope.launch {
-            try {
-                val found = api.videoSearch(i.id)
-                updateSearch { s ->
-                    s.copy(
-                        status = if (found.isEmpty()) NO_VIDEO_FOUND else PICK_ONE,
-                        candidates = found.map(::candidateRowOf),
-                    )
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                updateSearch { s -> s.copy(status = null, error = searchError(e)) }
-            }
-        }
-    }
-
-    /** Use this video: imports and links it, then the dialog closes with the notice. */
-    fun pickVideo(videoId: String) {
-        if (StoreBuild.enabled) return
-        val i = item ?: return
-        val s = mutableState.value.videoSearch ?: return
-        if (s.picking) return
-        val c = s.candidates.firstOrNull { it.videoId == videoId } ?: return
-        updateSearch { it.copy(picking = true, error = null, status = "Adding " + c.title + "…") }
-        scope.launch {
-            try {
-                val r = api.videoPick(i.id, videoId)
-                if (closed) return@launch
-                update { it.copy(videoSearch = null) }
-                page.notice(pickedText(r, i.title))
-                page.reload()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                updateSearch { it.copy(picking = false, status = null, error = searchError(e)) }
-            }
-        }
-    }
-
-    /** Cancel. */
-    fun closeVideoSearch() = update { it.copy(videoSearch = null) }
-
-    private fun updateSearch(f: (VideoSearchState) -> VideoSearchState) = update { s -> s.videoSearch?.let { s.copy(videoSearch = f(it)) } ?: s }
-
-    private fun searchError(e: Exception): String = searchErrorText((e as? ApiException)?.code, message(e))
-
     // ==== Look up details ====
 
     private fun updateLookup(f: (LookupState) -> LookupState) = update { s -> s.lookup?.let { s.copy(lookup = f(it)) } ?: s }
@@ -931,11 +857,11 @@ class ItemTools internal constructor(
 
     // ==== Internals ====
 
-    private fun update(f: (ItemToolsState) -> ItemToolsState) {
+    internal fun update(f: (ItemToolsState) -> ItemToolsState) {
         if (!closed) mutableState.value = f(mutableState.value)
     }
 
-    private fun message(e: Exception): String = (e as? ApiException)?.message?.ifEmpty { null } ?: e.message ?: FrameViewModel.ERROR
+    internal fun message(e: Exception): String = (e as? ApiException)?.message?.ifEmpty { null } ?: e.message ?: FrameViewModel.ERROR
 
     companion object {
         /** The player's tick (the web's 100 ms). */
@@ -982,7 +908,6 @@ class ItemTools internal constructor(
         const val REMOVE = "Remove"
         const val DETAILS_SAVED = "Details saved."
 
-        const val FIND_VIDEO_TITLE = LinkTexts.FIND_A_MUSIC_VIDEO_TITLE
         const val SEARCHING = "Searching…"
         const val PICK_ONE = "Pick one:"
         const val CANCEL = "Cancel"
@@ -1013,8 +938,6 @@ class ItemTools internal constructor(
 
         /** "Use the found Title" (a review checkbox's accessibility label). */
         fun useFound(label: String): String = "Use the found $label"
-
-        private fun candidateRowOf(c: VideoCandidate) = VideoCandidateRow(c.videoId, c.title, candidateDetail(c), thumbnailSrc(c), videoPreviewUrl(c.videoId))
     }
 }
 

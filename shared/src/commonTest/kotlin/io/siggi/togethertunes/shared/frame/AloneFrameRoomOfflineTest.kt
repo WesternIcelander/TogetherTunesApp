@@ -27,7 +27,7 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalCoroutinesApi::class)
 class AloneFrameRoomOfflineTest {
     private fun summary(id: String) =
-        ItemSummary(id = id, kind = "audio", title = "Song $id", source = "upload", status = "ready", mediaType = "audio", mediaVersion = 1)
+        ItemSummary(id = id, kind = "audio", title = "Song $id", status = "ready", mediaType = "audio", mediaVersion = 1)
 
     @Test
     fun songsNotOnTheDeviceAreRefusedAndAutoplayFollowsTheAvailability() = runTest {

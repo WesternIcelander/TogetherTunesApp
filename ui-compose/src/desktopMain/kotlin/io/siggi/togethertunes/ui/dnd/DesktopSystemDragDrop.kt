@@ -16,7 +16,7 @@ import io.siggi.togethertunes.shared.viewmodel.Dropped
 import io.siggi.togethertunes.shared.viewmodel.decodePayload
 import io.siggi.togethertunes.shared.viewmodel.dropContent
 import io.siggi.togethertunes.shared.viewmodel.encodePayload
-import io.siggi.togethertunes.shared.viewmodel.linkFromDrop
+import io.siggi.togethertunes.shared.viewmodel.textFromDrop
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.Transferable
 import java.awt.datatransfer.UnsupportedFlavorException
@@ -82,9 +82,9 @@ class DesktopSystemDragDrop(private val scale: () -> Float = { 1f }) : SystemDra
                 }
                 if (files.isEmpty()) null else Dropped.Files(files.map { FileUploadSource(it) })
             }
-            DropContent.LINK -> {
+            DropContent.TEXT -> {
                 val uri = t.transferDataFlavors.firstOrNull { it.isMimeTypeEqual(URI_LIST) && it.representationClass == String::class.java }
-                Dropped.Link(linkFromDrop(uri?.let { text(t, it) }.orEmpty(), if (t.isDataFlavorSupported(DataFlavor.stringFlavor)) text(t, DataFlavor.stringFlavor).orEmpty() else ""))
+                Dropped.Text(textFromDrop(uri?.let { text(t, it) }.orEmpty(), if (t.isDataFlavorSupported(DataFlavor.stringFlavor)) text(t, DataFlavor.stringFlavor).orEmpty() else ""))
             }
             DropContent.NONE -> null
         }

@@ -40,8 +40,8 @@ interface SongHost {
     /** Signed in as a user (the app always is once the frame shows). */
     val signedIn: Boolean
 
-    /** May import links (`library.youtube`): the menu offers Find a music video…. */
-    val canImportLinks: Boolean
+    /** The signed-in account holds [permission]. */
+    fun hasPermission(permission: String): Boolean = false
 
     /** The library changed (a song removed): the sidebar loads again. */
     fun libraryChanged()
@@ -49,14 +49,11 @@ interface SongHost {
     /** [itemId] isn't liked any more (Remove from Liked Songs): the player bar's heart follows. */
     fun unliked(itemId: String)
 
-    /** "+ Add from link" can be offered: links can be imported (`library.youtube`) and the frame has the dialog. */
-    val canAddFromLink: Boolean get() = false
+    /** The frame's parts only some builds have (null: none). */
+    val frameExtras: FrameExtras? get() = null
 
-    /** Opens the Add from link dialog for [options]. */
-    fun addFromLink(options: AddLinkOptions) = Unit
-
-    /** Find a music video… for [itemId]: its item page opens next with the search started. */
-    fun findVideo(itemId: String) = Unit
+    /** Runs [action] when [itemId]'s item page shows next. */
+    fun whenItemShown(itemId: String, action: (ItemPageViewModel) -> Unit) = Unit
 
     /** "+ Upload files" can be offered: the account may upload files (`library.upload`) and the frame has uploads. */
     val canUpload: Boolean get() = false
@@ -125,7 +122,7 @@ class SongInteractions(
     route: Route,
     private val api: LibraryApi,
     private val scope: CoroutineScope,
-    private val host: SongHost?,
+    internal val host: SongHost?,
     private val rows: () -> List<LibraryRow>,
     private val nowMs: () -> Double = MonotonicClock::nowMs,
     /** After a removal: the list loads again. */
@@ -412,22 +409,13 @@ class SongInteractions(
         val item = row.summary
         val linked = links[row.itemId].orEmpty()
         fun target(id: String): ItemSummary = linked.firstOrNull { it.item?.id == id }?.item?.let { l ->
-            ItemSummary(id = l.id, kind = "", title = l.title, artist = l.artist, source = "", status = l.status, mediaType = l.mediaType)
-        } ?: ItemSummary(id = id, kind = "", title = "", source = "", status = "", mediaType = "")
+            ItemSummary(id = l.id, kind = "", title = l.title, artist = l.artist, status = l.status, mediaType = l.mediaType)
+        } ?: ItemSummary(id = id, kind = "", title = "", status = "", mediaType = "")
         when (entry) {
             is SongMenuEntry.Request -> scope.launch { addToQueue(listOf(target(entry.itemId))) }
             is SongMenuEntry.PlayNow -> scope.launch { addOne(target(entry.itemId), DoubleClickAction.PLAY_NOW, OPEN_ROOM_FIRST_DOUBLE) }
             is SongMenuEntry.Queue -> scope.launch { addOne(target(entry.itemId), DoubleClickAction.QUEUE, OPEN_ROOM_FIRST_DOUBLE) }
             is SongMenuEntry.OpenUrl -> return SongEffect.OpenUrl(entry.url)
-            // The search runs on the song's item page (its dialog there; ItemTools).
-            SongMenuEntry.FindVideo -> {
-                if (availability().offline) {
-                    showError(OFFLINE_ACTION)
-                    return null
-                }
-                host?.findVideo(row.itemId)
-                open(row.route)
-            }
             is SongMenuEntry.Song -> when (entry.action) {
                 SongAction.REQUEST -> scope.launch { addToQueue(listOf(item)) }
                 SongAction.PLAY_NOW -> scope.launch { addOne(item, DoubleClickAction.PLAY_NOW, OPEN_ROOM_FIRST_DOUBLE) }
@@ -442,6 +430,7 @@ class SongInteractions(
                     toggleSelected(row.key)
                 }
             }
+            else -> return extraChoose(entry, row.itemId, row.route, open)
         }
         return null
     }
@@ -473,7 +462,7 @@ class SongInteractions(
             alone = room?.isAlone() == true,
             place = place,
             signedIn = host?.signedIn == true,
-            importLinks = host?.canImportLinks == true && linked != null,
+            extras = if (linked != null) extraSongMenuEntries(host) else emptyList(),
             links = linked.orEmpty(),
             share = canShare,
         ).filter { e ->
@@ -611,7 +600,7 @@ class SongInteractions(
     private fun keys(): List<String> = rows().map { it.key }
 
     /** What can play here now (online: everything). */
-    private fun availability(): Availability = host?.availability ?: Availability.ONLINE
+    internal fun availability(): Availability = host?.availability ?: Availability.ONLINE
 
     /** Whether [row] is greyed out: offline and its song isn't on the device (it can't be played or queued). */
     fun greyed(row: LibraryRow): Boolean = availability().greyed(row.itemId)

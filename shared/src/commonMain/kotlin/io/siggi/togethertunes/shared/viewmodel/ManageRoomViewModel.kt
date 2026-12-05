@@ -1267,7 +1267,7 @@ class ManageRoomViewModel(
     private fun form(outputs: Boolean, readOnly: Boolean, status: FormStatus): SettingsForm {
         val settings = managed?.settings
         val groups = RoomSettingsRules.groupsOfTab(outputs).map { (id, title) ->
-            val fields = RoomSettingsRules.SETTINGS.filter { it.group == id && RoomSettingsRules.shown(it.key) }.map { d ->
+            val fields = RoomSettingsRules.SETTINGS.filter { it.group == id }.map { d ->
                 val reason = RoomSettingsRules.serverDisabledReason(d.key, switches)
                 SettingField(
                     key = d.key,
@@ -1279,7 +1279,7 @@ class ManageRoomViewModel(
                     defaultText = "default: " + RoomSettingsRules.describeDefault(d),
                     disabledReason = reason,
                     capNote = if (reason == null) RoomSettingsRules.serverCapNote(d.key, RoomSettingsRules.getPath(settings, d.key), switches, settings) else null,
-                    help = RoomSettingsRules.helpOf(d),
+                    help = d.help,
                     placeholder = when (d.kind) {
                         SettingKind.THRESHOLD -> OFF
                         SettingKind.TEXT -> "none"

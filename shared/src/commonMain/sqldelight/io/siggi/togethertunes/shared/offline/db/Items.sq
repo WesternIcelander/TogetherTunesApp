@@ -1,7 +1,7 @@
 upsert:
-INSERT OR REPLACE INTO stored_item(id, kind, title, artist, album, duration_ms, source, youtube_id, status, present_as_audio,
+INSERT OR REPLACE INTO stored_item(id, kind, title, artist, album, duration_ms, status, present_as_audio,
     media_type, show_name, show_season, show_episode, media_version)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 byId:
 SELECT * FROM stored_item WHERE id = ?;

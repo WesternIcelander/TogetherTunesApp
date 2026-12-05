@@ -95,14 +95,6 @@ data class RoomSettings(
 )
 
 @Serializable
-data class GuestSettings(
-    val canVote: Boolean = true,
-    val canRequestLibrary: Boolean = true,
-    val canUpload: Boolean = false,
-    val canYoutube: Boolean = false,
-)
-
-@Serializable
 data class OverlaySettings(
     /** `off`, `always` or `idleOnly`. */
     val mode: String = "off",

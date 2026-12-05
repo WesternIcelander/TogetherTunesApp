@@ -39,8 +39,6 @@ android {
         versionName = rootProject.extra["appVersion"] as String
         // Instrumented checks on an emulator (`:androidApp:connectedDebugAndroidTest`), e.g. the media session's mirror.
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        // Not a store build (the `store` build type below sets it).
-        buildConfigField("boolean", "STORE_BUILD", "false")
     }
 
     signingConfigs {
@@ -75,15 +73,13 @@ android {
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += listOf("release")
         }
-        // The Google Play build (PLAN.md A12, "Store builds without fetching from links"; `tools/release.sh android-store`
-        // makes the bundle): the release, without the features that make the server fetch media from another service
-        // (io.siggi.togethertunes.shared.StoreBuild). The app sets StoreBuild from BuildConfig.STORE_BUILD at start, and
-        // store-rules.pro tells R8 it is always true, so their code and texts aren't in the app (`tools/store-scan.py`
-        // checks). The release APK handed out keeps everything.
+        // The Google Play build (PLAN.md A12, "Store builds with no trace of the link features"; `tools/release.sh
+        // android-store` makes the bundle): the release, built with `-Ptogethertunes.storeBuild=true`, so shared and
+        // ui-compose compile their store source sets and nothing of the features that make the server fetch media from
+        // another service is in the app (`tools/store-scan.py` checks). Building it without that property fails
+        // (below). The release APK handed out keeps everything.
         create("store") {
             initWith(getByName("release"))
-            buildConfigField("boolean", "STORE_BUILD", "true")
-            proguardFile("store-rules.pro")
             matchingFallbacks += listOf("release")
         }
     }
@@ -95,8 +91,6 @@ android {
 
     buildFeatures {
         compose = true
-        // BuildConfig.STORE_BUILD (the store build type).
-        buildConfig = true
     }
 }
 
@@ -151,4 +145,12 @@ dependencies {
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.kotlin.test)
     androidTestImplementation(libs.kotlin.test.junit)
+}
+
+// The store build type's outputs only with the store source sets (PLAN.md A12): a `store` variant task without
+// `-Ptogethertunes.storeBuild=true` would package the full features under the store's name.
+if (providers.gradleProperty("togethertunes.storeBuild").orNull?.trim() != "true") {
+    tasks.matching { it.name == "bundleStore" || it.name == "assembleStore" }.configureEach {
+        doFirst { throw GradleException("The store build needs -Ptogethertunes.storeBuild=true (tools/release.sh android-store).") }
+    }
 }

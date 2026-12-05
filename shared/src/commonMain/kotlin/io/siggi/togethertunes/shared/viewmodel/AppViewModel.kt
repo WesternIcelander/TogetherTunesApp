@@ -66,8 +66,6 @@ import io.siggi.togethertunes.shared.library.SearchApi
 import io.siggi.togethertunes.shared.library.SessionSearchApi
 import io.siggi.togethertunes.shared.library.PlaylistApi
 import io.siggi.togethertunes.shared.library.SessionPlaylistApi
-import io.siggi.togethertunes.shared.library.LinkImportApi
-import io.siggi.togethertunes.shared.library.SessionLinkImportApi
 import io.siggi.togethertunes.shared.player.PlatformPlayerFactory
 import io.siggi.togethertunes.shared.player.PreviewPlayer
 import io.siggi.togethertunes.shared.prefs.KeyValueStore
@@ -141,8 +139,8 @@ class AppViewModel(
     private val libraryApi: (AccountSession) -> LibraryApi = { SessionLibraryApi(it) },
     /** The playlist management's server calls (tests pass fakes). */
     private val playlistApi: (AccountSession) -> PlaylistApi = { SessionPlaylistApi(it) },
-    /** Add from link's import (tests pass fakes). */
-    private val linkImportApi: (AccountSession) -> LinkImportApi = { SessionLinkImportApi(it) },
+    /** More server calls, for the parts only some builds have (tests pass fakes). */
+    private val extraApis: (AccountSession) -> io.siggi.togethertunes.shared.ExtraApis = { io.siggi.togethertunes.shared.sessionExtraApis(it) },
     /** The item page's server calls (tests pass fakes). */
     private val itemApi: (AccountSession) -> ItemApi = { SessionItemApi(it) },
     /** Makes the item page's own player (the trim preview, apart from the room's players); null: none. */
@@ -850,7 +848,7 @@ class AppViewModel(
             onFullscreen = onFullscreen,
             libraryApi = library,
             playlistApi = playlistApi(session),
-            linkImportApi = linkImportApi(session),
+            extraApis = extraApis(session),
             itemApi = itemApi(session),
             previewPlayers = previewPlayers,
             roomsApi = roomsApi(session),

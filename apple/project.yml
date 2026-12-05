@@ -10,10 +10,13 @@ options:
   createIntermediateGroups: true
   generateEmptyDirectories: true
 
-# AppStore: the App Store / TestFlight build (PLAN.md A12, "Store builds without fetching from links"), a Release build
-# without the features that make the server fetch media from another service: Swift's APP_STORE leaves their views
-# out, and shared is built with togethertunes.storeBuild=true (apple/scripts/build-shared.sh; StoreBuild in shared).
-# `tools/release.sh ios` archives it; the sideload IPA and the Mac DMG are Release builds and keep everything.
+# AppStore: the App Store / TestFlight build (PLAN.md A12, "Store builds with no trace of the link features"), a
+# Release build without the features that make the server fetch media from another service: shared is built with
+# togethertunes.storeBuild=true (apple/scripts/build-shared.sh; shared/src/linkFeatures/store/), the link features'
+# Swift files are left out of the sources (TT_LINK_FEATURE_FILES, below), the rest of their Swift is behind
+# `#if !APP_STORE`, and the binary is stripped. `tools/release.sh ios` archives it; the sideload IPA and the Mac DMG are
+# Release builds and keep everything. `tools/ios-uitests.sh --store` builds Debug with TT_STORE_BUILD=YES, which leaves
+# out the same files.
 configs:
   Debug: debug
   Release: release
@@ -22,6 +25,9 @@ configs:
 settings:
   base:
     SWIFT_VERSION: "5.0"
+    # The link features' Swift files (PLAN.md A12): left out of every build with TT_STORE_BUILD=YES.
+    TT_LINK_FEATURE_FILES_YES: "AddFromLinkView.swift OnlineResultsViews.swift VideoSearchSheet.swift RequestLinkBox.swift ServiceBoxView.swift"
+    EXCLUDED_SOURCE_FILE_NAMES: "$(inherited) $(TT_LINK_FEATURE_FILES_$(TT_STORE_BUILD))"
     # The Gradle build phase reads and writes outside the sandboxed inputs/outputs.
     ENABLE_USER_SCRIPT_SANDBOXING: NO
     # `shared` comes in as a static framework built by Gradle (:shared:embedAndSignAppleFrameworkForXcode)
@@ -40,9 +46,16 @@ settings:
     AppStore:
       SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) APP_STORE"
       # The shared framework's Kotlin build type (Gradle can't tell it from the configuration's name) and the store
-      # flag for apple/scripts/build-shared.sh.
+      # flag for apple/scripts/build-shared.sh and TT_LINK_FEATURE_FILES.
       KOTLIN_FRAMEWORK_BUILD_TYPE: release
       TT_STORE_BUILD: "YES"
+      # Nothing but the exported symbols in the binary (PLAN.md A12); the dSYM stays out of the IPA.
+      DEAD_CODE_STRIPPING: YES
+      STRIP_INSTALLED_PRODUCT: YES
+      COPY_PHASE_STRIP: YES
+      STRIP_STYLE: all
+      STRIP_SWIFT_SYMBOLS: YES
+      DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
 
 targetTemplates:
   App:

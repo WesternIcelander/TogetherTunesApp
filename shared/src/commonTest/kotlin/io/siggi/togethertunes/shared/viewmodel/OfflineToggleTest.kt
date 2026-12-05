@@ -55,7 +55,7 @@ class OfflineToggleTest {
         override suspend fun moveEntries(playlistId: String, entryIds: List<String>, before: String?) = playlist
     }
 
-    private fun song(id: String) = ItemSummary(id = id, kind = "audio", title = id, source = "upload", status = "ready", mediaType = "audio", mediaVersion = 1)
+    private fun song(id: String) = ItemSummary(id = id, kind = "audio", title = id, status = "ready", mediaType = "audio", mediaVersion = 1)
 
     @Test
     fun theSwitchIsOnOwnPlaylistsAndLikedSongsOnly() {

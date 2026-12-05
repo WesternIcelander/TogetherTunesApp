@@ -47,24 +47,6 @@ data class RoomInfo(
     val you: RoomStateYou = RoomStateYou(),
 )
 
-/** `state.room.you`: what this socket may do in the room. */
-@Serializable
-data class RoomStateYou(
-    val role: String? = null,
-    val identified: Boolean = false,
-    val canVote: Boolean = false,
-    val canRequest: Boolean = false,
-    /** May request items by id (library search, the history's Add to Queue). */
-    val canRequestLibrary: Boolean = false,
-    val canUpload: Boolean = false,
-    val canYoutube: Boolean = false,
-    val canSkip: Boolean = false,
-    val canModerate: Boolean = false,
-    /** Only while autoplay is stopped. */
-    val canResumeAutoplay: Boolean = false,
-    val restriction: RoomRestriction? = null,
-)
-
 @Serializable
 data class AutoplayStopped(
     val at: Long,
@@ -88,32 +70,6 @@ object TimelineState {
     const val PLAYING = "playing"
     const val PAUSED = "paused"
 }
-
-/**
- * An item as room messages carry it: the media URLs (relative, versioned) only once it is ready;
- * `originalUrl`/`originalGainDb`/`originalType` for audio uploads with a playable original.
- */
-@Serializable
-data class RoomItem(
-    val id: String,
-    val kind: String? = null,
-    val presentAsAudio: Boolean = false,
-    val mediaType: String? = null,
-    val show: ShowInfo? = null,
-    val title: String = "",
-    val artist: String? = null,
-    val album: String? = null,
-    val durationMs: Long? = null,
-    val status: String? = null,
-    val source: String? = null,
-    val coverUrl: String? = null,
-    val audioUrl: String? = null,
-    val videoUrl: String? = null,
-    val originalUrl: String? = null,
-    val originalGainDb: Double? = null,
-    /** The original's MIME type. */
-    val originalType: String? = null,
-)
 
 /** The entry that is playing (or paused). */
 @Serializable

@@ -55,13 +55,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
-import io.siggi.togethertunes.shared.StoreBuild
 import io.siggi.togethertunes.shared.nav.Route
 import io.siggi.togethertunes.shared.viewmodel.FrameState
 import io.siggi.togethertunes.shared.viewmodel.FrameViewModel.Companion as T
 import io.siggi.togethertunes.shared.viewmodel.PanelState
 import io.siggi.togethertunes.shared.viewmodel.QuickOutputAction
-import io.siggi.togethertunes.shared.viewmodel.RequestLinkState
 import io.siggi.togethertunes.shared.viewmodel.RoomViewModel
 import io.siggi.togethertunes.shared.viewmodel.RoomViewState
 import io.siggi.togethertunes.shared.viewmodel.roomViewColumns
@@ -332,8 +330,7 @@ internal fun RequestParts(rv: RoomViewState, actions: FrameActions, modifier: Mo
                     modifier = Modifier.testTag("rv.outputs.status"))
             }
         }
-        // A store build has no Request Link (StoreBuild; R8 drops the box there).
-        if (!StoreBuild.enabled) rv.requestLink?.let { RequestLinkBox(it, vm) }
+        RoomViewExtraBoxes(rv, vm)
         val picker = io.siggi.togethertunes.ui.library.LocalFilePicker.current
         if (rv.uploadRequests && picker != null) {
             OutlinedButton(
@@ -360,47 +357,3 @@ internal fun RequestParts(rv: RoomViewState, actions: FrameActions, modifier: Mo
     }
 }
 
-/** The Request Link box: the field, Request (or Suggest), the hint, and what happened. */
-@Composable
-private fun RequestLinkBox(link: RequestLinkState, vm: RoomViewModel?) {
-    var text by remember { mutableStateOf("") }
-    // A link taken empties the field (a refused one stays for another try).
-    var seen by remember { mutableStateOf(link.sent) }
-    if (link.sent != seen) {
-        seen = link.sent
-        text = ""
-    }
-    val send = { if (!link.busy) vm?.requestLink(text) }
-    Column(Modifier.fillMaxWidth().testTag("rv.requestLink")) {
-        Text(link.heading, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
-        OutlinedTextField(
-            value = text,
-            onValueChange = { text = it.take(2048) },
-            singleLine = true,
-            placeholder = { Text(link.placeholder) },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Send),
-            keyboardActions = KeyboardActions(onSend = { send() }),
-            modifier = Modifier.fillMaxWidth().semantics { contentDescription = link.fieldLabel }.testTag("rv.requestLink.field")
-                .onPreviewKeyEvent { e ->
-                    if (e.type == KeyEventType.KeyDown && (e.key == Key.Enter || e.key == Key.NumPadEnter)) {
-                        send()
-                        true
-                    } else {
-                        false
-                    }
-                },
-        )
-        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(link.hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f).testTag("rv.requestLink.hint"))
-            Button(onClick = { send() }, enabled = !link.busy && text.isNotBlank(), modifier = Modifier.testTag("rv.requestLink.send")) {
-                Text(link.buttonLabel)
-            }
-        }
-        link.status?.let { s ->
-            Text(s, style = MaterialTheme.typography.bodySmall,
-                color = if (link.error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp).testTag("rv.requestLink.status"))
-        }
-    }
-}

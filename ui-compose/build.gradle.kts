@@ -9,6 +9,12 @@ plugins {
     alias(libs.plugins.compose.multiplatform)
 }
 
+// The store build (PLAN.md A12, "Store builds with no trace of the link features"; shared/build.gradle.kts): with
+// `-Ptogethertunes.storeBuild=true` the screens of the link features (src/linkFeatures/full/) are left out and
+// src/linkFeatures/store/'s empty stand-ins are compiled instead. The link features' UI tests are in
+// src/linkFeatures/fullTest/.
+val storeBuild: Boolean = providers.gradleProperty("togethertunes.storeBuild").orNull?.trim() == "true"
+
 kotlin {
     jvmToolchain(21)
 
@@ -28,6 +34,12 @@ kotlin {
     jvm("desktop")
 
     sourceSets {
+        commonMain {
+            kotlin.srcDir(if (storeBuild) "src/linkFeatures/store/kotlin" else "src/linkFeatures/full/kotlin")
+        }
+        named("desktopTest") {
+            if (!storeBuild) kotlin.srcDir("src/linkFeatures/fullTest/kotlin")
+        }
         commonMain.dependencies {
             api(project(":shared"))
             api(libs.compose.runtime)

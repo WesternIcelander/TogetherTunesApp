@@ -415,7 +415,7 @@ class AloneSessionTest {
 
     @Test
     fun itemsFromListsGetTheirMediaUrls() {
-        val video = ItemSummary("v1", "video", "Clip", source = "youtube", status = "ready", mediaType = "music_video", mediaVersion = 3)
+        val video = ItemSummary("v1", "video", "Clip", status = "ready", mediaType = "music_video", mediaVersion = 3)
         val r = roomItemOf(video)
         assertEquals("/media/v1/v/3/mezz.mp4", r.videoUrl)
         assertEquals("/media/v1/v/3/audio.m4a", r.audioUrl)
@@ -425,7 +425,7 @@ class AloneSessionTest {
         assertNull(pending.audioUrl)
         assertFalse(playable(pending))
         assertTrue(queueable(pending))
-        val audio = roomItemOf(ItemSummary("a1", "audio", "Song", source = "upload", status = "ready", mediaType = "audio", mediaVersion = 1))
+        val audio = roomItemOf(ItemSummary("a1", "audio", "Song", status = "ready", mediaType = "audio", mediaVersion = 1))
         assertNull(audio.videoUrl)
         assertEquals(DoubleClickAction.REQUEST, doubleClickAction(alone = false, setting = "queue"))
         assertEquals(DoubleClickAction.PLAY_NOW, doubleClickAction(alone = true, setting = null))

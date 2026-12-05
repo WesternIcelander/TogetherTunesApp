@@ -84,9 +84,6 @@ import io.siggi.togethertunes.shared.viewmodel.LinkRow
 import io.siggi.togethertunes.shared.viewmodel.LookupState
 import io.siggi.togethertunes.shared.viewmodel.TrimPartState
 import io.siggi.togethertunes.shared.viewmodel.TrimPreview
-import io.siggi.togethertunes.shared.viewmodel.VIDEO_PREVIEW_LABEL
-import io.siggi.togethertunes.shared.viewmodel.VIDEO_USE_LABEL
-import io.siggi.togethertunes.shared.viewmodel.VideoSearchState
 import io.siggi.togethertunes.shared.viewmodel.linkTypeLabel
 import io.siggi.togethertunes.ui.frame.CoverImage
 import io.siggi.togethertunes.ui.frame.FrameIcons
@@ -297,7 +294,7 @@ fun LinkedMediaSection(rows: List<LinkRow>, navigate: (Route) -> Unit) {
     val uri = LocalUriHandler.current
     Column(Modifier.testTag("item.links")) {
         ToolHeading(T.LINKED_MEDIA)
-        for ((i, r) in rows.withIndex()) LinkLine(r, i, "item.links", navigate) { url -> openUrl(uri, url) }
+        for ((i, r) in rows.withIndex()) LinkLine(r, i, "item.links", navigate) { url -> openItemUrl(uri, url) }
     }
 }
 
@@ -323,7 +320,7 @@ fun LinkEditor(e: LinkEditorState, tools: ItemTools, enabled: Boolean, navigate:
         if (e.links.isEmpty()) Text(T.NONE_YET, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("item.edit.links.none"))
         for ((i, r) in e.links.withIndex()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { LinkLine(r, i, "item.edit.link", navigate) { url -> openUrl(uri, url) } }
+                Box(Modifier.weight(1f)) { LinkLine(r, i, "item.edit.link", navigate) { url -> openItemUrl(uri, url) } }
                 IconButton(onClick = { tools.moveLinkAt(i, -1) }, enabled = enabled && i > 0, modifier = Modifier.testTag("item.edit.link.$i.up")) {
                     Icon(FrameIcons.ArrowUpward, contentDescription = T.MOVE_UP)
                 }
@@ -421,7 +418,7 @@ fun LookupPanel(l: LookupState, tools: ItemTools, cover: CoverImage) {
     Column(Modifier.fillMaxWidth().testTag("item.lookup"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         OutlinedButton(onClick = tools::lookUp, enabled = !l.running && !l.applying, modifier = Modifier.testTag("item.lookup.run")) { Text(T.LOOK_UP) }
         l.error?.let { ToolError(it, "item.lookup.error") }
-        if (l.namesOnly) Muted(T.NAMES_ONLY, "item.lookup.namesOnly")
+        if (l.namesOnly) ToolMuted(T.NAMES_ONLY, "item.lookup.namesOnly")
         l.status?.let { Text(it, modifier = Modifier.testTag("item.lookup.status")) }
         l.albums?.let { albums ->
             for ((i, a) in albums.withIndex()) {
@@ -431,7 +428,7 @@ fun LookupPanel(l: LookupState, tools: ItemTools, cover: CoverImage) {
                 }
             }
         }
-        l.notice?.let { Muted(it, "item.lookup.notice") }
+        l.notice?.let { ToolMuted(it, "item.lookup.notice") }
         val review = l.review
         if (review != null) {
             if (review.isNotEmpty()) {
@@ -464,7 +461,7 @@ fun LookupPanel(l: LookupState, tools: ItemTools, cover: CoverImage) {
             l.cover?.let { c ->
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.testTag("item.lookup.cover")) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        if (c.currentUrl != null) cover(c.currentUrl, 120.dp, CoverKind.MUSIC) else Box(Modifier.size(120.dp), contentAlignment = Alignment.Center) { Muted(T.NO_COVER_NOW, "item.lookup.noCover") }
+                        if (c.currentUrl != null) cover(c.currentUrl, 120.dp, CoverKind.MUSIC) else Box(Modifier.size(120.dp), contentAlignment = Alignment.Center) { ToolMuted(T.NO_COVER_NOW, "item.lookup.noCover") }
                         Text(T.NOW, style = MaterialTheme.typography.bodySmall)
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -522,47 +519,9 @@ fun ArtworkButton(a: ArtworkState, tools: ItemTools) {
     }
 }
 
-// ---- Find a music video ----
-
-/** Find a music video's dialog: "Searching…", then a row per candidate with its still, Open in browser and Use this video. */
-@Composable
-fun VideoSearchDialog(d: VideoSearchState, tools: ItemTools) {
-    val env = LocalItemToolsEnv.current
-    val uri = LocalUriHandler.current
-    AlertDialog(
-        onDismissRequest = tools::closeVideoSearch,
-        title = { Text(T.FIND_VIDEO_TITLE) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Muted(d.songTitle, "item.videoSearch.song")
-                d.status?.let { Text(it, modifier = Modifier.testTag("item.videoSearch.status")) }
-                for (c in d.candidates) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.testTag("item.videoSearch.row." + c.videoId)) {
-                        env.thumbnail(c.thumbnailUrl, Modifier.width(128.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(4.dp)).testTag("item.videoSearch.thumb." + c.videoId))
-                        Column(Modifier.weight(1f)) {
-                            Text(c.title, fontWeight = FontWeight.SemiBold)
-                            if (c.detail.isNotEmpty()) Text(c.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                TextButton(onClick = { openUrl(uri, c.watchUrl) }, modifier = Modifier.testTag("item.videoSearch.open." + c.videoId)) { Text(VIDEO_PREVIEW_LABEL) }
-                                OutlinedButton(onClick = { tools.pickVideo(c.videoId) }, enabled = !d.picking, modifier = Modifier.testTag("item.videoSearch.use." + c.videoId)) {
-                                    Text(VIDEO_USE_LABEL)
-                                }
-                            }
-                        }
-                    }
-                }
-                d.error?.let { ToolError(it, "item.videoSearch.error") }
-            }
-        },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = tools::closeVideoSearch, modifier = Modifier.testTag("item.videoSearch.cancel")) { Text(T.CANCEL) } },
-        modifier = Modifier.widthIn(max = 640.dp).testTag("item.videoSearch"),
-    )
-}
-
 // ---- Small parts ----
 
-private fun openUrl(uri: androidx.compose.ui.platform.UriHandler, url: String) {
+internal fun openItemUrl(uri: androidx.compose.ui.platform.UriHandler, url: String) {
     try {
         uri.openUri(url)
     } catch (_: Exception) {
@@ -583,11 +542,11 @@ private fun ToolHeading(text: String) {
 }
 
 @Composable
-private fun Muted(text: String, tag: String) {
+internal fun ToolMuted(text: String, tag: String) {
     Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag(tag))
 }
 
 @Composable
-private fun ToolError(text: String, tag: String) {
+internal fun ToolError(text: String, tag: String) {
     Text(text, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag(tag))
 }

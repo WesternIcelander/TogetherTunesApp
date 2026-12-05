@@ -19,27 +19,22 @@ import SwiftUI
 /// The search texts (shared).
 let SRT = SearchTexts.shared
 
-/// The search field's dropdown for SwiftUI: the shared `SearchDropViewModel`'s state, its online results' and its
-/// library rows' interactions'.
+/// The search field's dropdown for SwiftUI: the shared `SearchDropViewModel`'s state and its library rows'
+/// interactions'.
 @MainActor
 final class SearchDropModel: ObservableObject {
     let vm: SearchDropViewModel
     @Published private(set) var state: SearchDropState
-    @Published private(set) var online: OnlineResultsState
     @Published private(set) var songs: SongInteractionState
     private var tasks: [Task<Void, Never>] = []
 
     init(vm: SearchDropViewModel) {
         self.vm = vm
         state = vm.state.value
-        online = vm.online.state.value
         songs = vm.songs.state.value
         tasks = [
             Task { [weak self, vm] in
                 for await _ in vm.state { self?.state = vm.state.value }
-            },
-            Task { [weak self, vm] in
-                for await _ in vm.online.state { self?.online = vm.online.state.value }
             },
             Task { [weak self, vm] in
                 for await _ in vm.songs.state { self?.songs = vm.songs.state.value }
@@ -61,36 +56,12 @@ final class SearchDropModel: ObservableObject {
     func run(_ action: (SearchDropViewModel) -> Void) {
         action(vm)
         state = vm.state.value
-        online = vm.online.state.value
         songs = vm.songs.state.value
     }
 
     deinit {
         for t in tasks { t.cancel() }
     }
-}
-
-/// The search screen's online results (`LibraryListViewModel.online`) for SwiftUI.
-@MainActor
-final class OnlineResultsModel: ObservableObject {
-    let vm: OnlineResults
-    @Published private(set) var state: OnlineResultsState
-    private var task: Task<Void, Never>?
-
-    init(vm: OnlineResults) {
-        self.vm = vm
-        state = vm.state.value
-        task = Task { [weak self, vm] in
-            for await _ in vm.state { self?.state = vm.state.value }
-        }
-    }
-
-    func act(_ row: OnlineRow, _ action: OnlineAction) {
-        vm.act(row: row, action: action)
-        state = vm.state.value
-    }
-
-    deinit { task?.cancel() }
 }
 
 // ---- The field ----
@@ -175,9 +146,8 @@ private struct SearchSuggestions: View {
             // Search online: the search screen, whose Online results section searches by itself (the suggestions
             // close on every choice, on iPhone too, so the web's in-dropdown online results are that section here).
             #if !APP_STORE
-            // A store build has no online search (PLAN.md A12).
-            if s.canSearchOnline {
-                Button(SRT.SEARCH_ONLINE) { drop.tap { $0.seeAll() } }
+            if s.extras.canSearchOnline {
+                Button(OnlineSearchTexts.shared.SEARCH_ONLINE) { drop.tap { $0.seeAll() } }
                     .accessibilityIdentifier("search.drop.online")
             }
             #endif
@@ -270,131 +240,3 @@ private struct SearchSuggestions: View {
         }
     }
 }
-
-// ---- Online results on the search screen (not in a store build, PLAN.md A12) ----
-
-#if !APP_STORE
-
-/// An online result on the search screen: its still (from another host, loaded without the account's headers),
-/// title, "uploader · length", **Open in browser** and the actions. A double tap on the row adds it where Add to
-/// Queue shows.
-struct OnlineResultRow: View {
-    let row: OnlineRow
-    let state: OnlineResultsState
-    let id: String
-    let act: (OnlineAction) -> Void
-    let click: () -> Void
-    @Environment(\.openURL) private var openURL
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            AsyncImage(url: URL(string: row.thumbnail)) { image in
-                image.resizable().scaledToFill()
-            } placeholder: {
-                Color.secondary.opacity(0.18)
-            }
-            .frame(width: 112, height: 63)
-            .clipShape(RoundedRectangle(cornerRadius: 4))
-            .accessibilityHidden(true)
-            .onTapGesture { click() }
-            VStack(alignment: .leading, spacing: 4) {
-                Text(row.title)
-                    .fontWeight(.semibold)
-                    .lineLimit(2)
-                    .onTapGesture { click() }
-                    .accessibilityIdentifier(id + ".title")
-                if !row.detail.isEmpty {
-                    Text(row.detail).font(.callout).foregroundColor(.secondary)
-                        .accessibilityIdentifier(id + ".detail")
-                }
-                HStack(spacing: 8) {
-                    Button(row.preview) { if let url = URL(string: row.url) { openURL(url) } }
-                        .accessibilityIdentifier(id + ".open")
-                    ForEach(state.actions, id: \.self) { a in
-                        Button(a.label) { act(a) }
-                            .disabled(a == .addToQueue && state.busy.contains(row.videoId))
-                            .accessibilityIdentifier(id + "." + a.name.lowercased())
-                    }
-                }
-                .buttonStyle(.bordered)
-                .lineLimit(1)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.vertical, 4)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(id)
-    }
-}
-
-/// The section's heading and lines: "Searching online…" / "Nothing found online.", the error (the server's, e.g.
-/// the hourly limit) and what the last action did.
-private struct OnlineResultsLines: View {
-    let state: OnlineResultsState
-
-    var body: some View {
-        if !state.status.isEmpty {
-            Text(state.status).foregroundColor(.secondary).accessibilityIdentifier("online.status")
-        }
-        if let error = state.error {
-            Text(error).foregroundColor(.red).accessibilityIdentifier("online.error")
-        }
-        if let notice = state.notice {
-            Text(notice)
-                .foregroundColor(state.noticeError ? .red : .secondary)
-                .accessibilityIdentifier("online.notice")
-        }
-    }
-}
-
-/// The search screen's **Online results** as a `List` section (the narrow list).
-struct OnlineResultsSection: View {
-    @ObservedObject var online: OnlineResultsModel
-
-    var body: some View {
-        let s = online.state
-        Section {
-            OnlineResultsLines(state: s)
-            ForEach(Array(s.rows.enumerated()), id: \.element.videoId) { i, row in
-                OnlineResultRow(row: row, state: s, id: "online.row.\(i)",
-                                act: { online.act(row, $0) }, click: { _ = online.vm.click(row: row) })
-            }
-        } header: {
-            Text(SRT.ONLINE_RESULTS)
-                .font(.title2.weight(.semibold))
-                .foregroundColor(.primary)
-                .textCase(nil)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("online.title")
-        }
-    }
-}
-
-/// The search screen's **Online results** under the wide table: the heading over its own scroll.
-struct OnlineResultsPane: View {
-    @ObservedObject var online: OnlineResultsModel
-
-    var body: some View {
-        let s = online.state
-        VStack(alignment: .leading, spacing: 8) {
-            Text(SRT.ONLINE_RESULTS)
-                .font(.title2.weight(.semibold))
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("online.title")
-            ScrollView {
-                VStack(alignment: .leading, spacing: 8) {
-                    OnlineResultsLines(state: s)
-                    ForEach(Array(s.rows.enumerated()), id: \.element.videoId) { i, row in
-                        OnlineResultRow(row: row, state: s, id: "online.row.\(i)",
-                                        act: { online.act(row, $0) }, click: { _ = online.vm.click(row: row) })
-                        Divider()
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-        .padding(.horizontal, 24)
-        .padding(.top, 12)
-    }
-}
-#endif

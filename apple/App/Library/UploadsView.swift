@@ -246,10 +246,10 @@ private struct UploadTypeSheet: View {
                     }
                     if q.allowLeave {
                         Section {
-                            Button(AT.LEAVE_UNCATEGORIZED) { model.run { $0.leaveUncategorized() } }
+                            Button(CT.LEAVE_UNCATEGORIZED) { model.run { $0.leaveUncategorized() } }
                                 .accessibilityIdentifier("uploadType.leave")
                         } footer: {
-                            Text(AT.LEAVE_HINT)
+                            Text(CT.LEAVE_HINT)
                         }
                     }
                 }
@@ -286,14 +286,14 @@ private struct EpisodesSheet: View {
                     ForEach(Array(e.rows.enumerated()), id: \.offset) { i, r in
                         let index = Int32(i)
                         Section(r.fileName) {
-                            TextField(AT.SHOW_NAME, text: model.binding({ row($0, i)?.showName ?? "" }, { model.vm.setEpisodeShowName(index: index, text: String($0.prefix(300))) }))
+                            TextField(CT.SHOW_NAME, text: model.binding({ row($0, i)?.showName ?? "" }, { model.vm.setEpisodeShowName(index: index, text: String($0.prefix(300))) }))
                                 .accessibilityIdentifier("episodes.row.\(i).showName")
-                            TextField(AT.SEASON, text: model.binding({ row($0, i)?.season ?? "" }, { model.vm.setEpisodeSeason(index: index, text: $0) }), prompt: Text(AT.SEASON_PLACEHOLDER))
+                            TextField(CT.SEASON, text: model.binding({ row($0, i)?.season ?? "" }, { model.vm.setEpisodeSeason(index: index, text: $0) }), prompt: Text(CT.SEASON_PLACEHOLDER))
                                 #if os(iOS)
                                 .keyboardType(.numberPad)
                                 #endif
                                 .accessibilityIdentifier("episodes.row.\(i).season")
-                            TextField(AT.EPISODE, text: model.binding({ row($0, i)?.episode ?? "" }, { model.vm.setEpisodeNumber(index: index, text: $0) }))
+                            TextField(CT.EPISODE, text: model.binding({ row($0, i)?.episode ?? "" }, { model.vm.setEpisodeNumber(index: index, text: $0) }))
                                 #if os(iOS)
                                 .keyboardType(.numberPad)
                                 #endif

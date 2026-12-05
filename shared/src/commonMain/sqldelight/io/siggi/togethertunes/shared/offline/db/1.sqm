@@ -1,5 +1,7 @@
 -- The offline database, one per server and account (PLAN.md A10; ../plan/docs/apps.md "Offline sync").
--- Migration 1 makes the first schema. Never edit a migration once it has shipped: a change is a new <n>.sqm.
+-- Migration 1 makes the first schema. Never edit a migration once it has shipped: a change is a new <n>.sqm. (One
+-- exception, PLAN.md A12: two columns of stored_item were taken out of this file; 3.sqm removes them from databases
+-- made before, so both end up the same.)
 -- Times are epoch ms. Versions and ETags from the server are opaque: compared for equality only.
 
 -- Values the sync keeps: `libraryVersion`, the playlist list's ETag, the user settings (JSON).
@@ -16,8 +18,6 @@ CREATE TABLE stored_item (
     artist TEXT,
     album TEXT,
     duration_ms INTEGER,
-    source TEXT NOT NULL,
-    youtube_id TEXT,
     status TEXT NOT NULL,
     present_as_audio INTEGER NOT NULL DEFAULT 0,
     media_type TEXT NOT NULL,

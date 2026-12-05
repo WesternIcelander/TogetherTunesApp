@@ -199,7 +199,7 @@ class FrameRoomsTest {
         vm.previous()
         assertEquals("a", env.f.session.currentId)
         // adding a song alone: Play now and Add to Queue on the local queue
-        val summary = ItemSummary("c", "audio", "Song c", source = "upload", status = "ready", mediaType = "audio", mediaVersion = 1)
+        val summary = ItemSummary("c", "audio", "Song c", status = "ready", mediaType = "audio", mediaVersion = 1)
         assertEquals(QueueOutcome.PLAYING, vm.currentRoom!!.queueItem(summary, DoubleClickAction.PLAY_NOW))
         assertEquals("c", env.f.session.currentId)
         assertEquals(QueueOutcome.ADDED, vm.currentRoom!!.queueItem(summary.copy(id = "d"), DoubleClickAction.QUEUE))

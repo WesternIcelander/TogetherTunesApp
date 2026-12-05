@@ -33,7 +33,9 @@ struct WideFrameView: View {
             }
         }
         .playlistDialogs(model)
+        #if !APP_STORE
         .addLinkDialogs(model)
+        #endif
         .leaveDialog(model)
         .personDialogs(model)
     }

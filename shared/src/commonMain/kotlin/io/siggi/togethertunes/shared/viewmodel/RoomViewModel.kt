@@ -1,6 +1,5 @@
 package io.siggi.togethertunes.shared.viewmodel
 
-import io.siggi.togethertunes.shared.StoreBuild
 import io.siggi.togethertunes.shared.api.ApiException
 import io.siggi.togethertunes.shared.api.model.OutputRow
 import io.siggi.togethertunes.shared.api.model.OutputView
@@ -54,32 +53,13 @@ data class RoomStage(
 /** The title line under the video: the song (a link to its item) and the artist. */
 data class RoomTitleLine(val itemId: String, val title: String, val artist: String)
 
-/** The Request Link box (URL field + Request), for people who may request links in the room. */
-data class RequestLinkState(
-    /** "Request", or "Suggest" where requests only suggest (owner mode, not a moderator). */
-    val buttonLabel: String,
-    /** A link is being looked up: the button waits. */
-    val busy: Boolean = false,
-    /** The lookup's stage and seconds, what happened, or why it was refused. */
-    val status: String? = null,
-    /** [status] is a refusal. */
-    val error: Boolean = false,
-    /** Counts the links taken: when it goes up, the field empties. */
-    val sent: Int = 0,
-) {
-    val heading: String get() = RoomViewModel.REQUEST_LINK
-    val hint: String get() = AddFromLinkViewModel.HINT
-    val placeholder: String get() = RoomViewModel.LINK_PLACEHOLDER
-    val fieldLabel: String get() = RoomViewModel.LINK_TO_REQUEST
-}
-
 /** The room view's own parts (the queue, people and Earlier are the frame's [PanelState]). */
 data class RoomViewState(
     /** The room's name ("On your own" in local alone mode). */
     val title: String,
     val stage: RoomStage,
-    /** The Request Link box, or null where the user can't request links here. */
-    val requestLink: RequestLinkState? = null,
+    /** What only some builds' room views show. */
+    val extras: RoomViewExtras = RoomViewExtras(),
     /** The owner's and moderators' quick output buttons. */
     val quickOutputs: List<QuickOutput> = emptyList(),
     /** "Copied." or why an output couldn't be turned on. */
@@ -143,12 +123,8 @@ class RoomViewModel(
     private val nowMs: () -> Double = MonotonicClock::nowMs,
     private val tickMs: Long = LOOKUP_TICK_MS,
 ) {
-    // The Request Link box.
-    private var linkBusy = false
-    private var linkStatus: String? = null
-    private var linkError = false
-    private var linkSent = 0
-    private var linkJob: Job? = null
+    /** The parts only some builds have. */
+    val extras: RoomViewExtrasPart = RoomViewExtrasPart(host, scope, nowMs, tickMs)
 
     // The outputs (owner and moderators).
     private var rightsKey: String? = null
@@ -162,13 +138,9 @@ class RoomViewModel(
 
     /** Another room is open here (or none): everything starts over. */
     fun roomChanged() {
-        linkJob?.cancel()
+        extras.reset()
         outputsJob?.cancel()
-        linkJob = null
         outputsJob = null
-        linkBusy = false
-        linkStatus = null
-        linkError = false
         rightsKey = null
         rows = null
         switches = null
@@ -197,11 +169,6 @@ class RoomViewModel(
         )
         if (st == null) return RoomViewState(title, stage)
         val you = st.room.you
-        val requestLink = if (!alone && !StoreBuild.enabled && you.canYoutube && you.restriction == null) {
-            RequestLinkState(requestLabel(st), linkBusy, linkStatus, linkError, linkSent)
-        } else {
-            null
-        }
         val owner = you.role == RoomRole.OWNER
         val moderator = you.canModerate && !alone
         val rs = rows
@@ -213,7 +180,7 @@ class RoomViewModel(
         return RoomViewState(
             title = title,
             stage = stage,
-            requestLink = requestLink,
+            extras = extras.state(st, alone),
             quickOutputs = quick,
             outputsStatus = outputsStatus.takeIf { moderator },
             outputsError = outputsError,
@@ -253,65 +220,6 @@ class RoomViewModel(
         val you = st.room.you
         if (st.room.alone || !you.canUpload || you.restriction != null || files.isEmpty()) return
         host.uploadRequests(files)
-    }
-
-    /** The Request Link box's Request: asks the room to add [link] (`queue.add {youtubeUrl}`). */
-    fun requestLink(link: String) {
-        if (StoreBuild.enabled) return
-        val r = host.room ?: return
-        val url = link.trim()
-        if (url.isEmpty() || linkBusy) return
-        linkJob?.cancel()
-        linkBusy = true
-        linkError = false
-        val started = nowMs()
-        var stage: String? = null
-        linkStatus = lookupText(null, 0.0)
-        host.changed()
-        linkJob = scope.launch {
-            val ticker = if (tickMs > 0) {
-                launch {
-                    while (isActive) {
-                        delay(tickMs)
-                        linkStatus = lookupText(stage, nowMs() - started)
-                        host.changed()
-                    }
-                }
-            } else {
-                null
-            }
-            try {
-                val msg = buildJsonObject {
-                    put("type", "queue.add")
-                    put("youtubeUrl", url) // not-ui
-                }
-                val ack = r.request(msg) { _, text ->
-                    // The stages arrive on the socket's thread: shown on the main thread.
-                    scope.launch {
-                        if (!linkBusy || host.room !== r) return@launch
-                        stage = text
-                        linkStatus = lookupText(stage, nowMs() - started)
-                        host.changed()
-                    }
-                }
-                ticker?.cancel()
-                if (host.room !== r) return@launch
-                linkStatus = addedMessage(ack["state"]?.jsonPrimitive?.content) + " " + DOWNLOAD_NOTE
-                linkError = false
-                linkSent++
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                ticker?.cancel()
-                if (host.room !== r) return@launch
-                linkStatus = message(e)
-                linkError = true
-            } finally {
-                ticker?.cancel()
-            }
-            linkBusy = false
-            host.changed()
-        }
     }
 
     /** A quick output button: Turn on switches the output on (or makes it); Copy link is the platform's ([copied]). */
@@ -397,15 +305,11 @@ class RoomViewModel(
         /** Asks [rtmpPlaybackUrl] for the setting alone (as if the RTMP output were on). */
         private val RTMP_ON = listOf(OutputView("rtmp"))
 
-        const val REQUEST_LINK = LinkTexts.REQUEST_LINK
         const val REQUEST = "Request"
         const val SUGGEST = "Suggest"
-        const val LINK_PLACEHOLDER = "https://"
-        const val LINK_TO_REQUEST = LinkTexts.LINK_TO_REQUEST
         const val NOTHING_IS_PLAYING = "Nothing is playing"
         const val ADDED = "Added to the queue."
         const val SUGGESTED = "Sent as a suggestion."
-        const val DOWNLOAD_NOTE = LinkTexts.DOWNLOAD_NOTE
         const val WATCH_ON_THE_STREAM = "Watch on the stream"
         const val PASTE_INTO_PLAYER = "Paste this URL into your video player."
         const val STREAM_URL = "Stream URL"

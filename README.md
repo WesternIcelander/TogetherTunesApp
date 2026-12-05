@@ -150,7 +150,10 @@ service. That is Add from link (and dropping a link on the library or the queue)
 its Online results, Find a music video, Retry and "Fetch again" for media fetched from a link, the rooms' "Guests can
 add links", the admin's online video service box and its settings, and any sign of an item's source ("From a link",
 Open in browser for its page). Items already on the server play, download and show like any other. The features
-are compiled out, not hidden: `shared`'s `StoreBuild` flag, the Swift condition `APP_STORE` and R8 on Android.
+are never compiled into it: their code, texts, server calls and JSON fields live only in the `full` source sets
+(`shared/src/linkFeatures/full/`, `ui-compose/src/linkFeatures/full/`; a store build, `-Ptogethertunes.storeBuild=true`,
+compiles the neutral `store/` ones), their Swift files are left out of the `AppStore` configuration, and
+`tools/store-scan.py --absent` checks each store artifact for any trace of them.
 Everything handed out outside the stores is the **full build**.
 
 | Artifact | Command | Build |

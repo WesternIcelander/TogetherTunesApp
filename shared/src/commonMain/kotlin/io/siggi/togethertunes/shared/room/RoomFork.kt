@@ -1,5 +1,6 @@
 package io.siggi.togethertunes.shared.room
 
+import io.siggi.togethertunes.shared.withExtrasOff
 import io.siggi.togethertunes.shared.api.model.CurrentEntry
 import io.siggi.togethertunes.shared.api.model.EntryStatus
 import io.siggi.togethertunes.shared.api.model.RoomHistoryEntry
@@ -178,11 +179,10 @@ class RoomFork(last: RoomState, private val local: (entryId: String, item: RoomI
                     canRequest = false,
                     canRequestLibrary = false,
                     canUpload = false,
-                    canYoutube = false,
                     canSkip = false,
                     canModerate = false,
                     canResumeAutoplay = false,
-                ),
+                ).withExtrasOff(),
             ),
             skipVotes = null,
         )

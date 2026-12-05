@@ -58,6 +58,7 @@ class AdminViewModel(
     server: ServerAdminApi? = null,
     jobs: AdminJobsApi? = null,
     pollMs: Long = AdminSettingsViewModel.POLL_MS,
+    extraApis: io.siggi.togethertunes.shared.ExtraApis = io.siggi.togethertunes.shared.ExtraApis(),
 ) {
     private val mutableState = MutableStateFlow(AdminState())
     val state: StateFlow<AdminState> = mutableState.asStateFlow()
@@ -69,7 +70,7 @@ class AdminViewModel(
     val audit = AdminAuditViewModel(api, scope, host)
 
     /** Settings, Fonts and Card images (*admin.settings*), or null without their calls. */
-    val settings: AdminSettingsViewModel? = server?.let { AdminSettingsViewModel(it, scope, pollMs) }
+    val settings: AdminSettingsViewModel? = server?.let { AdminSettingsViewModel(it, scope, pollMs, extraApis) }
     val fonts: AdminFontsViewModel? = server?.let { AdminFontsViewModel(it, scope, pollMs = pollMs) }
     val cards: AdminCardsViewModel? = server?.let { AdminCardsViewModel(it, scope) }
 

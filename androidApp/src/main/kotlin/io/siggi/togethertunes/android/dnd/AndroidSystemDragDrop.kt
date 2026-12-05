@@ -17,7 +17,7 @@ import io.siggi.togethertunes.shared.viewmodel.Dropped
 import io.siggi.togethertunes.shared.viewmodel.decodePayload
 import io.siggi.togethertunes.shared.viewmodel.dropContent
 import io.siggi.togethertunes.shared.viewmodel.encodePayload
-import io.siggi.togethertunes.shared.viewmodel.linkFromDrop
+import io.siggi.togethertunes.shared.viewmodel.textFromDrop
 import io.siggi.togethertunes.ui.dnd.SystemDragDrop
 
 /**
@@ -53,12 +53,12 @@ class AndroidSystemDragDrop(private val activity: Activity) : SystemDragDrop {
                     .map { ContentUploadSource.of(activity, it) }
                 if (files.isEmpty()) null else Dropped.Files(files)
             }
-            DropContent.LINK -> {
+            DropContent.TEXT -> {
                 val texts = (0 until clip.itemCount).map { i ->
                     val item = clip.getItemAt(i)
                     item.text?.toString() ?: item.uri?.toString().orEmpty()
                 }
-                Dropped.Link(linkFromDrop("", texts.joinToString("\n")))
+                Dropped.Text(textFromDrop("", texts.joinToString("\n")))
             }
             else -> null
         }

@@ -97,9 +97,9 @@ func loadDropped(_ providers: [NSItemProvider], content: DropContent, done: @esc
         loadFiles(providers) { urls in
             done(urls.isEmpty ? nil : Dropped.Files(files: urls.map { AppleFileUploadSource(url: $0) }))
         }
-    case .link:
+    case .text:
         loadTexts(providers) { urls, texts in
-            done(Dropped.Link(url: linkFromDrop(uriList: urls.joined(separator: "\n"), text: texts.joined(separator: "\n"))))
+            done(Dropped.Text(value: textFromDrop(uriList: urls.joined(separator: "\n"), text: texts.joined(separator: "\n"))))
         }
     default:
         done(nil)
@@ -317,7 +317,7 @@ func droppedOf(_ items: [DropItem]) -> Dropped? {
     let urls: [String] = items.compactMap { if case let .url(u) = $0 { return u.absoluteString } else { return nil } }
     let texts: [String] = items.compactMap { if case let .text(t) = $0 { return t } else { return nil } }
     if urls.isEmpty && texts.isEmpty { return nil }
-    return Dropped.Link(url: linkFromDrop(uriList: urls.joined(separator: "\n"), text: texts.joined(separator: "\n")))
+    return Dropped.Text(value: textFromDrop(uriList: urls.joined(separator: "\n"), text: texts.joined(separator: "\n")))
 }
 
 extension View {

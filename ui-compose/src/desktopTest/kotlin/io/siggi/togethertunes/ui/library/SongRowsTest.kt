@@ -133,7 +133,6 @@ class SongRowsTest {
     private val host = object : SongHost {
         override val room: FrameRoom get() = this@SongRowsTest.room
         override val signedIn = true
-        override val canImportLinks = false
         override fun libraryChanged() = Unit
         override fun unliked(itemId: String) = Unit
     }
@@ -283,4 +282,4 @@ class SongRowsTest {
 }
 
 private fun item(id: String, title: String, artist: String? = null) =
-    ItemSummary(id = id, kind = "audio", title = title, artist = artist, source = "upload", status = "ready", mediaType = "audio", mediaVersion = 1)
+    ItemSummary(id = id, kind = "audio", title = title, artist = artist, status = "ready", mediaType = "audio", mediaVersion = 1)
