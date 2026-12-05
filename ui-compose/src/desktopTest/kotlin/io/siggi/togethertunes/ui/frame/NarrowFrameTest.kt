@@ -20,6 +20,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
@@ -295,6 +296,45 @@ class NarrowFrameTest {
         screenshot("a6-narrow-move-player-here.png")
         onNodeWithTag("narrow.np.moveHere").performClick()
         assertEquals(listOf("moveSoundHere"), r.calls)
+    }
+
+    @Test
+    fun nowPlayingHasTheDevicesButtonRightOfTheControlsWithItsListAsASheet() = runDesktopComposeUiTest(width = 400, height = 800) {
+        val r = WideFrameTest.Recorder()
+        val nav = Navigator(Route.Songs)
+        nav.setNarrow(true)
+        nav.selectTab(MobileTab.NOW)
+        val list = io.siggi.togethertunes.shared.room.DeviceList(
+            true,
+            listOf(
+                io.siggi.togethertunes.shared.room.DeviceItem("app00001", "android", active = true, thisDevice = true, thisWindow = true),
+                io.siggi.togethertunes.shared.room.DeviceItem("web00001", "web", "Desk", active = true),
+            ),
+        )
+        val devices = io.siggi.togethertunes.shared.viewmodel.DevicesState(true, io.siggi.togethertunes.shared.room.Devices.rows(list), playbackTarget = true)
+        var target = 0
+        setContent {
+            TogetherTunesTheme {
+                androidx.compose.runtime.CompositionLocalProvider(LocalPlaybackTarget provides { target++ }) {
+                    NarrowFrame(state(panel = panel.copy(video = false), player = player().copy(devices = devices)), { progress }, nav.state.value, r,
+                        video = { m -> Box(m.background(Color.Black).testTag("video")) })
+                }
+            }
+        }
+        val next = onNodeWithTag("narrow.np.next").getBoundsInRoot()
+        val button = onNodeWithTag("narrow.np.devices").assertIsDisplayed().getBoundsInRoot()
+        assertTrue(button.left >= next.right, "right of the controls")
+        onNodeWithTag("narrow.np.devices").performClick()
+        onNodeWithTag("devices.sheet").assertIsDisplayed()
+        onNodeWithText("Android device").assertIsDisplayed()
+        onNodeWithText("Desk").assertIsDisplayed()
+        screenshot("devices-narrow-sheet.png")
+        // Option on, two playing: the other one is turned off.
+        onNodeWithTag("devices.row.web00001").performClick()
+        assertEquals("device web00001", r.calls.last())
+        // The platform's picker (Android's output switcher) shows while this device plays.
+        onNodeWithTag("devices.target").performClick()
+        assertEquals(1, target)
     }
 
     @Test

@@ -24,7 +24,7 @@ struct PlayerBarView: View {
             }
             .frame(maxWidth: 560)
             .layoutPriority(1)
-            VolumeView(player: player, vm: model.viewModel)
+            VolumeView(player: player, vm: model.viewModel, model: model)
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .padding(.horizontal, 16)
@@ -136,9 +136,12 @@ private struct SeekBarView: View {
 private struct VolumeView: View {
     let player: PlayerBarState
     let vm: FrameViewModel
+    let model: FrameModel
 
     var body: some View {
         HStack(spacing: 8) {
+            // Play on several devices: the devices button, left of mute as on the web (it holds the system's picker).
+            DevicesButton(model: model, size: pbIcon, id: "pb.devices")
             // A click mutes or unmutes; the context menu (right-click, long press) has the two mute choices.
             Button { vm.toggleMute() } label: {
                 TTIcon(TTIcon.speaker(player.muted), size: pbIcon)
@@ -162,9 +165,11 @@ private struct VolumeView: View {
             .frame(maxWidth: 130)
             .accessibilityLabel(FT.VOLUME)
             .accessibilityIdentifier("pb.volume")
-            // Where the sound goes (AirPlay, Bluetooth): the system's own picker.
-            RoutePickerView(size: pbIcon)
-                .accessibilityIdentifier("pb.route")
+            // Where the sound goes (AirPlay, Bluetooth): the system's own picker; in the devices list while there is one.
+            if player.devices == nil {
+                RoutePickerView(size: pbIcon)
+                    .accessibilityIdentifier("pb.route")
+            }
             PlayerMenuView(player: player, vm: vm)
         }
     }

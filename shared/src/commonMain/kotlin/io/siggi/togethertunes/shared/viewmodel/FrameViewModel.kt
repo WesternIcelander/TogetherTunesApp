@@ -203,6 +203,11 @@ data class PlayerBarState(
      * card (the narrow Now Playing tab's artwork) shows **Move player here** ([FrameViewModel.moveSoundHere]).
      */
     val moveHere: Boolean = false,
+    /**
+     * The devices button and its list (play on several devices, ui.md): shows while the room socket has sent the
+     * person's devices; null otherwise (no room, local alone mode, before the socket said).
+     */
+    val devices: DevicesState? = null,
 ) {
     /** The Move player here button's label. */
     val moveHereLabel: String get() = FrameViewModel.MOVE_PLAYER_HERE
@@ -222,6 +227,28 @@ data class PlayerBarState(
         }
 
     val heartLabel: String get() = if (liked) FrameViewModel.UNLIKE else FrameViewModel.LIKE
+}
+
+/**
+ * The devices list (the devices button beside the media controls; ui.md "Play on several devices"): the switch
+ * [multiOutput] at the top, the platform's own picker for a speaker or TV ([playbackTarget]: only while this window
+ * plays), then one row per device ([rows], [Devices.rows]). A tap on a row is [FrameViewModel.tapDevice], the switch
+ * [FrameViewModel.setMultiOutput].
+ */
+data class DevicesState(
+    val multiOutput: Boolean,
+    val rows: List<io.siggi.togethertunes.shared.room.DeviceRow>,
+    /** This window plays: the platform's picker (AirPlay, the system output switcher) shows under the switch. */
+    val playbackTarget: Boolean,
+) {
+    /** The button's label and the list's title. */
+    val title: String get() = io.siggi.togethertunes.shared.room.Devices.DEVICES_TITLE
+
+    /** The switch's label. */
+    val multiLabel: String get() = io.siggi.togethertunes.shared.room.Devices.MULTI_OUTPUT_TEXT
+
+    /** The platform picker's label. */
+    val playbackTargetLabel: String get() = io.siggi.togethertunes.shared.room.Devices.PLAYBACK_TARGET_TEXT
 }
 
 /** The seek bar and its times, refreshed while something plays. */
@@ -398,6 +425,8 @@ class FrameViewModel(
     onCacheCleared: () -> Unit = {},
     /** Where this device keeps the sign-in, read when Settings → Account draws (the desktop's store opens in the background). */
     private val tokenStorage: () -> io.siggi.togethertunes.shared.auth.TokenStorageKind = { io.siggi.togethertunes.shared.auth.TokenStorageKind.SYSTEM },
+    /** This install's device id (play on several devices: Settings → This device names it); null: no such setting. */
+    private val deviceId: String? = null,
 ) {
     /**
      * What can play on this device now: while offline, the lists grey out songs without a local copy
@@ -803,6 +832,54 @@ class FrameViewModel(
      */
     fun moveSoundHere() {
         room?.moveSoundHere()
+    }
+
+    /**
+     * "Play on several devices at once" turned on or off (`sound.multi`); the server's answer comes as a new `devices`
+     * list, its refusal shows as the error.
+     */
+    fun setMultiOutput(enabled: Boolean) {
+        val r = room ?: return
+        if (r.devices.value == null) return
+        sendSound(r, io.siggi.togethertunes.shared.room.Devices.multiMessage(enabled))
+    }
+
+    /**
+     * A device's row in the devices list tapped ([io.siggi.togethertunes.shared.room.Devices.click]): this device's row
+     * while this window doesn't play takes the sound here ([moveSoundHere]); others are activated or deactivated
+     * (`sound.activate` / `sound.deactivate`; a refusal such as `409 cannot_deactivate` shows as the error).
+     */
+    fun tapDevice(deviceId: String) {
+        val r = room ?: return
+        val list = r.devices.value ?: return
+        when (val a = io.siggi.togethertunes.shared.room.Devices.click(list, deviceId)) {
+            io.siggi.togethertunes.shared.room.DeviceAction.MoveHere -> {
+                error = null
+                r.moveSoundHere()
+                redraw()
+            }
+            else -> io.siggi.togethertunes.shared.room.Devices.message(a)?.let { sendSound(r, it) }
+        }
+    }
+
+    private fun sendSound(r: FrameRoom, msg: JsonObject) {
+        scope.launch {
+            try {
+                r.request(msg)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showError(message(e))
+            }
+        }
+    }
+
+    /**
+     * The app came to the foreground or its window got focus: it is the window `sound.activate` picks for this device
+     * (`sound.focus`).
+     */
+    fun windowFocused() {
+        room?.focusWindow()
     }
 
     fun previous() = sendControl(PREVIOUS_MSG)
@@ -1442,6 +1519,14 @@ class FrameViewModel(
         // The sound holder's mute (the system media controls' remote mute) too.
         watchJob = scope.launch {
             launch { combine(r.actor, r.ingest, r.holderMuted) { a, i, m -> Triple(a, i, m) }.collect { if (room === r) redraw() } }
+            // The person's devices (play on several devices): the devices button and its list, Settings → This device.
+            launch {
+                r.devices.collect {
+                    if (room !== r) return@collect
+                    settings?.hostChanged()
+                    redraw()
+                }
+            }
             // This window has the sound: another window of the person mutes or unmutes it (`sound.mute`).
             launch { r.remoteMutes.collect { m -> if (room === r) remoteMute(m) } }
         }
@@ -1750,6 +1835,9 @@ class FrameViewModel(
             mutedUntilEndOfSong = mute.untilEndOfSong,
             menu = menu,
             moveHere = moveHere(s),
+            devices = r?.devices?.value?.let { list ->
+                DevicesState(list.multiOutput, io.siggi.togethertunes.shared.room.Devices.rows(list), io.siggi.togethertunes.shared.room.Devices.thisWindowPlays(list))
+            },
         )
     }
 
@@ -1868,6 +1956,10 @@ class FrameViewModel(
         override fun signedOut() = onLogOut()
 
         override val tokenStorage: io.siggi.togethertunes.shared.auth.TokenStorageKind get() = this@FrameViewModel.tokenStorage()
+
+        override val deviceId: String? get() = this@FrameViewModel.deviceId
+
+        override fun deviceName(): String? = room?.devices?.value?.let { io.siggi.togethertunes.shared.room.Devices.thisDeviceName(it) }
 
         override fun diagnostics(): JsonObject = buildJsonObject {
             put("client", "app") // not-ui

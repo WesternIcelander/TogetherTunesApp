@@ -7,6 +7,10 @@ import platform.Foundation.NSProcessInfo
 private class ApplePlatform : Platform {
     override val name: String = NSProcessInfo.processInfo.operatingSystemVersionString
     override val canShare: Boolean = true
+
+    @OptIn(kotlin.experimental.ExperimentalNativeApi::class)
+    override val deviceKind: String =
+        if (kotlin.native.Platform.osFamily == kotlin.native.OsFamily.MACOSX) "desktop" else "ios"
 }
 
 actual fun getPlatform(): Platform = ApplePlatform()

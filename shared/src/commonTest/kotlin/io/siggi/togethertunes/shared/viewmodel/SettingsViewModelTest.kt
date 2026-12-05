@@ -55,8 +55,16 @@ class SettingsViewModelTest {
         var deleteFail: ApiException? = null
         var passwordFail: ApiException? = null
         val reports = mutableListOf<JsonObject>()
+        val deviceNames = mutableListOf<Pair<String, String?>>()
+        var deviceFail: ApiException? = null
 
         override suspend fun settings(): JsonObject = stored
+
+        override suspend fun setDeviceName(deviceId: String, name: String?): String? {
+            deviceNames += deviceId to name
+            deviceFail?.let { throw it }
+            return name
+        }
 
         override suspend fun patchSettings(patch: JsonObject): JsonObject {
             patches += patch
@@ -166,6 +174,11 @@ class SettingsViewModelTest {
         override fun diagnostics(): JsonObject = buildJsonObject { put("client", "app") }
 
         override var tokenStorage = io.siggi.togethertunes.shared.auth.TokenStorageKind.SYSTEM
+
+        override var deviceId: String? = null
+        var listed: String? = null
+
+        override fun deviceName(): String? = listed
     }
 
     private class Env(test: TestScope) {
@@ -207,6 +220,34 @@ class SettingsViewModelTest {
         assertEquals(LogoPref.FLAT, env.host.prefs.last().appearance.logo)
         assertFalse(env.host.prefs.last().debug)
         assertEquals(listOf("doubleClickAlone", "logo", "debug"), env.api.patches.drop(1).map { it.keys.single() })
+    }
+
+    @Test
+    fun thisDeviceIsNamedWithTheDevicesEndpoint() = runTest {
+        val env = Env(this)
+        env.vm.load()
+        assertNull(env.s.prefs.device, "no device id: no This device")
+        env.host.deviceId = "device-0001"
+        env.vm.hostChanged()
+        assertEquals("", env.s.prefs.device?.name)
+        // The room's devices list tells the name (the OS's, or one given on another device).
+        env.host.listed = "Siggi's iPhone"
+        env.vm.hostChanged()
+        assertEquals("Siggi's iPhone", env.s.prefs.device?.name)
+        env.vm.saveDeviceName("  Living   room ")
+        assertEquals<List<Pair<String, String?>>>(listOf("device-0001" to "Living room"), env.api.deviceNames)
+        assertEquals("Living room", env.s.prefs.device?.name)
+        assertEquals(SettingsRules.SAVED, env.s.prefs.device?.status)
+        // Empty resets it (null).
+        env.vm.saveDeviceName("   ")
+        assertEquals<Pair<String, String?>>("device-0001" to null, env.api.deviceNames.last())
+        assertEquals("", env.s.prefs.device?.name)
+        // The server's refusal shows.
+        env.api.deviceFail = ApiException(400, "invalid_name", "That name can't be used.")
+        env.vm.saveDeviceName("x")
+        assertEquals("That name can't be used.", env.s.prefs.device?.error)
+        assertNull(env.s.prefs.device?.status)
+        assertEquals("This device", env.s.prefs.device?.heading)
     }
 
     @Test

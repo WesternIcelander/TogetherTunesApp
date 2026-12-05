@@ -49,12 +49,31 @@ data class PrefsPane(
     val diagnosticsStatus: String? = null,
     val diagnosticsError: String? = null,
     val sendingDiagnostics: Boolean = false,
+    /**
+     * Settings → This device (play on several devices): shows where the frame knows this install's device id; the
+     * field's text and its placeholder, "Saving…" / "Saved." and the server's refusal.
+     */
+    val device: DevicePane? = null,
 ) {
     val doubleClickOptions: List<PrefOption> get() = SettingsRules.DOUBLE_CLICK_OPTIONS
     val themeOptions: List<PrefOption> get() = SettingsRules.THEME_OPTIONS
     val logoOptions: List<PrefOption> get() = SettingsRules.LOGO_OPTIONS
     val theme: String get() = prefs.theme.wire
     val logo: String get() = prefs.appearance.logo.wire
+}
+
+/** Settings → Preferences → This device: how this device is called in the devices list (`PUT /api/me/devices/{id}`). */
+data class DevicePane(
+    /** The name the devices list has now ("" before a room told it, or the default); the field starts with it. */
+    val name: String = "",
+    val status: String? = null,
+    val error: String? = null,
+    val busy: Boolean = false,
+) {
+    val heading: String get() = SettingsRules.THIS_DEVICE
+    val label: String get() = SettingsRules.DEVICE_NAME
+    val hint: String get() = SettingsRules.DEVICE_HINT
+    val save: String get() = SettingsRules.SAVE
 }
 
 /** A linked login. */
@@ -183,6 +202,12 @@ interface SettingsHost {
 
     /** Where this device keeps the account's sign-in (Account shows a line when it is the desktop's encrypted file). */
     val tokenStorage: TokenStorageKind get() = TokenStorageKind.SYSTEM
+
+    /** This install's device id (play on several devices); null: no This device section. */
+    val deviceId: String? get() = null
+
+    /** This device's name as the room's devices list has it; null while no room told it. */
+    fun deviceName(): String? = null
 }
 
 /**
@@ -384,6 +409,27 @@ class SettingsViewModel(
                 update { it.copy(prefs = it.prefs.copy(status = null, error = message(e))) }
             }
             redraw()
+        }
+    }
+
+    /**
+     * Settings → This device's Save: the typed name ([io.siggi.togethertunes.shared.room.Devices.nameBody]; empty resets
+     * it to the OS's name) goes to `PUT /api/me/devices/{deviceId}`; every open window's devices list follows.
+     */
+    fun saveDeviceName(typed: String) {
+        val id = host.deviceId ?: return
+        val pane = state.value.prefs.device ?: DevicePane()
+        if (pane.busy) return
+        update { it.copy(prefs = it.prefs.copy(device = pane.copy(name = typed, busy = true, status = SettingsRules.SAVING, error = null))) }
+        scope.launch {
+            try {
+                val saved = api.setDeviceName(id, io.siggi.togethertunes.shared.room.Devices.nameBody(typed))
+                update { it.copy(prefs = it.prefs.copy(device = (it.prefs.device ?: DevicePane()).copy(name = saved.orEmpty(), busy = false, status = SettingsRules.SAVED))) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                update { it.copy(prefs = it.prefs.copy(device = (it.prefs.device ?: DevicePane()).copy(busy = false, status = null, error = message(e)))) }
+            }
         }
     }
 
@@ -727,6 +773,17 @@ class SettingsViewModel(
 
     // ---- Drawing ----
 
+    /**
+     * Settings → This device: none without a device id; the name follows the room's devices list until the user saves
+     * one here (then the saved name stays).
+     */
+    private fun devicePane(pane: DevicePane?): DevicePane? {
+        if (host.deviceId == null) return null
+        val listed = host.deviceName()
+        val p = pane ?: DevicePane(name = listed.orEmpty())
+        return if (listed != null && !p.busy && p.status == null && p.error == null) p.copy(name = listed) else p
+    }
+
     private fun redraw() {
         val me = host.me
         val p = prefs
@@ -738,6 +795,7 @@ class SettingsViewModel(
                 prefs = s.prefs.copy(
                     prefs = p ?: UserPrefs.DEFAULT,
                     colours = if (p == null) emptyList() else ColourFieldKind.entries.map { k -> ColourFields.state(k, p.appearance, drafts[k]) },
+                    device = devicePane(s.prefs.device),
                 ),
                 account = (if (me == null) {
                     s.account

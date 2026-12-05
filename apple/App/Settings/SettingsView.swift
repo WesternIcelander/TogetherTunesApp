@@ -198,6 +198,9 @@ private struct PrefsSections: View {
             } footer: {
                 Text(SR.DEBUG_HINT)
             }
+            if let d = p.device {
+                ThisDeviceSection(d: d, settings: settings)
+            }
             #if os(macOS)
             // This Mac's own setting (shown when the build has a Discord status).
             DiscordStatusSection()
@@ -208,6 +211,45 @@ private struct PrefsSections: View {
                     if let e = p.error { ErrorText(e, id: "settings.prefs.error") }
                 }
             }
+        }
+    }
+}
+
+/// Settings → This device (play on several devices): how this device is called in the devices list, saved with
+/// `PUT /api/me/devices/{id}`; empty gives it the device's own name again.
+private struct ThisDeviceSection: View {
+    let d: DevicePane
+    @ObservedObject var settings: SettingsModel
+    @State private var name = ""
+    @State private var nameShown: String?
+
+    var body: some View {
+        Section {
+            HStack {
+                TextField(d.label, text: Binding(get: { name }, set: { name = String($0.prefix(40)) }))
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityIdentifier("settings.device")
+                Button(d.save) { settings.run { $0.saveDeviceName(typed: name) } }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(d.busy)
+                    .accessibilityIdentifier("settings.device.save")
+            }
+            if let st = d.status { Muted(st, id: "settings.device.status") }
+            if let e = d.error { ErrorText(e, id: "settings.device.error") }
+        } header: {
+            Text(d.heading)
+        } footer: {
+            Text(d.hint)
+        }
+        .onAppear { sync() }
+        .onChange(of: d.name) { _ in sync() }
+    }
+
+    /// The field shows the name the list has when it changes (not while it is being typed).
+    private func sync() {
+        if nameShown != d.name {
+            nameShown = d.name
+            name = d.name
         }
     }
 }

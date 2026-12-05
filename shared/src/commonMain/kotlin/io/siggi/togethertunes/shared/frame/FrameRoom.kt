@@ -82,6 +82,15 @@ interface FrameRoom {
     /** `sound.mute` from another window of the person: this window, holding the sound, is to mute (`true`) or unmute. */
     val remoteMutes: Flow<Boolean> get() = emptyFlow()
 
+    /**
+     * The person's devices as this window sees them (`devices`, play on several devices); null before the socket said,
+     * and for local alone mode (no socket: the devices button doesn't show).
+     */
+    val devices: StateFlow<io.siggi.togethertunes.shared.room.DeviceList?> get() = NO_DEVICES
+
+    /** The app came to the foreground or its window got focus: `sound.focus` (local alone mode: nothing). */
+    fun focusWindow() {}
+
     /** Who the socket is (`identity`); null while anonymous, and for local alone mode. */
     val actor: StateFlow<Actor?> get() = NO_ACTOR
 
@@ -156,6 +165,7 @@ private val LIVE: StateFlow<RoomLink> = MutableStateFlow(RoomLink.LIVE)
 private val SOUND_HERE: StateFlow<SoundHolder> = MutableStateFlow(SoundHolder.HERE)
 private val NO_HOLDER_MUTE: StateFlow<Boolean?> = MutableStateFlow(null)
 private val NO_ACTOR: StateFlow<Actor?> = MutableStateFlow(null)
+private val NO_DEVICES: StateFlow<io.siggi.togethertunes.shared.room.DeviceList?> = MutableStateFlow(null)
 private val NO_INGEST: StateFlow<Map<String, IngestStatus>> = MutableStateFlow(emptyMap())
 
 /**

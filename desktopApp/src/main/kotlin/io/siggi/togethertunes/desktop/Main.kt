@@ -210,6 +210,8 @@ private fun desktopApp(
                 override fun windowGainedFocus(e: java.awt.event.WindowEvent?) {
                     app.refreshAppearance()
                     readMotion()
+                    // Play on several devices: this window is the one the desktop device plays in when activated.
+                    app.windowFocused()
                 }
             }
             window.addWindowFocusListener(focus)

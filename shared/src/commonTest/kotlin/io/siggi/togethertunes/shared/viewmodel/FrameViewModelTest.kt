@@ -96,6 +96,9 @@ class FrameViewModelTest {
         override val soundHolder = MutableStateFlow(SoundHolder.HERE)
         override val holderMuted = MutableStateFlow<Boolean?>(null)
         override val remoteMutes = kotlinx.coroutines.flow.MutableSharedFlow<Boolean>(extraBufferCapacity = 8)
+        override val devices = MutableStateFlow<io.siggi.togethertunes.shared.room.DeviceList?>(null)
+        var focuses = 0
+        var refuse: ApiException? = null
         val reportedMutes = mutableListOf<Boolean>()
         var moves = 0
         var now = 0.0
@@ -112,7 +115,11 @@ class FrameViewModelTest {
         }
         override suspend fun request(msg: JsonObject): JsonObject {
             sent += msg
+            refuse?.let { throw it }
             return JsonObject(emptyMap())
+        }
+        override fun focusWindow() {
+            focuses++
         }
         override fun setAudioOnly(on: Boolean) {
             audioOnly.value = on
@@ -473,6 +480,68 @@ class FrameViewModelTest {
         assertEquals(SessionPlan.EMPTY, vm.mediaSession.value)
         vm.close()
         assertEquals(SessionPlan.EMPTY, vm.mediaSession.value)
+        env.scope.cancel()
+    }
+
+    @Test
+    fun theDevicesButtonAndItsList() = runTest {
+        val env = Env(this)
+        val vm = env.vm(start = Route.Room("lounge"))
+        vm.start()
+        val room = env.opened[0]
+        room.state.value = state()
+        assertNull(vm.state.value.player.devices, "no button until the socket sent the devices")
+        fun dev(id: String, kind: String = "web", name: String? = null, active: Boolean = false, thisDevice: Boolean = false, thisWindow: Boolean = false, room: String? = null) =
+            io.siggi.togethertunes.shared.room.DeviceItem(id, kind, name, active, thisDevice, thisWindow, room)
+        room.devices.value = io.siggi.togethertunes.shared.room.DeviceList(
+            false,
+            listOf(dev("app00001", "ios", "Siggi's iPhone", active = true, thisDevice = true, thisWindow = true), dev("web00001", room = "Quiet")),
+        )
+        var d = vm.state.value.player.devices!!
+        assertFalse(d.multiOutput)
+        assertTrue(d.playbackTarget, "this window plays: the platform's picker shows")
+        assertEquals("Play on a device", d.title)
+        assertEquals("Play on several devices at once", d.multiLabel)
+        assertEquals(listOf("Siggi's iPhone" to "This device", "Web Browser" to "Quiet"), d.rows.map { it.name to it.subtitle })
+        assertEquals(listOf(true, false), d.rows.map { it.inert })
+        // Another device: sound.activate; this one (playing, option off): nothing.
+        vm.tapDevice("web00001")
+        vm.tapDevice("app00001")
+        assertEquals(listOf("sound.activate"), room.types())
+        assertEquals("web00001", room.sent[0]["deviceId"]!!.jsonPrimitive.content)
+        // The switch.
+        vm.setMultiOutput(true)
+        assertEquals("sound.multi", room.types().last())
+        assertEquals("true", room.sent.last()["enabled"]!!.jsonPrimitive.content)
+        // The server's refusal shows as the error.
+        room.devices.value = io.siggi.togethertunes.shared.room.DeviceList(
+            true,
+            listOf(dev("app00001", "ios", "Siggi's iPhone", active = true, thisDevice = true, thisWindow = true), dev("web00001", active = true)),
+        )
+        room.refuse = ApiException(409, "cannot_deactivate", "The last device playing can't be turned off.")
+        vm.tapDevice("web00001")
+        assertEquals("sound.deactivate", room.types().last())
+        assertEquals("The last device playing can't be turned off.", vm.state.value.error)
+        room.refuse = null
+        // The dash (this device plays in another window) or another device playing: this device's row moves the sound here.
+        room.soundHolder.value = SoundHolder.ELSEWHERE
+        room.devices.value = io.siggi.togethertunes.shared.room.DeviceList(false, listOf(dev("app00001", "ios", active = false, thisDevice = true), dev("web00001", active = true)))
+        d = vm.state.value.player.devices!!
+        assertFalse(d.playbackTarget)
+        assertEquals("iPhone or iPad", d.rows[0].name)
+        val before = room.sent.size
+        vm.tapDevice("app00001")
+        assertEquals(1, room.moves)
+        assertEquals(before, room.sent.size, "the move is the room's sound.claim")
+        // Focus: sound.focus (the room's own check on coming back doesn't count as focus).
+        vm.onForeground()
+        assertEquals(0, room.focuses)
+        vm.windowFocused()
+        assertEquals(1, room.focuses)
+        // The room goes: no button.
+        room.devices.value = null
+        assertNull(vm.state.value.player.devices)
+        vm.close()
         env.scope.cancel()
     }
 

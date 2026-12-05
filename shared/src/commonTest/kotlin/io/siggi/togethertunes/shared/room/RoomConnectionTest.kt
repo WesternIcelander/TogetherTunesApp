@@ -22,7 +22,12 @@ import kotlin.test.assertTrue
 
 /** What the trace doesn't cover: the app's `auth`, stopping with requests waiting, the outbox, URLs and outputs. */
 class RoomConnectionTest {
-    private class Harness(token: String? = "secret-token", windowId: String? = "app-window-1") {
+    private class Harness(
+        token: String? = "secret-token",
+        windowId: String? = "app-window-1",
+        device: DeviceIdentity? = null,
+    ) {
+        val devices = mutableListOf<DeviceList?>()
         val clock = VirtualClock(0.0)
         val sockets = FakeRoomSockets { token }
         val log = mutableListOf<String>()
@@ -45,12 +50,16 @@ class RoomConnectionTest {
                 override fun identity(actor: io.siggi.togethertunes.shared.api.model.Actor?) {
                     identities += actor?.id ?: "anonymous"
                 }
+                override fun devices(list: DeviceList?) {
+                    devices += list
+                }
             },
             windowId = windowId,
             url = roomSocketUrl("https://tt.example/"),
             sockets = sockets,
             scheduler = clock,
             now = { clock.now },
+            device = device,
         )
 
         fun sent(): List<JsonObject> = sockets.sent.map { it.second }.also { sockets.sent.clear() }
@@ -292,6 +301,75 @@ class RoomConnectionTest {
         val e = assertIs<ApiException>(results.single().exceptionOrNull())
         assertEquals(0, e.status)
         assertEquals("Not connected to the room", e.message)
+    }
+
+    // Play on several devices: the join's device fields, `devices`, `sound.focus`.
+
+    @Test
+    fun theJoinNamesThisDeviceOnlyWithAWindowId() {
+        val h = Harness(device = DeviceIdentity("device-0001", "ios", "Siggi's iPhone"))
+        h.conn.connect()
+        h.sockets.socket(1).open()
+        h.message(1, """{"type":"ack","rid":${h.sent().single().rid()}}""")
+        val join = h.sent().single()
+        assertEquals("app-window-1", join.getValue("windowId").jsonPrimitive.content)
+        assertEquals("device-0001", join.getValue("deviceId").jsonPrimitive.content)
+        assertEquals("ios", join.getValue("deviceKind").jsonPrimitive.content)
+        assertEquals("Siggi's iPhone", join.getValue("deviceName").jsonPrimitive.content)
+
+        // No name known: no deviceName (the server's list says the kind's default).
+        val unnamed = Harness(device = DeviceIdentity("device-0001", "android", null))
+        unnamed.conn.connect()
+        unnamed.sockets.socket(1).open()
+        unnamed.message(1, """{"type":"ack","rid":${unnamed.sent().single().rid()}}""")
+        val j2 = unnamed.sent().single()
+        assertEquals("android", j2.getValue("deviceKind").jsonPrimitive.content)
+        assertNull(j2["deviceName"])
+
+        // Without a window id the connection takes no part: no device either.
+        val none = Harness(windowId = null, device = DeviceIdentity("device-0001", "ios", "Phone"))
+        none.conn.connect()
+        none.sockets.socket(1).open()
+        none.message(1, """{"type":"ack","rid":${none.sent().single().rid()}}""")
+        val j3 = none.sent().single()
+        assertNull(j3["windowId"])
+        assertNull(j3["deviceId"])
+        assertNull(j3["deviceKind"])
+    }
+
+    @Test
+    fun devicesAreKeptAndPassedOn() {
+        val h = Harness(device = DeviceIdentity("device-0001", "desktop", "Mac"))
+        h.joined()
+        h.message(1, """{"type":"devices","multiOutput":false,"items":[{"deviceId":"device-0001","kind":"desktop","name":"Mac",""" +
+            """"active":true,"thisDevice":true,"thisWindow":true},{"deviceId":"browser01","kind":"web","active":false,"room":"Lounge"}]}""")
+        val list = h.conn.devices!!
+        assertEquals(false, list.multiOutput)
+        assertEquals(listOf("device-0001", "browser01"), list.items.map { it.deviceId })
+        assertEquals<List<DeviceList?>>(listOf(list), h.devices)
+        // A malformed one changes nothing.
+        h.message(1, """{"type":"devices","items":"no"}""")
+        assertEquals(1, h.devices.size)
+        // The identity after `auth` (a user) keeps it.
+        h.message(1, """{"type":"identity","actor":{"kind":"user","id":"u1","name":"A"}}""")
+        assertEquals(1, h.devices.size)
+        assertEquals(list, h.conn.devices)
+    }
+
+    @Test
+    fun focusSendsSoundFocusOnlyWhileJoinedWithAWindowId() {
+        val h = Harness(device = DeviceIdentity("device-0001", "desktop", null))
+        h.conn.focusWindow()
+        assertTrue(h.sockets.sent.isEmpty())
+        h.joined()
+        h.conn.focusWindow()
+        assertEquals(listOf("sound.focus"), h.sent().map { it.type() })
+        assertNull(h.sockets.sent.firstOrNull())
+
+        val none = Harness(windowId = null)
+        none.joined()
+        none.conn.focusWindow()
+        assertEquals(emptyList(), none.sent())
     }
 
     // The app's checkConnection (foreground, wake, network change): not in the web.

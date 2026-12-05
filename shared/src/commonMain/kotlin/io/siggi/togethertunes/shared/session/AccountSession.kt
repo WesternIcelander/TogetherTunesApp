@@ -191,7 +191,12 @@ class AccountSession internal constructor(
      * ([SignedOutReason.REJECTED]) when the socket's session ends (`kicked` `session_ended`, or the
      * token refused). Call [RoomClient.connect] to join; [RoomClient.close] to leave.
      */
-    fun roomClient(room: String, mode: String = "listen", windowId: String? = null): RoomClient =
+    fun roomClient(
+        room: String,
+        mode: String = "listen",
+        windowId: String? = null,
+        device: io.siggi.togethertunes.shared.room.DeviceIdentity? = null,
+    ): RoomClient =
         RoomClient(
             baseUrl = baseUrl,
             room = room,
@@ -201,6 +206,7 @@ class AccountSession internal constructor(
             engine = engine,
             onSessionEnded = { token -> signOutLocally(SignedOutReason.REJECTED, token) },
             reachability = reachability,
+            device = device,
         )
 
     /**

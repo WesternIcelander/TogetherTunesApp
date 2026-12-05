@@ -182,15 +182,17 @@ def main():
         write(os.path.join(assets, sub, "Contents.json"), folder)
 
     names = sorted(f[:-4] for f in os.listdir(icons_dir) if f.endswith(".svg"))
-    for name in names:
-        paths = shapes(os.path.join(icons_dir, name + ".svg"))
+    for svg_name in names:
+        paths = shapes(os.path.join(icons_dir, svg_name + ".svg"))
+        # Resource names can't have dashes (Android): device-selector.svg becomes ic_device_selector.
+        name = svg_name.replace("-", "_")
         xml = ['<vector xmlns:android="http://schemas.android.com/apk/res/android"',
                '    android:width="24dp" android:height="24dp"',
                '    android:viewportWidth="256" android:viewportHeight="256">']
         for d in paths:
             xml.append('  <path android:fillColor="#FF000000" android:pathData="%s"/>' % d)
         xml.append("</vector>")
-        write(os.path.join(drawable, "ic_%s.xml" % name), HEADER_XML.format(name=name) + "\n".join(xml) + "\n")
+        write(os.path.join(drawable, "ic_%s.xml" % name), HEADER_XML.format(name=svg_name) + "\n".join(xml) + "\n")
 
         svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 256 256">']
         for d in paths:

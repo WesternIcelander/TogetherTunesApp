@@ -26,6 +26,7 @@ import io.siggi.togethertunes.ui.resources.cover_video_light
 import io.siggi.togethertunes.ui.resources.ic_autoplayoff
 import io.siggi.togethertunes.ui.resources.ic_autoplayon
 import io.siggi.togethertunes.ui.resources.ic_delete
+import io.siggi.togethertunes.ui.resources.ic_device_selector
 import io.siggi.togethertunes.ui.resources.ic_edit
 import io.siggi.togethertunes.ui.resources.ic_heart_empty
 import io.siggi.togethertunes.ui.resources.ic_heart_full
@@ -73,6 +74,7 @@ internal fun drawableOf(name: IconName): DrawableResource = when (name) {
     IconName.NOW_PLAYING -> Res.drawable.ic_nowplaying
     IconName.ROOM -> Res.drawable.ic_room
     IconName.SEARCH -> Res.drawable.ic_search
+    IconName.DEVICE_SELECTOR -> Res.drawable.ic_device_selector
 }
 
 /** The missing-cover picture of [kind] for the light or the dark scheme. */

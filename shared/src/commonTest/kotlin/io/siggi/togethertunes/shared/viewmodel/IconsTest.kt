@@ -12,11 +12,13 @@ class IconsTest {
             listOf(
                 "play", "pause", "stop", "prev", "next", "heart_empty", "heart_full", "speaker", "speaker_mute", "upvote",
                 "delete", "skip", "more", "edit", "autoplayon", "autoplayoff", "library", "nowplaying", "room", "search",
+                "device-selector",
             ),
             IconName.entries.map { it.file },
         )
         assertEquals("ic_play", IconName.PLAY.asset)
         assertEquals("ic_heart_full", IconName.HEART_FULL.asset)
+        assertEquals("ic_device_selector", IconName.DEVICE_SELECTOR.asset)
         assertEquals(IconName.HEART_FULL, heartIcon(true))
         assertEquals(IconName.HEART_EMPTY, heartIcon(false))
         assertEquals(IconName.PAUSE, playIcon(true))

@@ -65,8 +65,10 @@ class ListenFrameRoom(
     private val downloads: () -> MediaDownloads? = { null },
     /** A song the fork played while the connection was lost, to report later; null: not reported. */
     private val onOfflinePlay: ((ReportedPlay) -> Unit)? = null,
+    /** This install as one of the person's devices (play on several devices); null: the join names no device. */
+    device: io.siggi.togethertunes.shared.room.DeviceIdentity? = null,
 ) : FrameRoom {
-    private val client: RoomClient = session.roomClient(ref, windowId = windowId)
+    private val client: RoomClient = session.roomClient(ref, windowId = windowId, device = device)
     private val playerScope: CoroutineScope = playback.dispatcher?.let { CoroutineScope(SupervisorJob() + it) } ?: scope
     /** The room socket, or its read-only fork while the connection is lost (on the players' thread). */
     private val forking = ForkingRoom(client, playerScope)
@@ -96,6 +98,9 @@ class ListenFrameRoom(
     override val soundHolder: StateFlow<SoundHolder> get() = client.soundHolder
     override val holderMuted: StateFlow<Boolean?> get() = client.holderMuted
     override val remoteMutes: kotlinx.coroutines.flow.Flow<Boolean> get() = client.remoteMutes
+    override val devices: StateFlow<io.siggi.togethertunes.shared.room.DeviceList?> get() = client.devices
+
+    override fun focusWindow() = client.focusWindow()
     override val stopped: StateFlow<String?> = mutableStopped.asStateFlow()
     override val mode: StateFlow<RoomMode> = mutableMode.asStateFlow()
     override val forcedRequestsOnly: StateFlow<Boolean> = mutableForced.asStateFlow()

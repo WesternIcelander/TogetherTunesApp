@@ -97,6 +97,9 @@ class MainActivity : ComponentActivity() {
             onFullscreen = { toggleFullscreen() },
             previewPlayers = { PlatformPreviewPlayer(previews) },
             deviceName = profile.name,
+            // The devices list (play on several devices): the name the user gave the phone, else its model.
+            deviceListName = runCatching { android.provider.Settings.Global.getString(contentResolver, android.provider.Settings.Global.DEVICE_NAME) }
+                .getOrNull()?.takeIf { it.isNotBlank() } ?: profile.name,
             signInChoices = profile.signInChoices,
             // The offline databases, one per server and account (PLAN.md A10), not backed up.
             offlineDatabases = OfflineDatabases(File(noBackupFilesDir, "offline").path, AndroidOfflineDriverFactory(this)), // not-ui
@@ -156,11 +159,25 @@ class MainActivity : ComponentActivity() {
                     io.siggi.togethertunes.ui.admin.LocalZipPicker provides zips,
                     io.siggi.togethertunes.ui.admin.LocalAdminFilePicker provides adminFiles,
                     io.siggi.togethertunes.ui.dnd.LocalSystemDragDrop provides drops,
+                    // The devices list's "Play on a speaker or TV…": the system output switcher (Android 14+).
+                    io.siggi.togethertunes.ui.frame.LocalPlaybackTarget provides systemOutputSwitcher(),
                 ) {
                     AppRoot(model, remember { launcher }, video = { m -> PlayerVideo(players, m) },
                         modifier = Modifier.semantics { testTagsAsResourceId = true }, itemTools = itemTools)
                 }
             }
+        }
+    }
+
+    /**
+     * The system's output switcher (where the sound goes: the phone, headphones, a speaker or TV), opened from the
+     * devices list; null before Android 14, which has no public way to open it.
+     */
+    private fun systemOutputSwitcher(): (() -> Unit)? {
+        if (android.os.Build.VERSION.SDK_INT < 34) return null
+        return {
+            runCatching { android.media.MediaRouter2.getInstance(this).showSystemOutputSwitcher() }
+            Unit
         }
     }
 

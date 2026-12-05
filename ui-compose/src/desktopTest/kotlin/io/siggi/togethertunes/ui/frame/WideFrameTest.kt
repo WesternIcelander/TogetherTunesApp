@@ -82,6 +82,8 @@ class WideFrameTest {
         override fun openNowPlaying() { calls += "openNowPlaying" }
         override fun exitNowPlaying() { calls += "exitNowPlaying" }
         override fun moveSoundHere() { calls += "moveSoundHere" }
+        override fun setMultiOutput(on: Boolean) { calls += "multi $on" }
+        override fun tapDevice(deviceId: String) { calls += "device $deviceId" }
         override fun title(route: Route): String = if (route is Route.Room) "Lounge" else screenTitle(route)
         override fun isThisRoom(ref: String): Boolean = ref == "lounge"
     }
@@ -232,6 +234,43 @@ class WideFrameTest {
         // the mute's context menu (long press here; right-click on desktop)
         onNodeWithTag("pb.mute").performClick()
         assertTrue("mute" in r.calls)
+    }
+
+    @Test
+    fun theDevicesButtonOpensTheListOfDevices() = runDesktopComposeUiTest(width = 1280, height = 800) {
+        val r = Recorder()
+        var s by mutableStateOf(state())
+        setContent { TogetherTunesTheme { WideFrame(s, { progress }, Route.Songs, r, video = {}) } }
+        // No devices list from the socket: no button.
+        assertEquals(0, onAllNodesWithTag("pb.devices").fetchSemanticsNodes().size)
+        val list = io.siggi.togethertunes.shared.room.DeviceList(
+            false,
+            listOf(
+                io.siggi.togethertunes.shared.room.DeviceItem("mac00001", "desktop", "Siggi's Mac", active = true, thisDevice = true, thisWindow = true),
+                io.siggi.togethertunes.shared.room.DeviceItem("web00001", "web", room = "Quiet"),
+            ),
+        )
+        val devices = io.siggi.togethertunes.shared.viewmodel.DevicesState(false, io.siggi.togethertunes.shared.room.Devices.rows(list), playbackTarget = true)
+        s = state(player = player().copy(devices = devices))
+        waitForIdle()
+        onNodeWithTag("pb.devices").assertIsDisplayed()
+        // Left of mute, as on the web.
+        assertTrue(onNodeWithTag("pb.devices").getBoundsInRoot().right <= onNodeWithTag("pb.mute").getBoundsInRoot().left)
+        onNodeWithTag("pb.devices").performClick()
+        onNodeWithText("Play on several devices at once").assertIsDisplayed()
+        onNodeWithText("Siggi's Mac").assertIsDisplayed()
+        onNodeWithText("This device").assertIsDisplayed()
+        onNodeWithText("Web Browser").assertIsDisplayed()
+        onNodeWithText("Quiet").assertIsDisplayed()
+        onNodeWithTag("devices.mark.mac00001", useUnmergedTree = true).assertIsDisplayed()
+        assertEquals(0, onAllNodesWithTag("devices.mark.web00001", useUnmergedTree = true).fetchSemanticsNodes().size)
+        // No platform picker on the desktop.
+        assertEquals(0, onAllNodesWithTag("devices.target").fetchSemanticsNodes().size)
+        screenshot("devices-wide.png")
+        onNodeWithTag("devices.row.web00001").performClick()
+        assertEquals("device web00001", r.calls.last())
+        onNodeWithTag("devices.multi").performClick()
+        assertEquals("multi true", r.calls.last())
     }
 
     @Test

@@ -75,6 +75,8 @@ class RoomClient(
     private val onSessionEnded: suspend (token: String?) -> Unit = {},
     /** Told when the socket joined (the server reached) or dropped / couldn't connect (PLAN.md A10). */
     private val reachability: io.siggi.togethertunes.shared.offline.ServerReachability? = null,
+    /** This install as one of the person's devices, sent with the join (play on several devices); only with a [windowId]. */
+    private val device: DeviceIdentity? = null,
 ) : JoinedRoom, ListenRoom {
     private val dispatcher = Dispatchers.Default.limitedParallelism(1)
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
@@ -96,6 +98,7 @@ class RoomClient(
     private val mutableSound = MutableStateFlow<Boolean?>(null)
     private val mutableSoundHolder = MutableStateFlow(initialSoundHolder(windowId))
     private val mutableHolderMuted = MutableStateFlow<Boolean?>(null)
+    private val mutableDevices = MutableStateFlow<DeviceList?>(null)
     private val mutableRemoteMutes = MutableSharedFlow<Boolean>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
     /** Tells the person's other windows this window's listener mute while it holds the sound (`sound.muted`). */
@@ -134,6 +137,9 @@ class RoomClient(
      * muted}`); null while unknown (nobody holds it, the holder hasn't reported yet, or this window holds it).
      */
     val holderMuted: StateFlow<Boolean?> = mutableHolderMuted.asStateFlow()
+
+    /** The person's devices as this window sees them (`devices`, play on several devices); null until the socket says. */
+    val devices: StateFlow<DeviceList?> = mutableDevices.asStateFlow()
 
     /** `sound.mute`: another window of the person mutes (`true`) or unmutes this one, which holds the sound. */
     val remoteMutes: SharedFlow<Boolean> = mutableRemoteMutes.asSharedFlow()
@@ -177,6 +183,7 @@ class RoomClient(
                 store.update(null)
                 clock.stop()
                 mutableKicked.value = RoomKick(reason)
+                mutableDevices.value = null
                 if (reason == RoomConnection.SESSION_ENDED) {
                     val token = lastToken
                     scope.launch { onSessionEnded(token) }
@@ -209,12 +216,17 @@ class RoomClient(
             override fun soundMute(muted: Boolean) {
                 mutableRemoteMutes.tryEmit(muted)
             }
+
+            override fun devices(list: DeviceList?) {
+                mutableDevices.value = list
+            }
         },
         windowId = windowId,
         url = roomSocketUrl(baseUrl),
         sockets = KtorRoomSocketFactory(http, BearerTokenSource { tokens.bearerToken().also { lastToken = it } }, scope),
         scheduler = scheduler,
         now = MonotonicClock::nowMs,
+        device = device,
     )
 
     /** Clock sync over this socket: a round on every join, every 30 s, and on [ClockSync.syncNow]. */
@@ -242,6 +254,11 @@ class RoomClient(
             listenerMuted = muted
             muteReport.muted(muted)?.let { connection.reportMuted(it) }
         }
+    }
+
+    /** The app came to the foreground or its window got focus (`sound.focus`: `sound.activate` picks this window). */
+    fun focusWindow() {
+        scope.launch { connection.focusWindow() }
     }
 
     /** Takes the sound for this window (`sound.claim`; sent again after a reconnect until confirmed). */

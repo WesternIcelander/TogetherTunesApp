@@ -82,6 +82,9 @@ import io.siggi.togethertunes.shared.nav.Route
 import io.siggi.togethertunes.shared.session.AccountSession
 import io.siggi.togethertunes.shared.session.SessionManager
 import io.siggi.togethertunes.shared.session.SessionState
+import io.siggi.togethertunes.shared.getPlatform
+import io.siggi.togethertunes.shared.room.DeviceIdentity
+import io.siggi.togethertunes.shared.room.Devices
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -177,6 +180,8 @@ class AppViewModel(
     },
     /** This device's name for the sessions signed in here (Settings → Sessions). */
     deviceName: String? = null,
+    /** The OS's name for the device in the devices list (play on several devices); null: [deviceName]. */
+    deviceListName: String? = null,
     /** The sign-in's two ways in (headsets and TVs lead with the code). */
     signInChoices: SignInChoices = SignInChoices(leadWithCode = false),
     /** Checks the servers added (tests pass one on a fake network). */
@@ -293,6 +298,16 @@ class AppViewModel(
     )
 
     private val windowId: String = windowId ?: stableWindowId()
+
+    /**
+     * This install as one of the person's devices (play on several devices): its id kept in the device-wide prefs (not
+     * an account's part, so signing out keeps it), the platform's kind and the OS's name for the device.
+     */
+    private val device: DeviceIdentity = DeviceIdentity(
+        stableDeviceId(),
+        getPlatform().deviceKind,
+        (deviceListName ?: deviceName)?.takeIf { it.isNotBlank() },
+    )
     private val mutableScreen = MutableStateFlow<AppScreen>(AppScreen.Loading)
 
     /** What to show. */
@@ -549,6 +564,15 @@ class AppViewModel(
     fun onForeground() {
         cameBack()
         refreshAppearance()
+        windowFocused()
+    }
+
+    /**
+     * The app's window got focus (desktop; on the phones and the Mac also [onForeground]): the frame's room tells the
+     * server this is the window its device plays in when activated (`sound.focus`, play on several devices).
+     */
+    fun windowFocused() {
+        (mutableScreen.value as? AppScreen.Frame)?.frame?.windowFocused()
     }
 
     /**
@@ -874,6 +898,7 @@ class AppViewModel(
             downloads = if (media != null && offline != null) downloads else null,
             onCacheCleared = { avail.refresh() },
             tokenStorage = { tokens.kind },
+            deviceId = device.id,
         )
         mutableInUse.value = shown
         mutableScreen.value = AppScreen.Frame(frame, server?.name.orEmpty())
@@ -1067,7 +1092,7 @@ class AppViewModel(
     private fun defaultRoom(session: AccountSession, ref: String): FrameRoom {
         val key = AccountKey(session.serverId, session.userId)
         // The room fork's songs (the connection lost) are queued as offline plays with the account's alone plays.
-        return ListenFrameRoom(session, tokens, ref, windowId, playback, scope, downloadsOf(session)) { p -> reporters[key]?.enqueue(p) }
+        return ListenFrameRoom(session, tokens, ref, windowId, playback, scope, downloadsOf(session), { p -> reporters[key]?.enqueue(p) }, device)
             .also { it.start() }
     }
 
@@ -1098,9 +1123,30 @@ class AppViewModel(
         return id
     }
 
+    /** This install's device id, kept in the device-wide prefs (a new one each start without them). */
+    private fun stableDeviceId(): String {
+        val prefs = playback.prefs
+        val saved = try {
+            prefs?.get(DEVICE_ID_KEY)
+        } catch (_: Exception) {
+            null
+        }
+        if (saved != null && Devices.validId(saved)) return saved
+        val id = UuidV7Generator().next()
+        try {
+            prefs?.set(DEVICE_ID_KEY, id)
+        } catch (_: Exception) {
+            // A new one next time.
+        }
+        return id
+    }
+
     companion object {
         /** Where this install's window id is kept. */
         const val WINDOW_ID_KEY = "togethertunes.windowId"
+
+        /** Where this install's device id is kept (play on several devices; never deleted at sign-out). */
+        const val DEVICE_ID_KEY = "togethertunes.deviceId"
 
         /** Every account's part of the prefs starts with this (then `<server>.<user>.`). */
         const val ACCOUNT_PREFIX = "account." // not-ui

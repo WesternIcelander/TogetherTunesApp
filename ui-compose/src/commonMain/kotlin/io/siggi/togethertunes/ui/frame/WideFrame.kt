@@ -212,6 +212,12 @@ interface FrameActions {
     /** Move player here (over the card while another window of the same account has the sound). */
     fun moveSoundHere() {}
 
+    /** The devices list's "Play on several devices at once" (play on several devices). */
+    fun setMultiOutput(on: Boolean) {}
+
+    /** A device's row in the devices list tapped. */
+    fun tapDevice(deviceId: String) {}
+
     /** The search field's results dropdown (null: Enter opens the search screen, nothing more). */
     val searchDrop: SearchDropViewModel? get() = null
 
@@ -276,6 +282,8 @@ fun frameActions(vm: FrameViewModel): FrameActions = object : FrameActions {
     override val roomView: RoomViewModel get() = vm.roomView
     override fun exitNowPlaying() = vm.exitNowPlaying()
     override fun moveSoundHere() = vm.moveSoundHere()
+    override fun setMultiOutput(on: Boolean) = vm.setMultiOutput(on)
+    override fun tapDevice(deviceId: String) = vm.tapDevice(deviceId)
     override val searchDrop: SearchDropViewModel? get() = vm.searchDrop
     override val uploads: io.siggi.togethertunes.shared.viewmodel.UploadsViewModel? get() = vm.uploads
     override val dragDrop: io.siggi.togethertunes.shared.viewmodel.DragDrop get() = vm.dragDrop
@@ -736,8 +744,9 @@ fun PlayerBar(
             }
             SeekBar(player, progress, actions)
         }
-        // The right: mute (with its context menu), volume, the ⋯ menu.
+        // The right: the devices button (play on several devices), mute (with its context menu), volume, the ⋯ menu.
         Row(Modifier.weight(0.3f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
+            DevicesButton(player.devices, actions, sheet = false, tag = "pb.devices", size = PB_ICON, onMenuOpen = onMenuOpen)
             MuteButton(player, actions, onMenuOpen)
             Slider(
                 value = player.volume.toFloat(),

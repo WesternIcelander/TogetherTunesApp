@@ -307,9 +307,11 @@ private struct NowControlsView: View {
                         .accessibilityIdentifier("narrow.np.artist")
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                // Where the sound goes (AirPlay, Bluetooth): the system's own picker.
-                RoutePickerView(size: 24)
-                    .accessibilityIdentifier("narrow.np.route")
+                // Where the sound goes (AirPlay, Bluetooth): the system's own picker; in the devices list while there is one.
+                if player.devices == nil {
+                    RoutePickerView(size: 24)
+                        .accessibilityIdentifier("narrow.np.route")
+                }
                 if player.heart {
                     Button { vm.toggleLike() } label: {
                         TTHeart(liked: player.liked, size: 24)
@@ -355,6 +357,8 @@ private struct NowControlsView: View {
                 .disabled(!controls)
                 .accessibilityLabel(FT.NEXT)
                 .accessibilityIdentifier("narrow.np.next")
+                // Play on several devices: right of the controls (as on the web's phone layout).
+                DevicesButton(model: model, size: 26, id: "narrow.np.devices")
             }
             .buttonStyle(.borderless)
             .padding(.top, 4)

@@ -103,6 +103,11 @@ object SettingsRules {
     const val SEND_DIAGNOSTICS = "Send diagnostics"
     const val DIAGNOSTICS_SENT = "Diagnostics sent."
     const val SAVING = "Saving…"
+
+    /** Settings → Preferences → This device (play on several devices; its heading is [THIS_DEVICE]). */
+    const val DEVICE_NAME = "Name"
+    const val DEVICE_HINT = "How this device is called in the list of devices that can play (the devices button next to the " +
+        "media controls). Leave it empty for the device's own name."
     const val SAVED = "Saved."
 
     /**

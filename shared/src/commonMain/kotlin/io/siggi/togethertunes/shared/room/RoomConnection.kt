@@ -71,13 +71,21 @@ interface RoomEvents {
 
     /** Another window of the person mutes (`true`) or unmutes this one, which holds the sound (`sound.mute`). */
     fun soundMute(muted: Boolean) {}
+
+    /**
+     * The person's devices as this window sees them (`devices`, play on several devices); null when the socket became
+     * anonymous (no devices then).
+     */
+    fun devices(list: DeviceList?) {}
 }
 
 /**
  * The room connection, a port of the web's `RoomConnection`.
  *
  * - [room]: the room's id or slug; [mode] `listen` or `remote`; [windowId]: sent with `join` (one
- *   window with sound per person), none: this connection takes no part.
+ *   window with sound per person), none: this connection takes no part. [device]: this install as one of the
+ *   person's devices (`deviceId`, `deviceKind`, `deviceName` with the join; play on several devices), only with a
+ *   [windowId].
  * - [url]: the socket URL (`wss://host/ws`, see [roomSocketUrl]); [sockets] opens sockets on it.
  * - [authenticate]: send `{type:"auth", token}` with the socket's [RoomSocket.authToken] before every
  *   `join` (the app is signed in only, so a socket without a token, or a token the server refuses with
@@ -98,6 +106,7 @@ class RoomConnection(
     private val scheduler: Scheduler,
     private val now: () -> Double = MonotonicClock::nowMs,
     private val authenticate: Boolean = true,
+    private val device: DeviceIdentity? = null,
 ) {
     private class Pending(
         val done: (Result<JsonObject>) -> Unit,
@@ -137,6 +146,10 @@ class RoomConnection(
     /** `sound.claim` was asked for and not confirmed yet (sent again after a reconnect). */
     private var claimPending = false
 
+    /** The last `devices` message (null until one came; anonymous sockets get none). */
+    var devices: DeviceList? = null
+        private set
+
     /** Whether [stop] was called (or the connection stopped itself after a final kick). */
     val isStopped: Boolean get() = stopped
 
@@ -144,7 +157,23 @@ class RoomConnection(
         put("type", "join")
         put("room", room)
         put("mode", mode)
-        if (windowId != null) put("windowId", windowId)
+        if (windowId != null) {
+            put("windowId", windowId)
+            if (device != null) {
+                put("deviceId", device.id)
+                put("deviceKind", device.kind)
+                device.name?.takeIf { it.isNotBlank() }?.let { put("deviceName", it) }
+            }
+        }
+    }
+
+    /**
+     * The app came to the foreground (or its window got focus): it is the window `sound.activate` picks for this device
+     * (`sound.focus`; nothing without a window id or while not joined).
+     */
+    fun focusWindow() {
+        if (windowId == null || !joined) return
+        send(message("sound.focus"))
     }
 
     /** Takes the sound for this window (`sound.claim`); other windows of the person get `sound.released`. */
@@ -415,12 +444,21 @@ class RoomConnection(
                 val muted = (msg["muted"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull ?: return
                 events.soundMute(muted)
             }
+            "devices" -> {
+                val list = Devices.parse(msg) ?: return
+                devices = list
+                events.devices(list)
+            }
             "identity" -> {
                 actor = msg["actor"]?.let { decodeOrNull(Actor.serializer(), it) }
                 // A socket that authenticates is anonymous only until its `auth` (the server says so when it
                 // opens): not passed on, or the window would count as anonymous (always holding the sound) and
                 // load media until the `sound` message after the join. The identity after `auth` follows.
                 if (actor == null && authenticate) return
+                if (actor == null && devices != null) {
+                    devices = null // anonymous: no devices
+                    events.devices(null)
+                }
                 events.identity(actor)
             }
             "state" -> {

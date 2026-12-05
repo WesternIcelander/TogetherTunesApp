@@ -320,7 +320,8 @@ class AppViewModelTest {
         f.await<AppScreen.SignIn>(app)
         awaitPrefs(prefs) { k -> k.none { it.startsWith("account.") } }
         withContext(Dispatchers.Default) { kotlinx.coroutines.delay(200) }
-        assertEquals(setOf("togethertunes.volume"), prefs.keys.filter { !it.startsWith("togethertunes.window") }.toSet())
+        // The device-wide prefs stay, the device id among them (play on several devices: kept across sign-outs).
+        assertEquals(setOf("togethertunes.volume", AppViewModel.DEVICE_ID_KEY), prefs.keys.filter { !it.startsWith("togethertunes.window") }.toSet())
         f.onVm { app.close() }
         f.close()
     }

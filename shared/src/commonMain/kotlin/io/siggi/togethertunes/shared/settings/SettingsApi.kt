@@ -98,6 +98,12 @@ interface SettingsApi {
     /** `PATCH /api/me {displayName}` → the user. */
     suspend fun setDisplayName(name: String): Me
 
+    /**
+     * `PUT /api/me/devices/{deviceId}` `{name}` (play on several devices; null resets it to the OS's name) → the name
+     * the server keeps (null: none, the default again).
+     */
+    suspend fun setDeviceName(deviceId: String, name: String?): String? = throw UnsupportedOperationException("setDeviceName") // not-ui
+
     /** `POST /api/me/password`. */
     suspend fun changePassword(current: String, new: String)
 
@@ -151,6 +157,12 @@ class SessionSettingsApi(private val api: ApiClient) : SettingsApi {
 
     override suspend fun setDisplayName(name: String): Me =
         api.request(HttpMethod.Patch, ME, Me.serializer(), JsonObject(mapOf("displayName" to JsonPrimitive(name))))
+
+    override suspend fun setDeviceName(deviceId: String, name: String?): String? {
+        val body = JsonObject(mapOf("name" to (name?.let { JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull)))
+        val answer = api.request(HttpMethod.Put, "/api/me/devices/" + deviceId.encodeURLPathPart(), JsonObject.serializer(), body)
+        return (answer["name"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+    }
 
     override suspend fun changePassword(current: String, new: String) = api.send(
         HttpMethod.Post, "/api/me/password",

@@ -27,10 +27,13 @@ enum class IconName(val file: String) {
     NOW_PLAYING("nowplaying"),
     ROOM("room"),
     SEARCH("search"),
+
+    /** The devices button (play on several devices). */
+    DEVICE_SELECTOR("device-selector"),
     ;
 
-    /** The asset's name in both UI stacks (`ic_play`). */
-    val asset: String get() = "ic_$file"
+    /** The asset's name in both UI stacks (`ic_play`; a dash becomes `_`: `ic_device_selector`). */
+    val asset: String get() = "ic_" + file.replace('-', '_')
 
     /**
      * Drawn [PLAY_ICON_SCALE] times the size of the icons beside it: play, pause and stop are a shape

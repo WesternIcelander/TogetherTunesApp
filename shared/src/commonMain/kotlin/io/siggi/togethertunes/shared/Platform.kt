@@ -8,6 +8,9 @@ interface Platform {
 
     /** The system has a share sheet (Android, Apple): Share shows beside Copy link. Desktop has none. */
     val canShare: Boolean get() = false
+
+    /** The `deviceKind` the room socket's join sends (play on several devices): `ios`, `android` or `desktop` (macOS too). */
+    val deviceKind: String get() = "desktop" // not-ui
 }
 
 expect fun getPlatform(): Platform

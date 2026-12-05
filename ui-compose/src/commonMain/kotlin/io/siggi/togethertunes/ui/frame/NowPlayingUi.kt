@@ -393,6 +393,11 @@ private fun NowControls(
             IconButton(onClick = actions::next, enabled = controls, modifier = Modifier.size(56.dp).testTag("narrow.np.next")) {
                 TTIcon(IconName.NEXT, contentDescription = T.NEXT, size = NP_ICON)
             }
+            // Play on several devices: right of the controls, its list as a bottom sheet (as on the web's phone layout).
+            if (player.devices != null) {
+                Spacer(Modifier.width(12.dp))
+                DevicesButton(player.devices, actions, sheet = true, tag = "narrow.np.devices", size = 24.dp)
+            }
         }
         state.error?.let { e ->
             Text(e, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,

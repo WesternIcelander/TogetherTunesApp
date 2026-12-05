@@ -135,6 +135,9 @@ fun SettingsContent(vm: SettingsViewModel, cover: CoverImage, wide: Boolean) {
 
 // ---- Preferences ----
 
+/** The longest device name the server keeps. */
+private const val DEVICE_NAME_MAX = 40
+
 @Composable
 private fun PrefsView(p: PrefsPane, vm: SettingsViewModel) {
     Column(verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.testTag("settings.prefs")) {
@@ -170,6 +173,26 @@ private fun PrefsView(p: PrefsPane, vm: SettingsViewModel) {
                     p.diagnosticsStatus?.let { Muted(it, "settings.diagnostics.status") }
                 }
                 p.diagnosticsError?.let { ErrorLine(it, "settings.diagnostics.error") }
+            }
+        }
+        // This device's name in the devices list (play on several devices).
+        p.device?.let { d ->
+            Field {
+                SectionTitle(d.heading)
+                var name by remember(d.name) { mutableStateOf(d.name) }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it.take(DEVICE_NAME_MAX) },
+                        singleLine = true,
+                        label = { Text(d.label) },
+                        modifier = Modifier.weight(1f).testTag("settings.device"),
+                    )
+                    Button(onClick = { vm.saveDeviceName(name) }, enabled = !d.busy, modifier = Modifier.testTag("settings.device.save")) { Text(d.save) }
+                }
+                Small(d.hint)
+                d.status?.let { Muted(it, "settings.device.status") }
+                d.error?.let { ErrorLine(it, "settings.device.error") }
             }
         }
         // This device's own setting (desktop only).
