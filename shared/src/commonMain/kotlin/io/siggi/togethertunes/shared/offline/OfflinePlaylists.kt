@@ -1,6 +1,7 @@
 package io.siggi.togethertunes.shared.offline
 
 import io.siggi.togethertunes.shared.api.model.ItemKind
+import io.siggi.togethertunes.shared.api.model.CoverFiles
 import io.siggi.togethertunes.shared.api.model.ItemStatus
 import io.siggi.togethertunes.shared.api.model.ItemSummary
 import io.siggi.togethertunes.shared.api.model.PlaylistBuiltin
@@ -89,7 +90,7 @@ data class OfflineState(
  * video option, kept on the device.
  *
  * - **Pins** the items of each offline playlist ([OfflineStore.pin]) and keeps their files in the pinned store:
- *   `audio.m4a` and `cover.jpg`, plus `mezz.mp4` of video items when the playlist's video option is on (open question
+ *   `audio.m4a`, `cover.jpg` and `cover-thumb.jpg`, plus `mezz.mp4` of video items when the playlist's video option is on (open question
  *   5). Every other file (and every file of an item no offline playlist holds any more) goes back to the cache, where
  *   it is purgeable, by a rename ([MediaStore.moveTo]); nothing is deleted or fetched again.
  * - **Downloads what's missing** with [DownloadPriority.OFFLINE] (waiting for an unmetered network unless "Download on
@@ -317,7 +318,7 @@ class OfflinePlaylists(
                     }
                 }
                 if (name == AUDIO && state == FileState.DONE) playable = true
-                if (name != COVER) essential[ref] = state
+                if (name != COVER && name != COVER_THUMB) essential[ref] = state
             }
             items[id] = ItemPlan(playable, outdated && essential.entries.none { it.key.fileName == AUDIO && it.value == FileState.DONE }, essential)
         }
@@ -395,18 +396,20 @@ class OfflinePlaylists(
     companion object {
         const val AUDIO = "audio.m4a"
         const val VIDEO = "mezz.mp4"
-        const val COVER = "cover.jpg"
+        const val COVER = CoverFiles.COVER
+        const val COVER_THUMB = CoverFiles.THUMB
 
         /**
-         * The files an offline playlist keeps of [item]: `audio.m4a` and the cover, plus `mezz.mp4` with the video
-         * option for a video item that isn't presented as audio.
+         * The files an offline playlist keeps of [item]: `audio.m4a`, the cover and its thumbnail (for lists), plus
+         * `mezz.mp4` with the video option for a video item that isn't presented as audio.
          */
         fun wantedFiles(item: ItemSummary, video: Boolean): List<String> =
-            if (video && item.kind == ItemKind.VIDEO && !item.presentAsAudio) listOf(AUDIO, VIDEO, COVER) else listOf(AUDIO, COVER)
+            if (video && item.kind == ItemKind.VIDEO && !item.presentAsAudio) listOf(AUDIO, VIDEO, COVER, COVER_THUMB)
+            else listOf(AUDIO, COVER, COVER_THUMB)
 
         /** Whether [fileName] of a pinned item belongs in the pinned store ([video]: the video option is on). */
         fun pinnedFile(fileName: String, video: Boolean): Boolean =
-            fileName == AUDIO || fileName == COVER || (video && fileName == VIDEO)
+            fileName == AUDIO || fileName == COVER || fileName == COVER_THUMB || (video && fileName == VIDEO)
 
         private fun refOrNull(itemId: String, mediaVersion: Int, fileName: String): MediaRef? = try {
             MediaRef(itemId, mediaVersion, fileName)

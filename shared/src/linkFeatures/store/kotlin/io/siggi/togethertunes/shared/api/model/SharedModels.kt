@@ -110,6 +110,8 @@ data class RoomItem(
     val durationMs: Long? = null,
     val status: String? = null,
     val coverUrl: String? = null,
+    /** The cover's thumbnail (`cover-thumb.jpg`, at most 200 px) for small covers; null from older servers. */
+    val coverThumbUrl: String? = null,
     val audioUrl: String? = null,
     val videoUrl: String? = null,
     val originalUrl: String? = null,

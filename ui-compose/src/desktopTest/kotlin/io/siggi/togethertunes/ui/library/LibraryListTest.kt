@@ -128,7 +128,7 @@ class LibraryListTest {
         waitForIdle()
         onNodeWithTag("list.row.3").assertIsDisplayed()
         assertEquals("/api/library type=audio,music_video cursor=c2", api.calls[1])
-        assertTrue("https://tunes.example/media/i1/v/1/cover.jpg" in covers)
+        assertTrue("https://tunes.example/media/i1/v/1/cover-thumb.jpg" in covers, "rows show the thumbnail")
         assertTrue(null in covers, "the failed item has the placeholder")
         screenshot("a5-list-wide.png")
 

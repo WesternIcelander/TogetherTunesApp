@@ -701,7 +701,7 @@ fun PlayerBar(
     ) {
         // The song: cover, title (a link to the item, or the room), artist.
         Row(Modifier.weight(0.3f), verticalAlignment = Alignment.CenterVertically) {
-            cover(player.coverUrl, 56.dp, player.coverKind)
+            cover(player.coverThumbUrl ?: player.coverUrl, 56.dp, player.coverKind)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(

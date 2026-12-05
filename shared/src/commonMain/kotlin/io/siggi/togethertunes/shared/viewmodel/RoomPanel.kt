@@ -5,6 +5,7 @@ import io.siggi.togethertunes.shared.alone.roomItemOf
 import io.siggi.togethertunes.shared.api.ApiException
 import io.siggi.togethertunes.shared.api.model.ActorKind
 import io.siggi.togethertunes.shared.api.model.CurrentEntry
+import io.siggi.togethertunes.shared.api.model.smallCoverUrl
 import io.siggi.togethertunes.shared.api.model.EntryStatus
 import io.siggi.togethertunes.shared.api.model.Me
 import io.siggi.togethertunes.shared.api.model.PlayHistoryEntry
@@ -635,7 +636,7 @@ class RoomPanel(
             itemId = item.id,
             title = item.title.ifEmpty { FrameViewModel.UNKNOWN_ITEM },
             artist = item.artist.orEmpty(),
-            coverUrl = item.coverUrl?.let { host.absoluteUrl(it) },
+            coverUrl = item.smallCoverUrl?.let { host.absoluteUrl(it) },
             coverKind = coverKind(item.mediaType),
             skipped = skipped,
             heart = h,

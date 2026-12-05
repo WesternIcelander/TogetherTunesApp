@@ -2,6 +2,7 @@ package io.siggi.togethertunes.shared.alone
 
 import io.siggi.togethertunes.shared.withExtrasFrom
 import io.siggi.togethertunes.shared.api.model.ItemKind
+import io.siggi.togethertunes.shared.api.model.CoverFiles
 import io.siggi.togethertunes.shared.api.model.ItemStatus
 import io.siggi.togethertunes.shared.api.model.ItemSummary
 import io.siggi.togethertunes.shared.api.model.RoomItem
@@ -30,7 +31,8 @@ fun roomItemOf(summary: ItemSummary): RoomItem {
         album = summary.album,
         durationMs = summary.durationMs,
         status = summary.status,
-        coverUrl = if (ready) mediaUrl(summary.id, version, "cover.jpg") else null,
+        coverUrl = if (ready) mediaUrl(summary.id, version, CoverFiles.COVER) else null,
+        coverThumbUrl = if (ready) mediaUrl(summary.id, version, CoverFiles.THUMB) else null,
         audioUrl = if (ready) mediaUrl(summary.id, version, "audio.m4a") else null,
         videoUrl = if (ready && summary.kind == ItemKind.VIDEO) mediaUrl(summary.id, version, "mezz.mp4") else null,
     ).withExtrasFrom(summary)

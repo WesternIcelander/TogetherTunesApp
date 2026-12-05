@@ -398,7 +398,7 @@ private struct MiniPlayerView: View {
         HStack(spacing: 12) {
             Button { model.viewModel.openNowPlaying() } label: {
                 HStack(spacing: 10) {
-                    CoverView(url: player.coverUrl, size: accessory ? 30 : 40, headers: model.imageHeaders, kind: player.coverKind)
+                    CoverView(url: player.coverThumbUrl ?? player.coverUrl, size: accessory ? 30 : 40, headers: model.imageHeaders, kind: player.coverKind)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(player.title).font(.subheadline.weight(.medium)).lineLimit(1)
                             .accessibilityIdentifier("mini.title")

@@ -80,11 +80,12 @@ class OfflinePlaylistsTest {
     private fun video(id: String, version: Int = 1) =
         ItemSummary(id = id, kind = ItemKind.VIDEO, title = id, status = ItemStatus.READY, mediaType = MediaType.MUSIC_VIDEO, mediaVersion = version)
 
-    /** The server has [item]'s files (audio, cover, and the video of a video item) at its version. */
+    /** The server has [item]'s files (audio, cover and its thumbnail, and the video of a video item) at its version. */
     private fun Env.serve(item: ItemSummary, seed: Int = 1) {
         val v = item.mediaVersion
         server.put(MediaRef(item.id, v, "audio.m4a"), bytes(2 * BLOCK, seed))
         server.put(MediaRef(item.id, v, "cover.jpg"), bytes(BLOCK / 2, seed + 1))
+        server.put(MediaRef(item.id, v, "cover-thumb.jpg"), bytes(BLOCK / 8, seed + 3))
         if (item.kind == ItemKind.VIDEO) server.put(MediaRef(item.id, v, "mezz.mp4"), bytes(4 * BLOCK, seed + 2))
         server.versions[item.id] = ItemVersion(v, item.status)
     }
@@ -125,7 +126,7 @@ class OfflinePlaylistsTest {
 
         e.offline.setAvailableOffline("p", on = true)
         advanceUntilIdle()
-        for (ref in listOf(MediaRef("a", 1, "audio.m4a"), MediaRef("a", 1, "cover.jpg"), MediaRef("v", 1, "audio.m4a"), MediaRef("v", 1, "cover.jpg"))) {
+        for (ref in listOf(MediaRef("a", 1, "audio.m4a"), MediaRef("a", 1, "cover.jpg"), MediaRef("a", 1, "cover-thumb.jpg"), MediaRef("v", 1, "audio.m4a"), MediaRef("v", 1, "cover.jpg"), MediaRef("v", 1, "cover-thumb.jpg"))) {
             assertEquals(MediaStoreKind.PINNED, e.where(ref), "$ref is pinned")
         }
         assertTrue(e.server.requests.none { it.ref.fileName == "mezz.mp4" }, "no video without the video option")
@@ -170,6 +171,7 @@ class OfflinePlaylistsTest {
         advanceUntilIdle()
         assertEquals(MediaStoreKind.CACHE, e.where(audio), "unpinned: back in the cache")
         assertEquals(MediaStoreKind.CACHE, e.where(MediaRef("a", 1, "cover.jpg")))
+        assertEquals(MediaStoreKind.CACHE, e.where(MediaRef("a", 1, "cover-thumb.jpg")))
         assertTrue(e.index.pinnedItems().isEmpty())
         assertTrue(e.offline.state.value.playlists.isEmpty())
         assertTrue(e.offline.state.value.items.isEmpty())
@@ -390,10 +392,10 @@ class OfflinePlaylistsTest {
 
     @Test
     fun theWantedFiles() {
-        assertEquals(listOf("audio.m4a", "cover.jpg"), OfflinePlaylists.wantedFiles(song("a"), video = true))
-        assertEquals(listOf("audio.m4a", "cover.jpg"), OfflinePlaylists.wantedFiles(video("v"), video = false))
-        assertEquals(listOf("audio.m4a", "mezz.mp4", "cover.jpg"), OfflinePlaylists.wantedFiles(video("v"), video = true))
-        assertEquals(listOf("audio.m4a", "cover.jpg"), OfflinePlaylists.wantedFiles(video("v").copy(presentAsAudio = true), video = true))
+        assertEquals(listOf("audio.m4a", "cover.jpg", "cover-thumb.jpg"), OfflinePlaylists.wantedFiles(song("a"), video = true))
+        assertEquals(listOf("audio.m4a", "cover.jpg", "cover-thumb.jpg"), OfflinePlaylists.wantedFiles(video("v"), video = false))
+        assertEquals(listOf("audio.m4a", "mezz.mp4", "cover.jpg", "cover-thumb.jpg"), OfflinePlaylists.wantedFiles(video("v"), video = true))
+        assertEquals(listOf("audio.m4a", "cover.jpg", "cover-thumb.jpg"), OfflinePlaylists.wantedFiles(video("v").copy(presentAsAudio = true), video = true))
     }
 
     companion object {

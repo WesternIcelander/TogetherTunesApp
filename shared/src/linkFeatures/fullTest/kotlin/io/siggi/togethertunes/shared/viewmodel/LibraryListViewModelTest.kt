@@ -127,7 +127,7 @@ class LibraryListViewModelTest {
         assertEquals(listOf(1, 2, 3), s.rows.map { it.num })
         val one = s.rows[0]
         assertEquals(LibraryRow("1", "i1", 1, "One", "Artist", "Album", "d1000", "3:07",
-            "https://tunes.example/media/i1/v/2/cover.jpg", null, summary = one.summary), one)
+            "https://tunes.example/media/i1/v/2/cover-thumb.jpg", null, summary = one.summary), one)
         assertEquals("i1", one.summary.id)
         assertEquals(Route.Item("i1"), one.route)
         assertEquals("processing", s.rows[1].status)

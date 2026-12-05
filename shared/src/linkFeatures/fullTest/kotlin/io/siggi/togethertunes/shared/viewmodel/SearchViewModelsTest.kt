@@ -191,7 +191,7 @@ class SearchViewModelsTest {
         assertEquals("kat", s.query)
         assertEquals(listOf("kat one", "kat two"), s.rows.map { it.title })
         assertEquals("A", s.rows[0].artist)
-        assertEquals("https://tunes.example/media/i1/v/1/cover.jpg", s.rows[0].coverUrl)
+        assertEquals("https://tunes.example/media/i1/v/1/cover-thumb.jpg", s.rows[0].coverUrl)
         assertEquals("", s.status)
         assertTrue(s.extras.canSearchOnline)
         // typing again closes it and waits again; shortening below two characters cancels the wait

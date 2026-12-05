@@ -420,6 +420,7 @@ class AloneSessionTest {
         assertEquals("/media/v1/v/3/mezz.mp4", r.videoUrl)
         assertEquals("/media/v1/v/3/audio.m4a", r.audioUrl)
         assertEquals("/media/v1/v/3/cover.jpg", r.coverUrl)
+        assertEquals("/media/v1/v/3/cover-thumb.jpg", r.coverThumbUrl)
         assertTrue(playable(r))
         val pending = roomItemOf(video.copy(status = "pending"))
         assertNull(pending.audioUrl)

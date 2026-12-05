@@ -87,6 +87,8 @@ data class LinkedItem(
     val title: String,
     val artist: String? = null,
     val coverUrl: String? = null,
+    /** The cover's thumbnail (`cover-thumb.jpg`); null from older servers. */
+    val coverThumbUrl: String? = null,
     val status: String,
     val mediaType: String,
 )

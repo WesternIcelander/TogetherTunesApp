@@ -12,7 +12,7 @@ data class MediaUrlsRequest(val ttlSeconds: Int? = null)
 /**
  * Signed media URLs for one item version, for players that can't send an `Authorization` header
  * (AVPlayer). [files] maps a file name (`audio.m4a`, `audio-only.m4a`, `mezz.mp4`, `cover.jpg`,
- * `original` when it is served) to its URL relative to the server, `/media/{id}/v/{N}/<file>?sig=…`.
+ * `cover-thumb.jpg` whenever there is a cover, `original` when it is served) to its URL relative to the server, `/media/{id}/v/{N}/<file>?sig=…`.
  * The URLs need no other credential and stop working at [expiresAt] (epoch ms on the server's clock,
  * exclusive) or when the session that asked for them ends. `sig` is a credential: `toString()` shows
  * only the file names.

@@ -561,7 +561,7 @@ class RoomPanelTest {
         assertEquals(Route.Room("r9"), p.earlier[0].placeRoute)
         assertEquals("in Old (deleted)", p.earlier[1].place)
         assertNull(p.earlier[1].placeRoute)
-        assertEquals("https://tunes.example/media/i7/v/2/cover.jpg", p.earlier[0].coverUrl)
+        assertEquals("https://tunes.example/media/i7/v/2/cover-thumb.jpg", p.earlier[0].coverUrl, "a play's row: the thumbnail")
         // another song: loaded again; the server can't be reached: the device's own plays
         env.panelApi.historyFails = true
         env.local.plays.value = listOf(LocalPlay("lp1", 5, 1000, item("i9"), "offline"))

@@ -539,7 +539,7 @@ fun MiniPlayer(player: PlayerBarState, actions: FrameActions, cover: CoverImage,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        cover(player.coverUrl, 44.dp, player.coverKind)
+        cover(player.coverThumbUrl ?: player.coverUrl, 44.dp, player.coverKind)
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
             Text(player.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,

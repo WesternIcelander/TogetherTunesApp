@@ -43,7 +43,7 @@ private struct SongView: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            CoverView(url: player.coverUrl, size: 52, headers: model.imageHeaders, kind: player.coverKind)
+            CoverView(url: player.coverThumbUrl ?? player.coverUrl, size: 52, headers: model.imageHeaders, kind: player.coverKind)
             VStack(alignment: .leading, spacing: 2) {
                 Button { model.viewModel.navigate(route: player.titleRoute) } label: {
                     Text(player.title).font(.body.weight(.medium)).lineLimit(1)

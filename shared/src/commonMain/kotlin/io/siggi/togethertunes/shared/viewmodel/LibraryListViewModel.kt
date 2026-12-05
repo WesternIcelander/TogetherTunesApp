@@ -5,6 +5,7 @@ import io.siggi.togethertunes.shared.alone.mediaUrl
 import io.siggi.togethertunes.shared.api.ApiException
 import io.siggi.togethertunes.shared.api.NeedsClassificationException
 import io.siggi.togethertunes.shared.api.model.ItemStatus
+import io.siggi.togethertunes.shared.api.model.CoverFiles
 import io.siggi.togethertunes.shared.api.model.ItemSummary
 import io.siggi.togethertunes.shared.api.model.LibraryEntry
 import io.siggi.togethertunes.shared.api.model.MediaType
@@ -73,7 +74,10 @@ data class LibraryRow(
     val added: String,
     /** The duration ("3:07"; empty when unknown). */
     val time: String,
-    /** The cover's absolute URL (`cover.jpg` of a ready item; load with the frame's image headers), null: the placeholder. */
+    /**
+     * The small cover's absolute URL (`cover-thumb.jpg` of a ready item: rows and tiles are small; load with the
+     * frame's image headers), null: the placeholder.
+     */
     val coverUrl: String?,
     /** Not ready: "Failed", or the status as the web shows it ("processing"); null when ready. */
     val status: String?,
@@ -195,7 +199,7 @@ fun itemRow(item: ItemSummary, num: Int, added: String, key: String, absoluteUrl
     album = item.album.orEmpty(),
     added = added,
     time = formatDuration(item.durationMs?.toDouble()),
-    coverUrl = itemCoverUrl(item, absoluteUrl),
+    coverUrl = itemThumbUrl(item, absoluteUrl),
     coverKind = coverKind(item.mediaType),
     status = when (item.status) {
         ItemStatus.READY -> null
@@ -206,9 +210,16 @@ fun itemRow(item: ItemSummary, num: Int, added: String, key: String, absoluteUrl
     summary = item,
 )
 
-/** The absolute URL of a ready item's cover, else null (the placeholder). */
+/** The absolute URL of a ready item's full cover (big covers: a playlist's header), else null (the placeholder). */
 fun itemCoverUrl(item: ItemSummary, absoluteUrl: (String) -> String): String? =
-    if (item.status == ItemStatus.READY) absoluteUrl(mediaUrl(item.id, item.mediaVersion, "cover.jpg")) else null
+    if (item.status == ItemStatus.READY) absoluteUrl(mediaUrl(item.id, item.mediaVersion, CoverFiles.COVER)) else null
+
+/**
+ * The absolute URL of a ready item's cover thumbnail (rows, tiles: library and search rows carry no cover URL, so it is
+ * built like the cover's), else null (the placeholder).
+ */
+fun itemThumbUrl(item: ItemSummary, absoluteUrl: (String) -> String): String? =
+    if (item.status == ItemStatus.READY) absoluteUrl(mediaUrl(item.id, item.mediaVersion, CoverFiles.THUMB)) else null
 
 /** Whether [route] is one of the library lists ([LibraryListViewModel]). */
 fun isLibraryList(route: Route): Boolean = when (route) {

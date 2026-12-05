@@ -8,6 +8,7 @@ import io.siggi.togethertunes.shared.alone.LeaveOffer
 import io.siggi.togethertunes.shared.alone.leaveOffer
 import io.siggi.togethertunes.shared.api.ApiException
 import io.siggi.togethertunes.shared.api.model.CursorPage
+import io.siggi.togethertunes.shared.api.model.smallCoverUrl
 import io.siggi.togethertunes.shared.api.model.EntryStatus
 import io.siggi.togethertunes.shared.api.model.ActorKind
 import io.siggi.togethertunes.shared.api.model.Me
@@ -181,6 +182,8 @@ data class PlayerBarState(
     val artist: String,
     /** The cover's absolute URL (load with [FrameViewModel.imageHeaders]); null: the placeholder. */
     val coverUrl: String? = null,
+    /** The small cover's absolute URL (the thumbnail, else the cover) for the player bar and the mini player. */
+    val coverThumbUrl: String? = null,
     /** The missing-cover picture: the current item's media type, music when nothing plays. */
     val coverKind: CoverKind = CoverKind.MUSIC,
     /** A room is open here. */
@@ -1823,6 +1826,7 @@ class FrameViewModel(
                 else -> if (st?.room?.alone == true) ON_YOUR_OWN else st?.room?.name ?: r.ref
             },
             coverUrl = c?.item?.coverUrl?.let { api.absoluteUrl(it) },
+            coverThumbUrl = c?.item?.smallCoverUrl?.let { api.absoluteUrl(it) },
             coverKind = coverKind(c?.item?.mediaType),
             hasRoom = r != null,
             controls = controls,

@@ -350,6 +350,29 @@ class FrameViewModelTest {
     }
 
     @Test
+    fun smallCoversUseTheThumbnailAndBigOnesTheCover() = runTest {
+        val env = Env(this)
+        val vm = env.vm(start = Route.Room("lounge"))
+        vm.start()
+        fun thumbed(id: String) = item(id).copy(coverThumbUrl = "/media/$id/v/1/cover-thumb.jpg")
+        env.opened[0].state.value = state(current = CurrentEntry("e1", item = thumbed("i1"))).let { st ->
+            st.copy(
+                queue = st.queue.map { it.copy(item = thumbed(it.item.id)) },
+                history = st.history.map { it.copy(item = thumbed(it.item.id)) },
+            )
+        }
+        val player = vm.state.value.player
+        assertEquals("https://tunes.example/media/i1/v/1/cover.jpg", player.coverUrl, "Now Playing and the system controls: the cover")
+        assertEquals("https://tunes.example/media/i1/v/1/cover-thumb.jpg", player.coverThumbUrl, "the player bar and the mini player")
+        val panel = assertNotNull(vm.state.value.panel)
+        assertEquals("https://tunes.example/media/i1/v/1/cover-thumb.jpg", panel.nowPlaying?.coverUrl)
+        assertEquals(listOf("https://tunes.example/media/i2/v/1/cover-thumb.jpg"), panel.requests.map { it.coverUrl })
+        assertEquals(listOf("https://tunes.example/media/i3/v/1/cover-thumb.jpg"), panel.fromPlaylist.map { it.coverUrl })
+        assertEquals(listOf("https://tunes.example/media/i0/v/1/cover-thumb.jpg"), panel.earlier.map { it.coverUrl })
+        env.scope.cancel()
+    }
+
+    @Test
     fun thePlayerBarByRights() = runTest {
         val env = Env(this)
         val vm = env.vm(start = Route.Room("lounge"))
@@ -361,6 +384,7 @@ class FrameViewModelTest {
         assertEquals("Band", p.artist)
         assertEquals(Route.Item("i1"), p.titleRoute)
         assertEquals("https://tunes.example/media/i1/v/1/cover.jpg", p.coverUrl)
+        assertEquals("https://tunes.example/media/i1/v/1/cover.jpg", p.coverThumbUrl, "no thumbnail (older server): the cover")
         assertEquals(PlayerControls.CONTROLS, p.controls)
         assertTrue(p.playing)
         assertEquals(FrameViewModel.PAUSE, p.playLabel)
