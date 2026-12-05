@@ -14,6 +14,8 @@ private let panelWidth: CGFloat = 320
 
 struct WideFrameView: View {
     @ObservedObject var model: FrameModel
+    /// The right panel's top inset (`PanelTop`): the largest the middle's navigation bar has made it.
+    @State private var panelTop: CGFloat = 0
 
     var body: some View {
         Group {
@@ -102,6 +104,7 @@ struct WideFrameView: View {
             middle
                 .inspector(isPresented: Binding(get: { showPanel }, set: { _ in })) {
                     panel
+                        .modifier(PanelTop(top: $panelTop))
                         .inspectorColumnWidth(min: 280, ideal: panelWidth, max: 420)
                 }
         } else {
@@ -122,6 +125,35 @@ struct WideFrameView: View {
         } else {
             Color.clear
         }
+    }
+}
+
+/// The right panel's top on the iPad (iOS 17+). The inspector sits in the detail column under the middle's
+/// navigation bar, which is taller with the middle's large title (at the top of its scroll) than with the inline
+/// title (scrolled), so the panel moved down and up with it (Siggi, 2026-12-05, iPadOS 26.1). The panel takes the
+/// largest top inset the bar has given it and keeps it: it stays at the large title's height when the title collapses
+/// (the bar's strip above it stays empty), so it never moves while the middle scrolls. Not the smaller (inline) inset:
+/// the large title's bar spans the panel's column and takes the taps under it (the panel's tabs stopped working).
+/// Not the inspector on the split view (a full-height column): that changed the layout in portrait (the sidebar
+/// collapsed and the toolbar moved into the middle). The Mac has no large titles and keeps the system's inset.
+@available(iOS 17, macOS 14, *)
+private struct PanelTop: ViewModifier {
+    @Binding var top: CGFloat
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        // The reader keeps to the safe area: its inset is what the bar gives now; the panel adds the difference.
+        GeometryReader { p in
+            let inset = p.safeAreaInsets.top
+            content
+                .padding(.top, max(0, top - inset))
+                .frame(width: p.size.width, height: p.size.height, alignment: .top)
+                .onAppear { if inset > top { top = inset } }
+                .onChange(of: inset) { _, now in if now > top { top = now } }
+        }
+        #else
+        content
+        #endif
     }
 }
 
