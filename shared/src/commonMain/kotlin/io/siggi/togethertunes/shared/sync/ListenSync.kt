@@ -130,8 +130,10 @@ sealed class SyncAction {
  * @property stable whether the drift had come to rest (false: the median after [SETTLE_MAX_MS])
  * @property delayMs the seek's delay (lead used − settled drift) when it is a measurement of this
  *     player's seek latency (a seek within the buffered data); null for other seeks
+ * @property reseek whether a landing more than [RESEEK_MS] off asks for another seek at once (false for a
+ *     scheduled start, which is exact by itself: a miss is corrected by the rate instead of another gap)
  */
-data class LandingInfo(val stable: Boolean = true, val delayMs: Double? = null)
+data class LandingInfo(val stable: Boolean = true, val delayMs: Double? = null, val reseek: Boolean = true)
 
 /**
  * Decides, per player, what the sync loop does about the drift (player position − target) on a tick
@@ -206,7 +208,7 @@ class DriftController(val mode: SyncMode = SyncMode.RATE) {
     fun landed(driftMs: Double, info: LandingInfo = LandingInfo()) {
         if (!driftMs.isFinite()) return
         if (abs(driftMs) > RESEEK_MS) {
-            reseek = reseeks < MAX_RESEEKS
+            reseek = info.reseek && reseeks < MAX_RESEEKS
         } else {
             reseeks = 0
         }

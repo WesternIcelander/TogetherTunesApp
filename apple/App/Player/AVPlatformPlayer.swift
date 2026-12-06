@@ -246,9 +246,23 @@ final class AVPlatformPlayer: PlatformPlayer {
         }
     }
 
+    /// How often a start that became ready too late (its host time already past) is tried again.
+    static let startRetries = 2
+    /// The lead (ms) of a retried start: how long the late attempt took, times 1.5, within these limits.
+    static let minRetryLeadMs = 100.0
+    static let maxRetryLeadMs = 1500.0
+
     /// Seek, preroll, then start the clock at `hostTime` at `positionMs`.
-    private func runStart(positionMs: Double, hostTime: CMTime, generation gen: Int) {
+    ///
+    /// A start that is ready only after its host time (an unbuffered stream: the seek waits for the first bytes) is
+    /// tried again at where the media will be a moment later ([startRetries], with a lead of what the attempt took),
+    /// since the data there is usually buffered by then. Moving `setRate`'s time instead (the last resort) makes the
+    /// AVPlayer seek again on its own, unprerolled, and its position stays at the old place until it does: the sync
+    /// engine then measured the start as lost and hard-seeked (PLAN.md A12, the cut-outs at the start of streamed
+    /// originals). That last resort reports the start only once its host time has passed.
+    private func runStart(positionMs: Double, hostTime: CMTime, generation gen: Int, attempt: Int = 0) {
         avPlayer.rate = 0
+        let began = Self.hostNow()
         let time = Self.time(positionMs)
         avPlayer.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
             DispatchQueue.main.async {
@@ -259,6 +273,19 @@ final class AVPlatformPlayer: PlatformPlayer {
                 }
                 let go = { [weak self] in
                     guard let self, gen == self.generation, self.wantsPlay else { return }
+                    let soon = CMTimeAdd(Self.hostNow(), CMTime(value: 30, timescale: 1000))
+                    let late = CMTimeCompare(hostTime, soon) < 0
+                    if late, attempt < Self.startRetries {
+                        let now = Self.hostNow()
+                        let tookMs = CMTimeGetSeconds(CMTimeSubtract(now, began)) * 1000
+                        let leadMs = min(Self.maxRetryLeadMs, max(Self.minRetryLeadMs, tookMs * 1.5))
+                        let at = CMTimeAdd(now, CMTime(seconds: leadMs / 1000, preferredTimescale: 1_000_000_000))
+                        let lateMs = CMTimeGetSeconds(CMTimeSubtract(at, hostTime)) * 1000
+                        let pos = self.clamp(positionMs + lateMs * self.rateValue)
+                        SyncDiagnostics.player("\(self.tag) start late (took \(Self.f1(tookMs))): again at=\(Self.f1(pos)) in=\(Self.f1(leadMs)) attempt=\(attempt + 1)")
+                        self.runStart(positionMs: pos, hostTime: at, generation: gen, attempt: attempt + 1)
+                        return
+                    }
                     // setRate(_:time:atHostTime:) needs automaticallyWaitsToMinimizeStalling off; it is turned on
                     // again once the start has passed, so a later stall waits for data as usual.
                     self.avPlayer.automaticallyWaitsToMinimizeStalling = false
@@ -266,17 +293,24 @@ final class AVPlatformPlayer: PlatformPlayer {
                     // so a late start is moved: a moment from now, at where the media would be by then.
                     var at = hostTime
                     var from = time
-                    let soon = CMTimeAdd(CMClockGetTime(CMClockGetHostTimeClock()), CMTime(value: 30, timescale: 1000))
-                    if CMTimeCompare(at, soon) < 0 {
+                    if late {
                         let lateMs = CMTimeGetSeconds(CMTimeSubtract(soon, at)) * 1000
                         from = Self.time(self.clamp(positionMs + lateMs * self.rateValue))
                         at = soon
                     }
-                    let inMs = CMTimeGetSeconds(CMTimeSubtract(at, CMClockGetTime(CMClockGetHostTimeClock()))) * 1000
-                    SyncDiagnostics.player("\(self.tag) setRate \(self.rateValue) at=\(Self.f1(CMTimeGetSeconds(from) * 1000)) in=\(Self.f1(inMs)) moved=\(CMTimeCompare(at, hostTime) != 0)")
+                    let inMs = CMTimeGetSeconds(CMTimeSubtract(at, Self.hostNow())) * 1000
+                    SyncDiagnostics.player("\(self.tag) setRate \(self.rateValue) at=\(Self.f1(CMTimeGetSeconds(from) * 1000)) in=\(Self.f1(inMs)) moved=\(late) attempt=\(attempt)")
                     self.avPlayer.setRate(Float(self.rateValue), time: from, atHostTime: at)
-                    self.finishStart(landed: true)
-                    let wait = max(0, CMTimeGetSeconds(CMTimeSubtract(at, CMClockGetTime(CMClockGetHostTimeClock()))))
+                    let wait = max(0, CMTimeGetSeconds(CMTimeSubtract(at, Self.hostNow())))
+                    if late {
+                        // The AVPlayer seeks to `from` by itself: report the start once it plays from there.
+                        DispatchQueue.main.asyncAfter(deadline: .now() + wait + 0.1) { [weak self] in
+                            guard let self, gen == self.generation else { return }
+                            self.finishStart(landed: true)
+                        }
+                    } else {
+                        self.finishStart(landed: true)
+                    }
                     DispatchQueue.main.asyncAfter(deadline: .now() + wait + 0.2) { [weak self] in
                         guard let self, gen == self.generation else { return }
                         self.avPlayer.automaticallyWaitsToMinimizeStalling = true
@@ -290,6 +324,8 @@ final class AVPlatformPlayer: PlatformPlayer {
             }
         }
     }
+
+    private static func hostNow() -> CMTime { CMClockGetTime(CMClockGetHostTimeClock()) }
 
     private func finishStart(landed: Bool) {
         seeking = false

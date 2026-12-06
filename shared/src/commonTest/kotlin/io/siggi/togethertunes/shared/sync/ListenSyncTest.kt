@@ -191,6 +191,20 @@ class ListenSyncTest {
     }
 
     @Test
+    fun aScheduledStartThatMissedIsNudgedNotStartedAgain() {
+        // PLAN.md A12: a landing with reseek = false (a scheduled start) asks for no immediate seek.
+        val c = DriftController(SyncMode.RATE)
+        c.landed(-400.0, LandingInfo(stable = true, delayMs = null, reseek = false))
+        assertEquals(SyncAction.Rate(1 + RATE_STEP_FAST), c.decide(0.0, -400.0))
+        val d = DriftController(SyncMode.RATE)
+        d.landed(200.0, LandingInfo(reseek = false))
+        assertEquals(SyncAction.Rate(1 - RATE_STEP), d.decide(0.0, 200.0))
+        // Still a hard seek beyond HARD_SEEK_MS.
+        d.landed(900.0, LandingInfo(reseek = false))
+        assertEquals(SyncAction.Seek, d.decide(250.0, 900.0))
+    }
+
+    @Test
     fun seekLeadLearntFromWhereSeeksLandedFirstAsIsThenHalfway() {
         val lead = SeekLead()
         assertEquals(0.0, lead.ms)

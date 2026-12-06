@@ -159,6 +159,29 @@ class ScheduledStartTest {
     }
 
     @Test
+    fun aHardSeekWhilePlayingIsAScheduledStartAndLandsWithoutFurtherCorrections() {
+        // PLAN.md A12: on the iPad a hard seek with the unlearnt lead (0) landed ~400 ms behind, then a
+        // correction seek overshot and a rate nudge followed: three audible corrections. A player that can
+        // start exactly moves by a scheduled start instead, which lands on the timeline at once.
+        val env = Env(scheduled.copy(seekMs = 400.0))
+        env.engine.start()
+        env.update(state(audio("a1"), env.s(-10_000.0), 0))
+        env.runTo(3000.0)
+        val p = env.player(0)
+        assertEquals(1, p.startAts().size)
+        // Someone seeks the room 60 s ahead.
+        env.update(state(audio("a1"), env.s(3000.0), 73_000))
+        env.runTo(4000.0)
+        assertEquals(2, p.startAts().size, p.ops.toString())
+        assertTrue(p.ops.none { it is FakePlayerOp.Seek }, "no plain seek: ${p.ops}")
+        var worst = 0.0
+        env.runTo(15_000.0) { worst = maxOf(worst, abs(env.heardDrift())) }
+        assertTrue(worst < 1.0, "worst drift after the hard seek $worst")
+        assertEquals(2, p.startAts().size, "no correction after it: ${p.ops}")
+        assertTrue(p.rates().isEmpty(), "no nudge: ${p.rates()}")
+    }
+
+    @Test
     fun aRefreshedUrlTakesOverWithoutAGap() {
         val env = Env(scheduled)
         env.engine.start()

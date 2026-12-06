@@ -270,6 +270,7 @@ class SyncEngine(
         set(value) {
             if (value == field) return
             field = value
+            SyncLog.log { "loadsMedia=$value" }
             tick()
         }
 
@@ -358,7 +359,16 @@ class SyncEngine(
             null
         }
         if (!loadsMedia || s == null || cur == null || src == null) {
-            idle()
+            idle {
+                when {
+                    !loadsMedia -> "not loading media"
+                    s == null -> "no room state"
+                    cur == null -> "no current entry"
+                    cur.status != EntryStatus.READY -> "entry ${cur.status}"
+                    s.timeline.entryId != cur.entryId -> "timeline on another entry"
+                    else -> "no source"
+                }
+            }
             return
         }
         // Decks of this entry that are still loaded (the one playing, and during a switch the other).
@@ -489,8 +499,12 @@ class SyncEngine(
         scheduler.schedule(0.0) { tick() }
     }
 
-    /** Nothing to play: every player stopped and emptied. */
-    private fun idle() {
+    /** Nothing to play: every player stopped and emptied ([why] for the sync log, asked only when one is loaded). */
+    private fun idle(why: () -> String = { "stopped" }) {
+        if (SyncLog.enabled && decks.any { it.src != null }) {
+            val reason = why()
+            SyncLog.log { "idle: $reason" }
+        }
         for (d in decks) clear(d)
         active = null
         switch = null
@@ -709,8 +723,9 @@ class SyncEngine(
             when (r) {
                 is LandingResult.Lost -> deck.lostSeeks++
                 is LandingResult.Settled -> if (scheduled) {
-                    // A scheduled start needs no lead; its landing only says how exact it was.
-                    deck.ctl.landed(r.driftMs, LandingInfo(r.stable, null))
+                    // A scheduled start needs no lead; its landing only says how exact it was. One that
+                    // missed is corrected by a rate nudge, not by starting again (another gap).
+                    deck.ctl.landed(r.driftMs, LandingInfo(r.stable, null, reseek = false))
                 } else {
                     val used = landing.learn && deck.lead.landed(r.driftMs)
                     if (!landing.learn) deck.lead.guess(r.driftMs)
@@ -727,7 +742,15 @@ class SyncEngine(
                     return "give-up"
                 }
                 setRate(deck, 1.0)
-                seekTo(deck, target + deck.lead.ms, true, if (hard) "hard" else "correct")
+                val why = if (hard) "hard" else "correct"
+                if (p.scheduledStart) {
+                    // A player that can start exactly moves by a scheduled start: it lands on the timeline
+                    // whatever the seek takes, where a seek with an unlearnt lead (scheduled starts teach
+                    // none) landed hundreds of ms off and needed further corrections (PLAN.md A12).
+                    startAt(deck, target, why)
+                } else {
+                    seekTo(deck, target + deck.lead.ms, true, why)
+                }
                 return "seek"
             }
             is SyncAction.Rate -> {
