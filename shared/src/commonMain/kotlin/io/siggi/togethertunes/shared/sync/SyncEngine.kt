@@ -212,19 +212,24 @@ class SyncEngine(
     private var released = false
     private var lastError: String? = null
 
-    private val listener = PlayerListener { player, event ->
-        if (SyncLog.enabled) logEvent(player, event)
+    /**
+     * A player's event, matched to its [deck] by the listener the deck gave its player ([free]): one
+     * listener per deck, never by comparing the reported player with the deck's (a player implemented on
+     * another platform, e.g. a Swift player bridged into Kotlin, may pass a different reference to itself).
+     */
+    private fun onPlayerEvent(deck: Deck, event: PlayerEvent) {
+        if (released || deck !in decks) return
+        if (SyncLog.enabled) logEvent(deck, event)
         when (event) {
             is PlayerEvent.ReadyStateChanged -> if (event.state != ReadyState.NONE) tick()
             is PlayerEvent.PausedChanged -> if (!event.paused) tick()
             is PlayerEvent.OutputLatencyChanged -> tick()
             is PlayerEvent.Error -> {
                 lastError = playerErrorText(event.error)
-                val deck = decks.find { it.player === player }
-                val src = deck?.src
-                val entryId = deck?.entryId
-                val itemId = deck?.itemId
-                if (deck != null && src != null && entryId != null && itemId != null) {
+                val src = deck.src
+                val entryId = deck.entryId
+                val itemId = deck.itemId
+                if (src != null && entryId != null && itemId != null) {
                     sources.failed(entryId, itemId, src, event.error)
                     // An original that can't be played: audio.m4a from now on. Not for a refused URL
                     // (401/403: the resolver fetches new ones), which says nothing about the file.
@@ -246,10 +251,9 @@ class SyncEngine(
     /** When the last status line was logged ([now]). */
     private var lastStatusAt = Double.NEGATIVE_INFINITY
 
-    private fun deckName(player: PlatformPlayer): String = decks.find { it.player === player }?.name ?: "?"
-
-    private fun logEvent(player: PlatformPlayer, event: PlayerEvent) {
-        val name = deckName(player)
+    private fun logEvent(deck: Deck, event: PlayerEvent) {
+        val name = deck.name
+        val player = deck.player
         SyncLog.log {
             when (event) {
                 is PlayerEvent.ReadyStateChanged -> "$name ready=${event.state} pos=${f1(player.positionMs)}"
@@ -531,7 +535,7 @@ class SyncEngine(
         if (decks.size < maxPlayers) {
             val player = players.create()
             val deck = Deck(player, "p${decks.size}")
-            player.listener = listener
+            player.listener = PlayerListener { _, event -> onPlayerEvent(deck, event) }
             decks += deck
             return deck
         }

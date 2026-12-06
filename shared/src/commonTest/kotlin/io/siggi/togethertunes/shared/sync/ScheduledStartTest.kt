@@ -12,6 +12,9 @@ import io.siggi.togethertunes.shared.player.FakePlayerFactory
 import io.siggi.togethertunes.shared.player.FakePlayerModel
 import io.siggi.togethertunes.shared.player.FakePlayerOp
 import io.siggi.togethertunes.shared.player.MediaSource
+import io.siggi.togethertunes.shared.player.PlatformPlayer
+import io.siggi.togethertunes.shared.player.PlatformPlayerFactory
+import io.siggi.togethertunes.shared.player.PlayerListener
 import io.siggi.togethertunes.shared.player.PlayerError
 import io.siggi.togethertunes.shared.player.ReadyState
 import io.siggi.togethertunes.shared.room.positionAt
@@ -28,7 +31,20 @@ import kotlin.test.assertTrue
  * errors reaching the [SourceResolver] (a refused URL is not an original's fault).
  */
 class ScheduledStartTest {
-    private class Env(model: FakePlayerModel) {
+    /**
+     * A player bridged from another platform (like the Swift `AVPlatformPlayer` seen from Kotlin): it
+     * works like [inner], but its events report another reference to the player than the one the engine
+     * holds, so an engine can't find the deck by comparing players.
+     */
+    private class BridgedPlayer(private val inner: FakePlayer) : PlatformPlayer by inner {
+        override var listener: PlayerListener? = null
+            set(value) {
+                field = value
+                inner.listener = value?.let { l -> PlayerListener { _, event -> l.onEvent(BridgedPlayer(inner), event) } }
+            }
+    }
+
+    private class Env(model: FakePlayerModel, bridged: Boolean = false) {
         val clock = VirtualClock(0.0)
         val library = FakeMediaLibrary()
         val factory = FakePlayerFactory(clock, model, library)
@@ -38,7 +54,7 @@ class ScheduledStartTest {
         var sig = "1"
         val failures = mutableListOf<Triple<String, String, PlayerError>>()
         val engine = SyncEngine(
-            players = factory,
+            players = if (bridged) PlatformPlayerFactory { BridgedPlayer(factory.create()) } else factory,
             sources = object : SourceResolver {
                 override fun sourceFor(entryId: String, item: RoomItem, choice: SourceChoice): PlaySource? {
                     val chosen = chooseSource(item, { true }, choice.avoidOriginal, choice.audioOnly) ?: return null
@@ -230,6 +246,35 @@ class ScheduledStartTest {
         env.runTo(4100.0)
         assertEquals(setOf("a1"), env.engine.debug().fallback)
         assertEquals(2, env.failures.size)
+    }
+
+    @Test
+    fun aBridgedPlayersEventsReachItsDeck() {
+        val lines = mutableListOf<String>()
+        SyncLog.sink = { lines += it }
+        try {
+            val env = Env(scheduled, bridged = true)
+            env.engine.start()
+            env.update(state(audio("a1", original = true), env.s(-30_000.0), 0))
+            env.runTo(2000.0)
+            assertTrue(lines.any { it.startsWith("p0 ready=") }, "events are logged with their deck: $lines")
+            assertTrue(lines.none { it.startsWith("? ") }, "no event without a deck")
+
+            env.player(0).fail(PlayerError(PlayerError.Kind.HTTP, 403))
+            env.runTo(2100.0)
+            assertEquals(listOf(Triple("e1", "a1", PlayerError(PlayerError.Kind.HTTP, 403))), env.failures)
+            assertTrue(lines.any { it == "p0 error HTTP 403" })
+
+            // A file that can't be decoded: the original is given up.
+            env.sig = "2"
+            env.runTo(4000.0)
+            env.factory.players.first { it.source?.key() == "/media/a1/v/1/original?sig=2" }.fail(PlayerError(PlayerError.Kind.DECODE))
+            env.runTo(4100.0)
+            assertEquals(setOf("a1"), env.engine.debug().fallback)
+            assertEquals(2, env.failures.size)
+        } finally {
+            SyncLog.sink = null
+        }
     }
 
     private fun MediaSource.key(): String = (this as MediaSource.Url).url
