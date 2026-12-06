@@ -326,13 +326,16 @@ private struct NowControlsView: View {
                 .accessibilityIdentifier("narrow.np.more")
             }
             NowSeekView(canSeek: player.canSeek, source: model.progress, vm: vm)
-            HStack(spacing: 36) {
+            // The gaps are 36 pt where there is room and shrink on a small phone (a 320 pt iPod touch), so the row never
+            // gets wider than the screen and pushes the seek bar and times off it.
+            HStack(spacing: 0) {
                 Button { vm.previous() } label: {
                     TTIcon(.prev, size: npIcon).frame(minWidth: 56, minHeight: 56)
                 }
                 .disabled(!controls)
                 .accessibilityLabel(FT.PREVIOUS)
                 .accessibilityIdentifier("narrow.np.prev")
+                Spacer(minLength: 4)
                 if controls {
                     // Siggi's play / pause is a circle: 2.56 times its neighbours (as on the web).
                     Button { vm.playPause() } label: {
@@ -351,6 +354,7 @@ private struct NowControlsView: View {
                     .accessibilityLabel(player.muteLabel)
                     .accessibilityIdentifier("narrow.np.mute")
                 }
+                Spacer(minLength: 4)
                 Button { vm.next() } label: {
                     TTIcon(.next, size: npIcon).frame(minWidth: 56, minHeight: 56)
                 }
@@ -358,8 +362,12 @@ private struct NowControlsView: View {
                 .accessibilityLabel(FT.NEXT)
                 .accessibilityIdentifier("narrow.np.next")
                 // Play on several devices: right of the controls (as on the web's phone layout).
-                DevicesButton(model: model, size: 26, id: "narrow.np.devices")
+                if player.devices != nil {
+                    Spacer(minLength: 4)
+                    DevicesButton(model: model, size: 26, id: "narrow.np.devices")
+                }
             }
+            .frame(maxWidth: npRowWidth(devices: player.devices != nil))
             .buttonStyle(.borderless)
             .padding(.top, 4)
             if let e = model.state.error {
@@ -412,3 +420,10 @@ private struct NowSeekView: View {
 
 /// The narrow Now Playing screen's previous / next icons; play / pause is `TTIcon.playSize` of it.
 private let npIcon: CGFloat = 28
+
+/// The controls row's width with its 36 pt gaps: previous and next (56), play / pause, and the devices button (30).
+private func npRowWidth(devices: Bool) -> CGFloat {
+    let gap: CGFloat = 36
+    let base = 56 * 2 + max(TTIcon.playSize(npIcon), 64) + gap * 2
+    return devices ? base + gap + 30 : base
+}
