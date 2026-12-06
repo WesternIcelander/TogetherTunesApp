@@ -1892,6 +1892,7 @@ Found by Siggi on real devices after A11 (2026-12-02). The same conventions as t
   - 2026-12-05 (run, after the iPad right-panel fix 44b3038): the A12 steps are done; still waiting for Siggi to lift the gate explicitly (the request that started this run was the iPad panel fix, not that). Check not run, gate left unticked. No code change, plan only.
   - 2026-12-05 (run, after the no-trace store builds, play on several devices and cover thumbnails, main 4acf607): the A12 steps are done (`[x]` or `[?]` awaiting Siggi's checks); still waiting for Siggi to lift the gate explicitly (the request that started this run was the store refactor and IPA uploads, not that). Check not run, gate left unticked. No code change, plan only.
   - 2026-12-06 (run, after the A12 music cuts out fix; the request that started it was "Done"): the A12 steps are done (`[x]` or `[?]` awaiting Siggi's checks); "Done" doesn't explicitly lift the gate, so still waiting for Siggi to say so. Check not run, gate left unticked. No code change, plan only.
+  - 2026-12-06 (run, main c9a1a2a; the request that started it was a new iPad sync log, not lifting the gate): the A12 steps are done (`[x]` or `[?]` awaiting Siggi's checks); still waiting for Siggi to lift the gate explicitly. Check not run, gate left unticked. No code change, plan only.
 
 ---
 
