@@ -5,6 +5,7 @@ import io.siggi.togethertunes.shared.api.MediaResponse
 import io.siggi.togethertunes.shared.api.NetworkException
 import io.siggi.togethertunes.shared.api.NotAuthenticatedException
 import io.siggi.togethertunes.shared.api.NotFoundException
+import io.siggi.togethertunes.shared.sync.SyncLog
 import io.siggi.togethertunes.shared.time.monotonicNanos
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -136,7 +137,8 @@ sealed interface DownloadEvent {
  * - **Survives restarts:** the queue is kept in the offline database ([OfflineStore.downloadJobs]); [start] picks it up
  *   again (a [DownloadPriority.PLAYING] one as [DownloadPriority.PRECACHE]), and a partial file resumes from its map
  *   (with the length and `ETag` its header names, [MediaStore.savedPartial]) without asking for a byte twice.
- * - **Never logs anything**, and no URL carries a `sig` (the bearer header is used).
+ * - **Logs only failures** (to [SyncLog]: the file name, the failure's kind and status, the retry), never a URL or a
+ *   message, and no URL carries a `sig` (the bearer header is used).
  *
  * - **Play while downloading** (PLAN.md A10): players read through [openReader] ([MediaReader]) instead of streaming
  *   from the server, so a file is fetched once and whatever plays is stored at the same time. A read of bytes that
@@ -173,6 +175,12 @@ class MediaDownloads(
         var stopping: CoroutineJob? = null
         var attempts = 0
         var retryAt = 0L
+
+        /** [retryAt] is the server's `Retry-After` (kept also while a reader waits). */
+        var serverRetry = false
+
+        /** When the last attempt failed ([nowMs]). */
+        var failedAt = 0L
         var length: Long? = null
         var present = 0L
         var error: String? = null
@@ -219,7 +227,8 @@ class MediaDownloads(
         }
     }
 
-    internal class ReadWait(val reader: MediaReader, val offset: Long)
+    /** A read waiting for its bytes; [seq] orders it among the readers' reads ([MediaReader.lastRead]). */
+    internal class ReadWait(val reader: MediaReader, val offset: Long, val seq: Long)
 
     private val scope = CoroutineScope(parentScope.coroutineContext + SupervisorJob(parentScope.coroutineContext[CoroutineJob]) + control)
 
@@ -548,7 +557,7 @@ class MediaDownloads(
     private fun waitingPhase(job: Job): DownloadPhase = when {
         !net.online -> DownloadPhase.WAITING_FOR_NETWORK
         !allowed(job) -> DownloadPhase.WAITING_FOR_UNMETERED
-        job.retryAt > nowMs() -> DownloadPhase.RETRYING
+        retryAt(job) > nowMs() -> DownloadPhase.RETRYING
         else -> DownloadPhase.QUEUED
     }
 
@@ -561,7 +570,7 @@ class MediaDownloads(
         for (job in jobs.values) if (job.worker != null && !allowed(job)) stop(job)
         val running = jobs.values.filter { it.worker != null }.toMutableList()
         val waiting = jobs.values
-            .filter { it.worker == null && it.runnable && allowed(it) && it.retryAt <= now }
+            .filter { it.worker == null && it.runnable && allowed(it) && retryAt(it) <= now }
             .sortedBy { order(it) }
         for (job in waiting) {
             if (running.size < maxParallel) {
@@ -581,9 +590,17 @@ class MediaDownloads(
         publish()
     }
 
+    /**
+     * When [job] may run again after a failure: its backoff, but at most [URGENT_RETRY_MS] after the failure while a
+     * player waits for its bytes (a growing pause of up to a minute left a freshly started item silent for minutes,
+     * PLAN.md A12), unless the server asked for the pause (`Retry-After`).
+     */
+    private fun retryAt(job: Job): Long =
+        if (job.urgent && !job.serverRetry && job.retryAt > 0) minOf(job.retryAt, job.failedAt + URGENT_RETRY_MS) else job.retryAt
+
     private fun armRetryTimer(now: Long) {
         retryTimer?.cancel()
-        val next = jobs.values.filter { it.worker == null && it.runnable && it.retryAt > now }.minOfOrNull { it.retryAt } ?: return
+        val next = jobs.values.filter { it.worker == null && it.runnable && retryAt(it) > now }.minOfOrNull { retryAt(it) } ?: return
         retryTimer = scope.launch {
             delay(next - now)
             schedule()
@@ -649,12 +666,28 @@ class MediaDownloads(
             transient(e) -> {
                 job.attempts++
                 val retryAfter = (e as? ApiException)?.retryAfterSeconds?.let { it * 1000 }
-                job.retryAt = nowMs() + (retryAfter ?: backoffMs(job.attempts))
+                job.failedAt = nowMs()
+                job.serverRetry = retryAfter != null
+                job.retryAt = job.failedAt + (retryAfter ?: backoffMs(job.attempts))
                 job.phase = DownloadPhase.RETRYING
                 job.error = e.message
+                SyncLog.log {
+                    "download ${job.ref.fileName} failed (${failureKind(e)}) attempt=${job.attempts} urgent=${job.urgent} " +
+                        "retryIn=${retryAt(job) - job.failedAt}"
+                }
             }
-            else -> fail(job, DownloadPhase.FAILED, e.message ?: "The download failed")
+            else -> {
+                SyncLog.log { "download ${job.ref.fileName} failed for good (${failureKind(e)})" }
+                fail(job, DownloadPhase.FAILED, e.message ?: "The download failed")
+            }
         }
+    }
+
+    /** A failure for the sync log: its class and HTTP status or code, never its message (it could name a URL). */
+    private fun failureKind(e: Exception): String = when (e) {
+        is NetworkException -> "network ${e.cause?.let { it::class.simpleName } ?: ""}".trim()
+        is ApiException -> "${e::class.simpleName} ${e.status} ${e.code}"
+        else -> e::class.simpleName ?: "error"
     }
 
     private suspend fun fail(job: Job, phase: DownloadPhase, error: String?) {
@@ -684,7 +717,9 @@ class MediaDownloads(
             if (transient(e)) {
                 // Asked again later: the next try's 404 comes back here.
                 job.attempts++
-                job.retryAt = nowMs() + backoffMs(job.attempts)
+                job.failedAt = nowMs()
+                job.serverRetry = false
+                job.retryAt = job.failedAt + backoffMs(job.attempts)
                 job.phase = DownloadPhase.RETRYING
                 job.error = e.message
                 return
@@ -973,7 +1008,7 @@ class MediaDownloads(
         val file = reader.file
         if (reader.closed) throw MediaReadCancelledException()
         val generation = reader.generation
-        val wait = ReadWait(reader, offset)
+        val wait = ReadWait(reader, offset, readSeq++)
         val deadline = nowMs() + readTimeoutMs
         var answered = false
         try {
@@ -1030,17 +1065,22 @@ class MediaDownloads(
     private fun updateUrgency(file: SharedFile) {
         val job = jobs[file.ref] ?: return
         val p = file.partial
+        val readers = file.readers.filter { it.position != null && !it.closed }.sortedByDescending { it.lastRead }
+        val newestWait = file.waits.maxByOrNull { it.seq }
         val target: Long? = when {
             file.local != null -> null
-            file.waits.isNotEmpty() -> file.waits.first().offset
-            else -> file.readers.filter { it.position != null && !it.closed }.sortedByDescending { it.lastRead }.firstNotNullOfOrNull { r ->
+            // The newest wait goes first: a seek's read, not an older read the player left waiting (AVPlayer keeps a
+            // request to the end of the file open while it asks for the seek's bytes; urging the oldest wait fetched
+            // what was after the start while the player waited at its seek, PLAN.md A12).
+            newestWait != null && newestWait.seq > (readers.firstOrNull()?.lastRead ?: -1) -> newestWait.offset
+            else -> readers.firstNotNullOfOrNull { r ->
                 val pos = r.position!!
                 when {
                     p == null -> pos
                     pos >= p.length -> null
                     else -> p.missingBytes(pos, minOf(p.length, pos + readAheadBytes)).firstOrNull()?.first
                 }
-            }
+            } ?: newestWait?.offset
         }
         urge(job, target)
     }
@@ -1111,6 +1151,9 @@ class MediaDownloads(
 
         /** The largest request while a file plays: 8 MiB. */
         const val PLAYING_REQUEST_BYTES: Long = 8L * 1024 * 1024
+
+        /** The longest pause before a retry while a player waits for the file's bytes (no `Retry-After`). */
+        const val URGENT_RETRY_MS: Long = 1000
 
         /** The longest pause before a retry. */
         const val MAX_BACKOFF_MS: Long = 60_000

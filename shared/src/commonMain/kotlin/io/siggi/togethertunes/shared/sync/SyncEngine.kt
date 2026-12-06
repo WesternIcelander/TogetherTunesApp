@@ -28,9 +28,16 @@ const val PAUSED_SEEK_MS = 100.0
 
 /**
  * A seek still pending after this long (ms) reloads the player (a fresh pipeline; the loop then starts
- * it again at the timeline's position), like the web's `SEEK_STUCK_MS`.
+ * it again at the timeline's position), like the web's `SEEK_STUCK_MS`. The time counts from the seek or
+ * from the last growth of the player's buffered data, whichever is later (a seek whose bytes are still
+ * arriving isn't stuck), and doubles with each reload of the same entry up to [SEEK_STUCK_MAX_MS]: each
+ * reload starts the file over, so reloading every 5 s while a slow download caught up kept a freshly
+ * started item silent for minutes (PLAN.md A12).
  */
 const val SEEK_STUCK_MS = 5000.0
+
+/** The longest wait (ms) before a stuck seek reloads, after earlier reloads of the entry ([SEEK_STUCK_MS]). */
+const val SEEK_STUCK_MAX_MS = 20000.0
 
 /** How often (ms) a crossfade's gains are stepped (the web's `volume` ramp without Web Audio). */
 const val GAIN_RAMP_STEP_MS = 15.0
@@ -150,6 +157,13 @@ class SyncEngine(
         var seeks = 0
         var lostSeeks = 0
         var reloads = 0
+
+        /** Reloads of this entry since it last landed (each one waits longer, [SEEK_STUCK_MS]). */
+        var stuckReloads = 0
+
+        /** The player's buffered data (ms in all) at the last tick, and when it last grew ([now]). */
+        var bufferedMs = -1.0
+        var bufferedGrewAt = 0.0
 
         /** The position at the last tick, to see whether the player advances. */
         var lastPosMs = -1.0
@@ -535,6 +549,8 @@ class SyncEngine(
         deck.landing = null
         deck.landingScheduled = false
         deck.lastPosMs = -1.0
+        deck.stuckReloads = 0
+        deck.bufferedMs = -1.0
         SyncLog.log { "${deck.name} load entry=$entryId ${srcName(src)}" }
         deck.player.load(src.media)
     }
@@ -542,7 +558,7 @@ class SyncEngine(
     /** Loads the deck's file again (a seek never finished): the loop's start step then moves it to the timeline. */
     private fun reload(deck: Deck) {
         val src = deck.src ?: return
-        SyncLog.log { "${deck.name} reload (seek stuck) pos=${f1(deck.player.positionMs)}" }
+        SyncLog.log { "${deck.name} reload (seek stuck) pos=${f1(deck.player.positionMs)} after=${f1(now() - deck.seekAt)} n=${deck.stuckReloads + 1}" }
         deck.player.pause()
         deck.player.load(src.media)
         deck.started = false
@@ -551,6 +567,8 @@ class SyncEngine(
         deck.guard.reset()
         deck.ctl.reset()
         deck.reloads++
+        deck.stuckReloads++
+        deck.bufferedMs = -1.0
     }
 
     private fun clear(deck: Deck) {
@@ -685,8 +703,10 @@ class SyncEngine(
             if (!p.paused) p.pause()
             setRate(deck, 1.0)
             deck.landing = null
-            // Keep the paused player where the timeline is, so resuming starts in sync.
-            if (!p.seeking && abs(drift) > PAUSED_SEEK_MS) {
+            // Keep the paused player where the timeline is, so resuming starts in sync. Not when it is already
+            // as close as it can get (a timeline past the end is clamped to the file): a seek to where it is
+            // completes at once and ran the loop again, thousands of seeks a second at each track's end.
+            if (!p.seeking && abs(drift) > PAUSED_SEEK_MS && abs(clampToFile(p, target) - p.positionMs) > PAUSED_SEEK_MS) {
                 seekTo(deck, target, false, "paused")
                 return "paused-seek"
             }
@@ -699,12 +719,21 @@ class SyncEngine(
                 startAt(deck, target, "resume")
                 return "play"
             }
-            if (!p.seeking && abs(drift) > PAUSED_SEEK_MS) seekTo(deck, target + deck.lead.ms, true, "resume")
+            if (!p.seeking && abs(drift) > PAUSED_SEEK_MS && abs(clampToFile(p, target + deck.lead.ms) - p.positionMs) > PAUSED_SEEK_MS) {
+                seekTo(deck, target + deck.lead.ms, true, "resume")
+            }
             p.play()
             return "play"
         }
         if (p.seeking) {
-            if (now - deck.seekAt > SEEK_STUCK_MS) {
+            val buffered = p.buffered.sumOf { maxOf(0.0, it.endMs - it.startMs) }
+            if (buffered > deck.bufferedMs) {
+                if (deck.bufferedMs >= 0) deck.bufferedGrewAt = now
+                deck.bufferedMs = buffered
+            } else if (buffered < deck.bufferedMs) {
+                deck.bufferedMs = buffered // the player let some go: not progress, but the new baseline
+            }
+            if (now - maxOf(deck.seekAt, deck.bufferedGrewAt) > stuckAfterMs(deck)) {
                 reload(deck)
                 return "reload"
             }
@@ -720,6 +749,7 @@ class SyncEngine(
             val scheduled = deck.landingScheduled
             deck.landingScheduled = false
             SyncLog.log { "${deck.name} landed ${landing.why}${if (scheduled) " (scheduled)" else ""}: $r" }
+            deck.stuckReloads = 0
             when (r) {
                 is LandingResult.Lost -> deck.lostSeeks++
                 is LandingResult.Settled -> if (scheduled) {
@@ -761,6 +791,21 @@ class SyncEngine(
                 return if (a.rate == 1.0) "steady" else "nudge"
             }
         }
+    }
+
+    /** How long a seek of [deck] may stay pending: [SEEK_STUCK_MS], doubled per reload since it last landed. */
+    private fun stuckAfterMs(deck: Deck): Double {
+        var ms = SEEK_STUCK_MS
+        repeat(deck.stuckReloads) { ms *= 2 }
+        return minOf(ms, SEEK_STUCK_MAX_MS)
+    }
+
+    /** Where a seek to [posMs] ends up ([seekTo] and [startAt] keep it inside the file). */
+    private fun clampToFile(p: PlatformPlayer, posMs: Double): Double {
+        var pos = maxOf(0.0, posMs)
+        val d = p.durationMs
+        if (d.isFinite() && d > 0) pos = minOf(pos, d - 50)
+        return pos
     }
 
     private fun setRate(deck: Deck, rate: Double) {

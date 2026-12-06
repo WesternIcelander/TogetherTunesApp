@@ -364,6 +364,52 @@ class MediaReaderTest {
     }
 
     @Test
+    fun aWaitingReadRetriesAFailingServerWithinASecondNotAfterAGrowingPause() = runTest {
+        // PLAN.md A12: a freshly started item whose requests failed sat out the backoff (1, 2, 4, … 60 s) while its
+        // player waited, and only played after two minutes. While a reader waits, a retry comes at most 1 s later.
+        val e = env()
+        val ref = MediaRef("video", 4, "mezz.mp4")
+        val all = bytes(16 * BLOCK)
+        e.server.put(ref, all)
+        repeat(4) { e.server.failures += ApiException.of(503, null, null, "Service Unavailable") }
+        val m = manager(e)
+        val r = m.openReader(ref)
+        val t0 = testScheduler.currentTime
+        assertContentEquals(all.slice(5L * BLOCK, 1000), r.readFully(5L * BLOCK, 1000))
+        val took = testScheduler.currentTime - t0
+        assertTrue(took < 4500, "the read took $took ms (four failures, at most 1 s apart)")
+        assertEquals(5, e.server.requests.size)
+        // Nobody waiting: the next failure's pause grows again as usual.
+        r.close()
+        advanceUntilIdle()
+        assertContentEquals(all, e.complete(ref))
+        m.close()
+    }
+
+    @Test
+    fun theNewestWaitingReadIsFetchedFirst() = runTest {
+        // A player that leaves a read waiting (AVPlayer's request to the end of the file) and asks for a seek's bytes:
+        // the seek's bytes come first.
+        val e = env(pieceDelayMs = 50)
+        val ref = MediaRef("video", 5, "mezz.mp4")
+        val all = bytes(64 * BLOCK)
+        e.server.put(ref, all)
+        val m = manager(e)
+        val r = m.openReader(ref)
+        assertContentEquals(all.slice(0, 1000), r.readFully(0, 1000))
+        val old = async { r.readFully(20L * BLOCK, 1000) }
+        runCurrent()
+        val seek = async { r.readFully(50L * BLOCK, 1000) }
+        assertContentEquals(all.slice(50L * BLOCK, 1000), seek.await())
+        assertTrue(!old.isCompleted || e.server.requests.indexOfFirst { it.from == 50L * BLOCK } >= 0)
+        assertContentEquals(all.slice(20L * BLOCK, 1000), old.await())
+        val order = e.server.requests.map { it.from }
+        assertTrue(order.indexOf(50L * BLOCK) in 0..2, "requests $order")
+        r.close()
+        m.close()
+    }
+
+    @Test
     fun aGoneVersionEndsItsReads() = runTest {
         val e = env()
         val old = MediaRef("song", 1, "audio.m4a")

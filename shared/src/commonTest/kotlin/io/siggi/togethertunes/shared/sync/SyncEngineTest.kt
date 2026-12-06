@@ -14,6 +14,7 @@ import io.siggi.togethertunes.shared.player.FakePlayerModel
 import io.siggi.togethertunes.shared.player.FakePlayerOp
 import io.siggi.togethertunes.shared.player.MediaSource
 import io.siggi.togethertunes.shared.player.ReadyState
+import io.siggi.togethertunes.shared.player.TimeRange
 import io.siggi.togethertunes.shared.room.positionAt
 import io.siggi.togethertunes.shared.time.VirtualClock
 import kotlin.math.abs
@@ -278,6 +279,65 @@ class SyncEngineTest {
         env.runTo(10_000.0)
         assertFalse(p.seeking)
         assertTrue(abs(env.heardDrift()) <= STEADY_MS, "drift ${env.heardDrift()}")
+    }
+
+    @Test
+    fun aSeekThatStaysStuckReloadsLessAndLessOften() {
+        // A fresh item whose bytes don't come (PLAN.md A12): reloading every 5 s started the file over each time
+        // and kept it silent for minutes. The wait doubles per reload of the entry (5, 10, 20, 20 s).
+        val env = Env(FakePlayerModel(seekMs = Double.POSITIVE_INFINITY))
+        env.engine.start()
+        env.update(state(audio("a1"), env.s(-30_000.0), 0))
+        val reloadsAt = ArrayList<Double>()
+        var last = 0
+        env.runTo(60_000.0, every = 250.0) {
+            val n = env.engine.debug().player!!.reloads
+            if (n != last) {
+                reloadsAt += it
+                last = n
+            }
+        }
+        assertEquals(4, reloadsAt.size, "reloads at $reloadsAt")
+        val gaps = reloadsAt.zipWithNext { a, b -> b - a }
+        assertTrue(abs(gaps[0] - 10_000) <= 500 && abs(gaps[1] - 20_000) <= 500 && abs(gaps[2] - 20_000) <= 500, "gaps $gaps")
+    }
+
+    @Test
+    fun aSeekWhoseDataStillArrivesIsNotReloaded() {
+        // The player's buffered data grows while the seek waits: its bytes are on their way, so it isn't stuck.
+        val env = Env(FakePlayerModel(seekMs = Double.POSITIVE_INFINITY))
+        env.engine.start()
+        env.update(state(audio("a1"), env.s(-30_000.0), 0))
+        env.runTo(500.0)
+        val p = env.player(0)
+        assertTrue(p.seeking)
+        var end = 0.0
+        env.runTo(12_000.0, every = 1000.0) {
+            end += 300.0
+            p.bufferedRanges = listOf(TimeRange(0.0, end))
+        }
+        assertEquals(0, env.engine.debug().player!!.reloads)
+        // Nothing more arrives: 5 s after the last growth it reloads.
+        env.runTo(16_500.0)
+        assertEquals(0, env.engine.debug().player!!.reloads)
+        env.runTo(17_500.0)
+        assertEquals(1, env.engine.debug().player!!.reloads)
+    }
+
+    @Test
+    fun aPausedPlayerAtTheEndIsNotSeekedToWhereItIs() {
+        // Past the item's end the timeline counts as paused, at a position the file can't reach (a seek is clamped
+        // to 50 ms before its end). The engine kept seeking the ended player to where it already was: on AVPlayer
+        // each seek completed at once and ran the loop again (25 seeks a millisecond at every track's end).
+        val env = Env()
+        env.engine.start()
+        env.update(state(audio("a1", 60_000), env.s(0.0), 57_000))
+        env.runTo(2500.0)
+        val p = env.player(0)
+        val seeks = p.seeks().size
+        env.runTo(8000.0)
+        assertTrue(p.paused)
+        assertEquals(seeks, p.seeks().size, "seeks after the end: ${p.seeks().drop(seeks)}")
     }
 
     @Test
