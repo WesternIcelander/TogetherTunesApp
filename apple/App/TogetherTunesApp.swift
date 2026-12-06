@@ -13,6 +13,7 @@ struct TogetherTunesApp: App {
     init() {
         // The `.playback` audio session (iOS): rooms play on with the silent switch on and in the background.
         AudioSession.configure()
+        SyncDiagnostics.install()
         _app = StateObject(wrappedValue: AppModel())
         #if DEBUG && os(iOS)
         AnimationDump.startIfAsked()

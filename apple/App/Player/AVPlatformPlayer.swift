@@ -68,17 +68,29 @@ final class AVPlatformPlayer: PlatformPlayer {
 
     /// The rate the player plays at once asked to play (and is playing at while it plays).
     private var rateValue = 1.0
+
+    /// This player's name in the sync log (`av1`, `av2`, …).
+    private let tag: String
+    private static var count = 0
     private var gainValue = 1.0
 
     init() {
+        Self.count += 1
+        tag = "av\(Self.count)"
         AudioSession.configure()
         avPlayer.automaticallyWaitsToMinimizeStalling = true
         avPlayer.actionAtItemEnd = .pause
         #if os(iOS)
         avPlayer.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
         #endif
-        playerObservations.append(avPlayer.observe(\.timeControlStatus, options: [.new]) { [weak self] _, _ in
-            DispatchQueue.main.async { self?.updateReadyState() }
+        playerObservations.append(avPlayer.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
+            let status = player.timeControlStatus
+            let reason = player.reasonForWaitingToPlay
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.logStatus(status, reason: reason)
+                self.updateReadyState()
+            }
         })
         playerObservations.append(avPlayer.observe(\.rate, options: [.new]) { [weak self] player, _ in
             let rate = player.rate
@@ -126,6 +138,7 @@ final class AVPlatformPlayer: PlatformPlayer {
             }
             asset = AVURLAsset(url: url)
         }
+        SyncDiagnostics.player("\(tag) load \(Self.fileName(of: source)) start=\(Self.f1(startMs))")
         let item = AVPlayerItem(asset: asset, automaticallyLoadedAssetKeys: ["duration", "playable"])
         item.audioTimePitchAlgorithm = .spectral
         self.item = item
@@ -138,6 +151,7 @@ final class AVPlatformPlayer: PlatformPlayer {
 
     func unload() {
         guard !released else { return }
+        if item != nil { SyncDiagnostics.player("\(tag) unload") }
         cancelPending()
         detachItem()
         avPlayer.pause()
@@ -258,6 +272,8 @@ final class AVPlatformPlayer: PlatformPlayer {
                         from = Self.time(self.clamp(positionMs + lateMs * self.rateValue))
                         at = soon
                     }
+                    let inMs = CMTimeGetSeconds(CMTimeSubtract(at, CMClockGetTime(CMClockGetHostTimeClock()))) * 1000
+                    SyncDiagnostics.player("\(self.tag) setRate \(self.rateValue) at=\(Self.f1(CMTimeGetSeconds(from) * 1000)) in=\(Self.f1(inMs)) moved=\(CMTimeCompare(at, hostTime) != 0)")
                     self.avPlayer.setRate(Float(self.rateValue), time: from, atHostTime: at)
                     self.finishStart(landed: true)
                     let wait = max(0, CMTimeGetSeconds(CMTimeSubtract(at, CMClockGetTime(CMClockGetHostTimeClock()))))
@@ -308,7 +324,10 @@ final class AVPlatformPlayer: PlatformPlayer {
             guard newValue.isFinite, newValue > 0, newValue != rateValue else { return }
             rateValue = newValue
             if #available(iOS 16.0, macOS 13.0, *) { avPlayer.defaultRate = Float(newValue) }
-            if wantsPlay, !starting, avPlayer.rate != 0 { avPlayer.rate = Float(newValue) }
+            if wantsPlay, !starting, avPlayer.rate != 0 {
+                SyncDiagnostics.player("\(tag) rate -> \(newValue) status=\(avPlayer.timeControlStatus.rawValue)")
+                avPlayer.rate = Float(newValue)
+            }
         }
     }
 
@@ -377,9 +396,14 @@ final class AVPlatformPlayer: PlatformPlayer {
                 self.itemStatusChanged(item)
             }
         })
-        for path in [\AVPlayerItem.isPlaybackLikelyToKeepUp, \AVPlayerItem.isPlaybackBufferFull, \AVPlayerItem.isPlaybackBufferEmpty] {
-            itemObservations.append(item.observe(path, options: [.new]) { [weak self] _, _ in
-                DispatchQueue.main.async { self?.updateReadyState() }
+        for (name, path) in [("keepUp", \AVPlayerItem.isPlaybackLikelyToKeepUp), ("full", \AVPlayerItem.isPlaybackBufferFull), ("empty", \AVPlayerItem.isPlaybackBufferEmpty)] {
+            itemObservations.append(item.observe(path, options: [.new]) { [weak self] item, change in
+                let value = change.newValue ?? false
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    if item === self.item { SyncDiagnostics.player("\(self.tag) \(name)=\(value) pos=\(Self.f1(self.positionMs)) \(self.bufferText(item))") }
+                    self.updateReadyState()
+                }
             })
         }
         let center = NotificationCenter.default
@@ -390,7 +414,18 @@ final class AVPlatformPlayer: PlatformPlayer {
             guard let self, let item, item === self.item else { return }
             self.fail(Self.playerError(note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error, item: item))
         })
+        itemNotes.append(center.addObserver(forName: .AVPlayerItemPlaybackStalled, object: item, queue: .main) { [weak self, weak item] _ in
+            guard let self, let item, item === self.item else { return }
+            SyncDiagnostics.player("\(self.tag) stalled pos=\(Self.f1(self.positionMs)) \(self.bufferText(item))")
+        })
+        itemNotes.append(center.addObserver(forName: AVPlayerItem.newAccessLogEntryNotification, object: item, queue: .main) { [weak self, weak item] _ in
+            guard let self, let item, item === self.item, let e = item.accessLog()?.events.last else { return }
+            SyncDiagnostics.player("\(self.tag) access stalls=\(e.numberOfStalls) bytes=\(e.numberOfBytesTransferred) segments=\(e.numberOfMediaRequests) transferMs=\(Self.f1(e.transferDuration * 1000)) startupMs=\(Self.f1(e.startupTime * 1000)) dropped=\(e.numberOfDroppedVideoFrames)")
+        })
         itemNotes.append(center.addObserver(forName: AVPlayerItem.newErrorLogEntryNotification, object: item, queue: .main) { [weak self, weak item] _ in
+            if let self, let item, item === self.item, let e = item.errorLog()?.events.last {
+                SyncDiagnostics.player("\(self.tag) errorLog status=\(e.errorStatusCode) domain=\(e.errorDomain)")
+            }
             // A refused signed URL shows up here (the item may still play from its buffer for a while).
             guard let self, let item, item === self.item, self.error == nil,
                   let status = item.errorLog()?.events.last?.errorStatusCode, status == 401 || status == 403 else { return }
@@ -410,6 +445,7 @@ final class AVPlatformPlayer: PlatformPlayer {
     }
 
     private func itemStatusChanged(_ item: AVPlayerItem) {
+        SyncDiagnostics.player("\(tag) item status=\(item.status.rawValue)")
         switch item.status {
         case .readyToPlay:
             if let start = pendingStart {
@@ -460,7 +496,9 @@ final class AVPlatformPlayer: PlatformPlayer {
 
     /// The AVPlayer stopped by itself (an interruption, another app's audio, the end, an output gone away).
     private func rateChanged(to rate: Float) {
+        SyncDiagnostics.player("\(tag) avRate=\(rate) pos=\(Self.f1(positionMs)) wants=\(wantsPlay) seeking=\(seeking) starting=\(starting)")
         if rate == 0, wantsPlay, !seeking, !starting, item != nil {
+            SyncDiagnostics.player("\(tag) stopped by itself: paused")
             setWantsPlay(false)
         }
         updateReadyState()
@@ -535,6 +573,33 @@ final class AVPlatformPlayer: PlatformPlayer {
         var v = ms.isFinite ? max(0, ms) : 0
         if d.isFinite, d > 0 { v = min(v, d) }
         return v
+    }
+
+    private var lastStatus: AVPlayer.TimeControlStatus?
+
+    private func logStatus(_ status: AVPlayer.TimeControlStatus, reason: AVPlayer.WaitingReason?) {
+        guard status != lastStatus else { return }
+        lastStatus = status
+        let name = status == .playing ? "playing" : status == .paused ? "paused" : "waiting"
+        let why = reason.map { " reason=\($0.rawValue)" } ?? ""
+        SyncDiagnostics.player("\(tag) \(name)\(why) pos=\(Self.f1(positionMs)) wants=\(wantsPlay)\(item.map { " " + bufferText($0) } ?? "")")
+    }
+
+    /// The buffered ranges around the position (seconds), for the log.
+    private func bufferText(_ item: AVPlayerItem) -> String {
+        let ranges = item.loadedTimeRanges.map { $0.timeRangeValue }
+            .map { String(format: "%.1f-%.1f", CMTimeGetSeconds($0.start), CMTimeGetSeconds($0.end)) }
+        return "buffered=" + ranges.joined(separator: ",")
+    }
+
+    private static func f1(_ v: Double) -> String { v.isFinite ? String(format: "%.1f", v) : "\(v)" }
+
+    /// The file's name, never its URL (a `sig` is a credential).
+    private static func fileName(of source: MediaSource) -> String {
+        if let c = source as? MediaSource.Cached { return "\(c.fileName) (cached)" }
+        if let f = source as? MediaSource.File { return (f.path as NSString).lastPathComponent + " (local)" }
+        if let u = source as? MediaSource.Url, let url = URL(string: u.url) { return url.lastPathComponent }
+        return "?"
     }
 
     private func emit(_ event: PlayerEvent) {

@@ -1,6 +1,7 @@
 package io.siggi.togethertunes.shared.sync
 
 import io.siggi.togethertunes.shared.api.model.EntryStatus
+import io.siggi.togethertunes.shared.listen.describeSource
 import io.siggi.togethertunes.shared.api.model.RoomItem
 import io.siggi.togethertunes.shared.api.model.RoomState
 import io.siggi.togethertunes.shared.api.model.Timeline
@@ -198,6 +199,7 @@ class SyncEngine(
     private var lastError: String? = null
 
     private val listener = PlayerListener { player, event ->
+        if (SyncLog.enabled) logEvent(player, event)
         when (event) {
             is PlayerEvent.ReadyStateChanged -> if (event.state != ReadyState.NONE) tick()
             is PlayerEvent.PausedChanged -> if (!event.paused) tick()
@@ -226,6 +228,26 @@ class SyncEngine(
             PlayerEvent.Ended -> Unit
         }
     }
+
+    /** When the last status line was logged ([now]). */
+    private var lastStatusAt = Double.NEGATIVE_INFINITY
+
+    private fun deckName(player: PlatformPlayer): String = decks.find { it.player === player }?.name ?: "?"
+
+    private fun logEvent(player: PlatformPlayer, event: PlayerEvent) {
+        val name = deckName(player)
+        SyncLog.log {
+            when (event) {
+                is PlayerEvent.ReadyStateChanged -> "$name ready=${event.state} pos=${f1(player.positionMs)}"
+                is PlayerEvent.PausedChanged -> "$name paused=${event.paused} pos=${f1(player.positionMs)}"
+                is PlayerEvent.OutputLatencyChanged -> "$name latency=${f1(event.latencyMs)}"
+                is PlayerEvent.Error -> "$name error ${event.error.kind} ${event.error.httpStatus ?: ""}".trim()
+                PlayerEvent.Ended -> "$name ended pos=${f1(player.positionMs)}"
+            }
+        }
+    }
+
+    private fun srcName(src: PlaySource?): String = src?.let { describeSource(it.media, it.original, it.gainDb) } ?: "-"
 
     /**
      * Whether video items play as audio only (`audio.m4a`; `mezz.mp4` is never requested). Changing it
@@ -499,12 +521,14 @@ class SyncEngine(
         deck.landing = null
         deck.landingScheduled = false
         deck.lastPosMs = -1.0
+        SyncLog.log { "${deck.name} load entry=$entryId ${srcName(src)}" }
         deck.player.load(src.media)
     }
 
     /** Loads the deck's file again (a seek never finished): the loop's start step then moves it to the timeline. */
     private fun reload(deck: Deck) {
         val src = deck.src ?: return
+        SyncLog.log { "${deck.name} reload (seek stuck) pos=${f1(deck.player.positionMs)}" }
         deck.player.pause()
         deck.player.load(src.media)
         deck.started = false
@@ -522,6 +546,7 @@ class SyncEngine(
         stopRamp(deck)
         deck.level = 0.0
         if (deck.applied != 0.0) applyGain(deck, 0.0)
+        SyncLog.log { "${deck.name} unload entry=${deck.entryId}" }
         deck.player.pause()
         deck.player.unload()
         deck.entryId = null
@@ -589,8 +614,35 @@ class SyncEngine(
         val target = timelineMs + latency
         val pos = p.positionMs
         val advancing = !p.paused && pos != deck.lastPosMs
+        val lastPos = deck.lastPosMs
         deck.lastPosMs = pos
-        deck.lastAction = correct(deck, target, pos - target, playing, advancing)
+        val before = deck.lastAction
+        val action = correct(deck, target, pos - target, playing, advancing)
+        deck.lastAction = action
+        if (SyncLog.enabled) {
+            val drift = pos - target
+            SyncLog.tick { "${deck.name} tick $action pos=${f1(pos)} target=${f1(target)} drift=${f1(drift)} rate=${p.rate}" }
+            if (action != before && action !in QUIET_ACTIONS) {
+                SyncLog.log {
+                    "${deck.name} $before->$action pos=${f1(pos)} target=${f1(target)} drift=${f1(drift)} rate=${p.rate} " +
+                        "ready=${p.readyState} paused=${p.paused} seeking=${p.seeking} advancing=$advancing"
+                }
+            }
+            // The position stood still while it should play: what a gap in the sound looks like from here.
+            if (playing && !p.paused && !p.seeking && lastPos >= 0 && pos == lastPos && action != "loading") {
+                SyncLog.log { "${deck.name} stuck pos=${f1(pos)} drift=${f1(drift)} ready=${p.readyState} action=$action" }
+            }
+            val n = now()
+            if (deck === active && n - lastStatusAt >= SyncLog.STATUS_EVERY_MS) {
+                lastStatusAt = n
+                SyncLog.log {
+                    "${deck.name} status entry=${deck.entryId} ${srcName(deck.src)} pos=${f1(pos)} timeline=${f1(timelineMs)} " +
+                        "drift=${f1(drift)} latency=${f1(latency)} rate=${p.rate} ready=${p.readyState} " +
+                        "seeks=${deck.seeks} lost=${deck.lostSeeks} reloads=${deck.reloads} lead=${f1(deck.lead.ms)} buffered=" +
+                        p.buffered.joinToString(",") { "${f1(it.startMs)}-${f1(it.endMs)}" }
+                }
+            }
+        }
     }
 
     /** The decision part of [sync]; returns what it did (for [debug]). */
@@ -653,6 +705,7 @@ class SyncEngine(
             deck.landing = null
             val scheduled = deck.landingScheduled
             deck.landingScheduled = false
+            SyncLog.log { "${deck.name} landed ${landing.why}${if (scheduled) " (scheduled)" else ""}: $r" }
             when (r) {
                 is LandingResult.Lost -> deck.lostSeeks++
                 is LandingResult.Settled -> if (scheduled) {
@@ -688,7 +741,10 @@ class SyncEngine(
     }
 
     private fun setRate(deck: Deck, rate: Double) {
-        if (deck.player.rate != rate) deck.player.rate = rate
+        if (deck.player.rate != rate) {
+            SyncLog.log { "${deck.name} rate ${deck.player.rate} -> $rate pos=${f1(deck.player.positionMs)}" }
+            deck.player.rate = rate
+        }
     }
 
     /**
@@ -703,7 +759,11 @@ class SyncEngine(
         val d = p.durationMs
         if (d.isFinite() && d > 0) pos = minOf(pos, d - 50)
         if (!pos.isFinite()) return
-        p.startAt(pos, SCHEDULED_START_MS) { landed -> if (landed) tick() }
+        SyncLog.log { "${deck.name} startAt $why from=${f1(p.positionMs)} to=${f1(pos)} in=${f1(SCHEDULED_START_MS)} target=${f1(target)}" }
+        p.startAt(pos, SCHEDULED_START_MS) { landed ->
+            SyncLog.log { "${deck.name} startAt $why landed=$landed pos=${f1(p.positionMs)}" }
+            if (landed) tick()
+        }
         deck.seekAt = now()
         deck.seeks++
         deck.landing = SeekLanding(deck.seekAt, why, 0.0, false)
@@ -721,7 +781,11 @@ class SyncEngine(
         if (d.isFinite() && d > 0) pos = minOf(pos, d - 50)
         if (!pos.isFinite()) return
         val buffered = isBuffered(p.buffered, pos)
-        p.seek(pos) { landed -> if (landed) tick() }
+        SyncLog.log { "${deck.name} seek $why from=${f1(p.positionMs)} to=${f1(pos)} lead=${f1(deck.lead.ms)} buffered=$buffered" }
+        p.seek(pos) { landed ->
+            SyncLog.log { "${deck.name} seek $why landed=$landed pos=${f1(p.positionMs)}" }
+            if (landed) tick()
+        }
         deck.seekAt = now()
         deck.seeks++
         deck.landing = if (measure) SeekLanding(deck.seekAt, why, deck.lead.ms, buffered) else null
@@ -821,6 +885,9 @@ data class SyncDebug(
 }
 
 private const val PLAYER_ERROR_PREFIX = "player: "
+
+/** Sync actions that repeat while all is well (not logged on change; the status line covers them). */
+private val QUIET_ACTIONS = setOf("steady", "nudge", "settling")
 
 /**
  * A player error's line on the debug screen: `player: NETWORK`, `player: HTTP 403`, and for an output that couldn't

@@ -230,11 +230,14 @@ class ClockSync(
         while (recentRtts.size > options.rttWindow) recentRtts.removeFirst()
         val minRtt = recentRtts.min()
         val current = offsetMs
-        if (current != null && s.rtt > max(2 * minRtt, minRtt + options.rttSlackMs)) return
-        val offset = if (current == null || abs(s.offset - current) > options.stepMs) {
-            s.offset
-        } else {
-            current + options.alpha * (s.offset - current)
+        if (current != null && s.rtt > max(2 * minRtt, minRtt + options.rttSlackMs)) {
+            SyncLog.log { "clock sample rejected offset=${f1(s.offset)} rtt=${f1(s.rtt)} minRtt=${f1(minRtt)} kept=${f1(current)}" }
+            return
+        }
+        val step = current == null || abs(s.offset - current) > options.stepMs
+        val offset = if (step) s.offset else current!! + options.alpha * (s.offset - current)
+        SyncLog.log {
+            "clock offset ${f1(current)} -> ${f1(offset)} (${if (step) "step" else "ema"}) sample=${f1(s.offset)} rtt=${f1(s.rtt)}"
         }
         offsetMs = offset
         rttMs = s.rtt
