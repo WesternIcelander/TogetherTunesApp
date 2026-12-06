@@ -84,6 +84,7 @@ class WideFrameTest {
         override fun moveSoundHere() { calls += "moveSoundHere" }
         override fun setMultiOutput(on: Boolean) { calls += "multi $on" }
         override fun tapDevice(deviceId: String) { calls += "device $deviceId" }
+        override fun dismissNotice() { calls += "dismissNotice" }
         override fun title(route: Route): String = if (route is Route.Room) "Lounge" else screenTitle(route)
         override fun isThisRoom(ref: String): Boolean = ref == "lounge"
     }

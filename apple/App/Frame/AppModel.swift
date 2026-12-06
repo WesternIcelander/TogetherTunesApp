@@ -129,7 +129,9 @@ final class AppModel: ObservableObject {
         viewModel.start()
         lifecycle = AppLifecycle(
             onNetworkChanged: { weakSelf?.viewModel.onNetworkChanged() },
-            onWake: { weakSelf?.viewModel.onWake() }
+            onWake: { weakSelf?.viewModel.onWake() },
+            // The headphones went away (iOS): the shared frame decides what stops (PLAN.md A12).
+            onAudioRoute: { weakSelf?.viewModel.audioRouteChanged(change: $0) }
         )
     }
 

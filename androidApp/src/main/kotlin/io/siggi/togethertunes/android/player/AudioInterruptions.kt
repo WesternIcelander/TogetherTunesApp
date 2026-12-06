@@ -11,6 +11,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Handler
 import androidx.core.content.ContextCompat
+import io.siggi.togethertunes.shared.viewmodel.AudioRouteChange
 
 /**
  * Audio focus, "becoming noisy" and route changes for all of the app's players at once (the players
@@ -18,11 +19,13 @@ import androidx.core.content.ContextCompat
  * a crossfade). The Android counterpart of `AVAudioSession`'s interruptions on Apple:
  *
  * - Focus is asked for when a player starts to play and given back a moment after none plays any more.
- * - **Losing focus** (a call, another app's music) or **becoming noisy** (headphones unplugged) is an
- *   interruption: [onInterrupt] pauses every player, and `play` does nothing while [interrupted]. A transient
- *   loss ends when the focus comes back; a lasting loss and becoming noisy end only with [resume] (the user
- *   asks to play again: the notification's play button, the app's own controls), so a room's sync engine
- *   doesn't start playing again over another app or out of the speaker.
+ * - **Losing focus** (a call, another app's music) is an interruption: [onInterrupt] pauses every player, and
+ *   `play` does nothing while [interrupted]. A transient loss ends when the focus comes back; a lasting loss ends
+ *   only with [resume] (the user asks to play again: the notification's play button, the app's own controls), so
+ *   a room's sync engine doesn't start playing again over another app.
+ * - **Becoming noisy** (wired, USB or Bluetooth headphones or a car gone: the sound would move to the speaker) is
+ *   only reported ([onOutputChange] with [AudioRouteChange.OUTPUT_GONE]): the shared frame decides what stops
+ *   (`OutputLossRules`: alone mode pauses, a room stops sounding on this device; PLAN.md A12).
  * - **Route changes** (Bluetooth headphones on or off) call [onRouteChange], so the sync engine looks again.
  *
  * Main thread only.
@@ -32,11 +35,12 @@ class AudioInterruptions(
     private val handler: Handler,
     private val onInterrupt: () -> Unit,
     private val onRouteChange: () -> Unit,
+    private val onOutputChange: (AudioRouteChange) -> Unit = {},
 ) {
     private val context = context.applicationContext
     private val audio = context.getSystemService(AudioManager::class.java)
 
-    /** True from a focus loss or becoming noisy until the focus comes back (transient) or [resume]. */
+    /** True from a focus loss until the focus comes back (transient) or [resume]. */
     var interrupted = false
         private set
 
@@ -58,9 +62,7 @@ class AudioInterruptions(
         .build()
 
     private val noisy = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) interrupt(lasting = true)
-        }
+        override fun onReceive(context: Context, intent: Intent) = received(intent.action)
     }
     private var noisyRegistered = false
 
@@ -114,6 +116,12 @@ class AudioInterruptions(
         released = true
     }
 
+    /** A broadcast arrived (the receiver's, and the instrumented test's hook): becoming noisy is reported. */
+    internal fun received(action: String?) {
+        if (released) return
+        routeChangeOf(action)?.let(onOutputChange)
+    }
+
     private fun focusChanged(change: Int) {
         if (released) return
         when (change) {
@@ -152,7 +160,11 @@ class AudioInterruptions(
         }
     }
 
-    private companion object {
-        const val GIVE_UP_DELAY_MS = 1000L
+    companion object {
+        private const val GIVE_UP_DELAY_MS = 1000L
+
+        /** What a broadcast's [action] says to the shared frame: becoming noisy is the output gone; others nothing. */
+        fun routeChangeOf(action: String?): AudioRouteChange? =
+            if (action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) AudioRouteChange.OUTPUT_GONE else null
     }
 }

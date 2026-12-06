@@ -110,6 +110,10 @@ class MainActivity : ComponentActivity() {
         )
         app = model
         model.start()
+        // The headphones went away (becoming noisy): the shared frame decides what stops (PLAN.md A12); the item
+        // page's preview just pauses.
+        players.onOutputChange = { change -> model.audioRouteChanged(change) }
+        previews.onOutputChange = { previews.pauseAll() }
         // A link that started the app (waits for the server list; PLAN.md A9 "Links into the app").
         if (savedInstanceState == null) openLink(intent)
         // Wi-Fi ↔ mobile data: the room checks its socket at once and measures the clock again (PLAN.md A9 "Lifecycle").
@@ -207,6 +211,7 @@ class MainActivity : ComponentActivity() {
             networkMonitor = null
         }
         if (isFinishing) {
+            AndroidPlayback.factory(this).onOutputChange = null
             app?.close()
             showMediaSession(null, SessionPlan.EMPTY)
         }

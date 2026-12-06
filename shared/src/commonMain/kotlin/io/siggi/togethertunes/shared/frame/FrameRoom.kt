@@ -146,6 +146,13 @@ interface FrameRoom {
     fun moveSoundHere() {}
 
     /**
+     * The output went away and this window is to stop sounding while the server is asked to take the sound from it
+     * (`sound.deactivate`): it loads no media from now until the sound leaves this window, the mode is switched or the
+     * sound is moved here again. Local alone mode: nothing.
+     */
+    fun holdSound() {}
+
+    /**
      * The app came back (to the foreground, from sleep, onto another network): check the socket (a dead one is
      * replaced, a waiting reconnect happens now), measure the clock again and redo the sync.
      */

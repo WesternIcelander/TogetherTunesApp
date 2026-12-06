@@ -175,6 +175,7 @@ class ListenController(
     private val mutableAudioOnly = MutableStateFlow(prefs?.getOrNull(AUDIO_ONLY_KEY) == "1")
     private val mutableToggle = MutableStateFlow(audioOnlyToggle(null, mutableAudioOnly.value, chosenMode == RoomMode.REMOTE))
     private val mutableDebug = MutableStateFlow(snapshot())
+    private val mutableHeld = MutableStateFlow(false)
 
     /** The effective mode: listen, or requests-only (chosen, or forced by the room). */
     val mode: StateFlow<RoomMode> = mutableMode.asStateFlow()
@@ -190,6 +191,9 @@ class ListenController(
 
     /** The debug overlay's state, refreshed every [LISTEN_DEBUG_MS] while running. */
     val debug: StateFlow<ListenDebug> = mutableDebug.asStateFlow()
+
+    /** [holdSound] holds this window silent (no media load) until the sound leaves it, the mode is switched or it moves here. */
+    val soundHeld: StateFlow<Boolean> = mutableHeld.asStateFlow()
 
     init {
         engine.audioOnly = mutableAudioOnly.value
@@ -208,7 +212,13 @@ class ListenController(
         started = true
         engine.start()
         jobs += scope.launch { room.state.collect { onState(it) } }
-        jobs += scope.launch { room.soundHolder.collect { applyLoads() } }
+        jobs += scope.launch {
+            room.soundHolder.collect { h ->
+                // The server took the sound from this window: the hold has done its work.
+                if (h != SoundHolder.HERE) mutableHeld.value = false
+                applyLoads()
+            }
+        }
         applyMode()
         scheduleDebug()
     }
@@ -232,6 +242,7 @@ class ListenController(
      */
     fun switchMode(mode: RoomMode) {
         if (closed || forced || mode == mutableMode.value) return
+        mutableHeld.value = false
         chosen = mode
         roomState?.room?.id?.let { modePrefs?.setChosenMode(it, mode) }
         applyMode()
@@ -239,7 +250,22 @@ class ListenController(
 
     /** "Move player here": this window takes the person's sound (the current entry loads at once). */
     fun moveSoundHere() {
-        if (!closed) room.moveSoundHere()
+        if (closed) return
+        mutableHeld.value = false
+        room.moveSoundHere()
+        applyLoads()
+    }
+
+    /**
+     * The output went away while the server is asked to take the sound from this window (`sound.deactivate`, play on
+     * several devices): no media load here from now, until the sound leaves this window ([SoundHolder] not
+     * [SoundHolder.HERE]), the mode is switched ([switchMode]) or the sound is moved here ([moveSoundHere]). The room
+     * isn't told anything.
+     */
+    fun holdSound() {
+        if (closed || mutableHeld.value) return
+        mutableHeld.value = true
+        applyLoads()
     }
 
     /** The video / audio-only switch (crossfades while an entry plays), remembered for every room. */
@@ -335,7 +361,7 @@ class ListenController(
 
     private fun applyLoads() {
         if (closed || !started) return
-        engine.loadsMedia = loadsMedia(mutableMode.value, room.soundHolder.value)
+        engine.loadsMedia = loadsMedia(mutableMode.value, room.soundHolder.value) && !mutableHeld.value
         refreshCache()
     }
 

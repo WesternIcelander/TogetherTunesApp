@@ -50,11 +50,25 @@ class ExoPlatformPlayerFactory(
     /** Called when a player is about to play for the first time since none did (e.g. to start the media session service). */
     var onPlaybackStarting: (() -> Unit)? = null
 
+    /**
+     * Told when the sound's output changed in a way the shared frame decides about (becoming noisy: the headphones
+     * went away; `AppViewModel.audioRouteChanged`). Main thread.
+     */
+    var onOutputChange: ((io.siggi.togethertunes.shared.viewmodel.AudioRouteChange) -> Unit)? = null
+
     private val interruptions = AudioInterruptions(
         context, handler,
         onInterrupt = { players.toList().forEach { it.interrupt() } },
         onRouteChange = { players.toList().forEach { it.routeChanged() } },
+        onOutputChange = { change -> onOutputChange?.invoke(change) },
     )
+
+    /** Pauses every player made here, as the system would (the item page's preview when the headphones go away). */
+    fun pauseAll() = players.toList().forEach { it.interrupt() }
+
+    /** Test hook (instrumented tests): as if the system had sent the broadcast [action]. */
+    @androidx.annotation.VisibleForTesting
+    fun simulateBroadcast(action: String) = interruptions.received(action)
 
     private val host = object : ExoPlatformPlayer.Host {
         override fun beforePlay(): Boolean {
@@ -66,7 +80,7 @@ class ExoPlatformPlayerFactory(
         override fun changed(player: ExoPlatformPlayer) = update()
     }
 
-    /** True while an interruption lasts (a lost audio focus, headphones unplugged): no player plays. */
+    /** True while an interruption lasts (a lost audio focus): no player plays. */
     val interrupted: Boolean get() = interruptions.interrupted
 
     override fun create(): PlatformPlayer {
@@ -76,7 +90,7 @@ class ExoPlatformPlayerFactory(
         return p
     }
 
-    /** The user asks to play: a lasting interruption (another app took the focus, headphones unplugged) is over. */
+    /** The user asks to play: a lasting interruption (another app took the focus) is over. */
     fun resumeAfterInterruption() {
         if (!interruptions.interrupted) return
         interruptions.resume()

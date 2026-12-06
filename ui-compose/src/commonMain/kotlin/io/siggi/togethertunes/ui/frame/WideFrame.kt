@@ -212,6 +212,9 @@ interface FrameActions {
     /** Move player here (over the card while another window of the same account has the sound). */
     fun moveSoundHere() {}
 
+    /** The frame's notice ([FrameState.notice]) was shown long enough or closed. */
+    fun dismissNotice() {}
+
     /** The devices list's "Play on several devices at once" (play on several devices). */
     fun setMultiOutput(on: Boolean) {}
 
@@ -282,6 +285,7 @@ fun frameActions(vm: FrameViewModel): FrameActions = object : FrameActions {
     override val roomView: RoomViewModel get() = vm.roomView
     override fun exitNowPlaying() = vm.exitNowPlaying()
     override fun moveSoundHere() = vm.moveSoundHere()
+    override fun dismissNotice() = vm.dismissNotice()
     override fun setMultiOutput(on: Boolean) = vm.setMultiOutput(on)
     override fun tapDevice(deviceId: String) = vm.tapDevice(deviceId)
     override val searchDrop: SearchDropViewModel? get() = vm.searchDrop

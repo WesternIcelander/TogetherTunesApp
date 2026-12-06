@@ -584,6 +584,14 @@ class AppViewModel(
         cameBack()
     }
 
+    /**
+     * The sound output changed (the phones: Android's "becoming noisy", iOS's route changes): the frame decides
+     * ([FrameViewModel.audioRouteChanged], [OutputLossRules]). Call on the main thread.
+     */
+    fun audioRouteChanged(change: AudioRouteChange) {
+        (mutableScreen.value as? AppScreen.Frame)?.frame?.audioRouteChanged(change)
+    }
+
     /** The computer woke from sleep (desktop): the socket is checked and the clock (which may have stepped) measured again. */
     fun onWake() = cameBack()
 

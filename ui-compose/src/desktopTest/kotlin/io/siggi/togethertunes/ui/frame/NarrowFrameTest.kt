@@ -338,6 +338,38 @@ class NarrowFrameTest {
     }
 
     @Test
+    fun theFramesNoticeShowsOverBothLayoutsAndGoes() = runDesktopComposeUiTest(width = 400, height = 800) {
+        val r = WideFrameTest.Recorder()
+        val nav = Navigator(Route.Songs)
+        var width by mutableStateOf(400)
+        var notice by mutableStateOf<String?>(io.siggi.togethertunes.shared.viewmodel.OutputLossRules.STOPPED_HERE)
+        setContent {
+            TogetherTunesTheme {
+                Box(Modifier.width(width.dp).fillMaxHeight()) {
+                    Frame(state().copy(notice = notice), { progress }, nav.state.value, r, video = {}, onNarrow = { nav.setNarrow(it) })
+                }
+            }
+        }
+        onNodeWithTag("frame.notice").assertIsDisplayed()
+        onNodeWithText("Headphones disconnected: sound stopped on this device.").assertIsDisplayed()
+        // Tapped: dismissed (the view model clears it).
+        onNodeWithTag("frame.notice").performClick()
+        assertEquals("dismissNotice", r.calls.last())
+        notice = null
+        waitForIdle()
+        assertEquals(0, onAllNodesWithTag("frame.notice").fetchSemanticsNodes().size)
+        // Wide: shown too, and it goes by itself after a few seconds.
+        width = 1280
+        notice = io.siggi.togethertunes.shared.viewmodel.OutputLossRules.PAUSED
+        waitForIdle()
+        onNodeWithTag("frame.notice").assertIsDisplayed()
+        r.calls.clear()
+        mainClock.advanceTimeBy(7_000)
+        waitForIdle()
+        assertEquals(listOf("dismissNotice"), r.calls.filter { it == "dismissNotice" })
+    }
+
+    @Test
     fun crossing800SwitchesTheLayoutAndMovesTheVideoWithoutRecreatingIt() = runDesktopComposeUiTest(width = 1280, height = 800) {
         val r = WideFrameTest.Recorder()
         val nav = Navigator(Route.Songs)

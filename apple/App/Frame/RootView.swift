@@ -120,6 +120,7 @@ struct FrameView: View {
                     WideFrameView(model: model)
                 }
             }
+            .overlay(alignment: .bottom) { FrameNoticeView(model: model).padding(.bottom, narrow ? 120 : 96) }
             .onAppear { model.viewModel.setNarrow(narrow: narrow) }
             .onChange(of: narrow) { model.viewModel.setNarrow(narrow: $0) }
             // The room view keeps its video in place on tall windows.
@@ -128,8 +129,37 @@ struct FrameView: View {
         #else
         GeometryReader { geo in
             WideFrameView(model: model)
+                .overlay(alignment: .bottom) { FrameNoticeView(model: model).padding(.bottom, 96) }
                 .environment(\.windowHeight, geo.size.height)
         }
         #endif
+    }
+}
+
+/// The frame's short notice (`FrameState.notice`, e.g. the headphones went away: PLAN.md A12), above the player: gone
+/// after a few seconds or when tapped.
+private struct FrameNoticeView: View {
+    @ObservedObject var model: FrameModel
+
+    var body: some View {
+        if let text = model.state.notice {
+            Text(text)
+                .font(.callout)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(.regularMaterial, in: Capsule())
+                .shadow(radius: 4)
+                .padding(.horizontal, 16)
+                .frame(maxWidth: 560)
+                .onTapGesture { model.viewModel.dismissNotice() }
+                .accessibilityAddTraits(.isStaticText)
+                .accessibilityIdentifier("frame.notice")
+                .task(id: text) {
+                    try? await Task.sleep(nanoseconds: 6_000_000_000)
+                    if !Task.isCancelled { model.viewModel.dismissNotice() }
+                }
+                .transition(.opacity)
+        }
     }
 }

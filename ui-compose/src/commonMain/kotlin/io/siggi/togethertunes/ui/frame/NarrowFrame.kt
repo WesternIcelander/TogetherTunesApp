@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -164,8 +165,27 @@ fun Frame(
         } else {
             WideFrame(state, progress, nav.route, actions, movableVideo, Modifier.fillMaxSize(), cover, lists, items, manage)
         }
+        state.notice?.let { FrameNotice(it, actions, Modifier.align(Alignment.BottomCenter).padding(bottom = if (narrow) 136.dp else 96.dp)) }
     }
     }
+}
+
+/** How long (ms) the frame's notice shows. */
+private const val NOTICE_MS = 6_000L
+
+/**
+ * The frame's short notice ([FrameState.notice], e.g. the headphones went away): a snackbar above the player, gone
+ * after [NOTICE_MS] or when tapped.
+ */
+@Composable
+private fun FrameNotice(text: String, actions: FrameActions, modifier: Modifier = Modifier) {
+    LaunchedEffect(text) {
+        kotlinx.coroutines.delay(NOTICE_MS)
+        actions.dismissNotice()
+    }
+    androidx.compose.material3.Snackbar(
+        modifier = modifier.padding(horizontal = 16.dp).widthIn(max = 560.dp).clickable { actions.dismissNotice() }.testTag("frame.notice"),
+    ) { Text(text) }
 }
 
 /**

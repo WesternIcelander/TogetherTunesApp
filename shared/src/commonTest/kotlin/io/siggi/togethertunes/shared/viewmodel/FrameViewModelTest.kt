@@ -106,6 +106,9 @@ class FrameViewModelTest {
         val sent = mutableListOf<JsonObject>()
         var gain: Pair<Double, Boolean>? = null
         var closed = false
+        var holds = 0
+        override var localAutoplay: io.siggi.togethertunes.shared.frame.LocalAutoplay? = null
+        override val link = MutableStateFlow(io.siggi.togethertunes.shared.room.RoomLink.LIVE)
 
         override fun serverNow(): Double = now
         override suspend fun send(msg: JsonObject): Boolean {
@@ -138,6 +141,10 @@ class FrameViewModelTest {
             moves++
             soundHolder.value = SoundHolder.HERE
             loadsMedia.value = true
+        }
+        override fun holdSound() {
+            holds++
+            loadsMedia.value = false
         }
         override fun close() {
             closed = true
@@ -567,6 +574,146 @@ class FrameViewModelTest {
         assertNull(vm.state.value.player.devices)
         vm.close()
         env.scope.cancel()
+    }
+
+    private object NoAutoplay : io.siggi.togethertunes.shared.frame.LocalAutoplay {
+        override val playlists = MutableStateFlow(emptySet<String>())
+        override val plays = MutableStateFlow(emptyList<io.siggi.togethertunes.shared.alone.LocalPlay>())
+        override fun setPlaylists(ids: Set<String>) = Unit
+        override fun setSongs(playlistId: String, items: List<RoomItem>) = Unit
+    }
+
+    private fun dev(id: String, kind: String = "web", active: Boolean = false, thisDevice: Boolean = false, thisWindow: Boolean = false) =
+        io.siggi.togethertunes.shared.room.DeviceItem(id, kind, null, active, thisDevice, thisWindow)
+
+    @Test
+    fun headphonesGoneInLocalAloneModePause() = runTest {
+        val env = Env(this)
+        val vm = env.vm(start = Route.Room("lounge"))
+        vm.start()
+        val room = env.opened[0]
+        room.localAutoplay = NoAutoplay
+        room.state.value = state(alone = true)
+        vm.audioRouteChanged(AudioRouteChange.OUTPUT_GONE)
+        assertEquals(listOf("pause"), room.types(), "paused locally, at once")
+        assertEquals(OutputLossRules.PAUSED, vm.state.value.notice)
+        assertEquals(RoomMode.LISTEN, room.mode.value)
+        vm.dismissNotice()
+        assertNull(vm.state.value.notice)
+        // Paused already: nothing more; headphones back (any other change): nothing starts again.
+        room.state.value = state(alone = true, timeline = Timeline(TimelineState.PAUSED, "e1", anchorServerMs = 1_000, anchorPositionMs = 10_000))
+        vm.audioRouteChanged(AudioRouteChange.OUTPUT_GONE)
+        vm.audioRouteChanged(AudioRouteChange.OTHER)
+        assertEquals(listOf("pause"), room.types())
+        assertNull(vm.state.value.notice)
+        vm.close()
+        env.scope.cancel()
+    }
+
+    @Test
+    fun headphonesGoneInARoomSwitchPlaybackOffHere() = runTest {
+        val env = Env(this)
+        val vm = env.vm(start = Route.Room("lounge"))
+        vm.start()
+        val room = env.opened[0]
+        room.state.value = state()
+        // A route change that isn't a disconnect: nothing.
+        vm.audioRouteChanged(AudioRouteChange.OTHER)
+        assertEquals(RoomMode.LISTEN, room.mode.value)
+        assertNull(vm.state.value.notice)
+        // One device plays (the switch off): requests-only mode here; the room isn't sent anything.
+        room.devices.value = io.siggi.togethertunes.shared.room.DeviceList(
+            false, listOf(dev("app00001", "ios", active = true, thisDevice = true, thisWindow = true), dev("web00001")),
+        )
+        vm.audioRouteChanged(AudioRouteChange.OUTPUT_GONE)
+        assertEquals(RoomMode.REMOTE, room.mode.value)
+        assertEquals(emptyList(), room.types(), "never paused, seeked or changed")
+        assertEquals(0, room.holds)
+        assertEquals(OutputLossRules.STOPPED_HERE, vm.state.value.notice)
+        // Nothing sounds here any more: another disconnect or a reconnect does nothing; the mode stays off.
+        room.loadsMedia.value = false
+        vm.dismissNotice()
+        vm.audioRouteChanged(AudioRouteChange.OUTPUT_GONE)
+        vm.audioRouteChanged(AudioRouteChange.OTHER)
+        assertEquals(RoomMode.REMOTE, room.mode.value)
+        assertNull(vm.state.value.notice)
+        assertEquals(emptyList(), room.types())
+        // The sound in another window: nothing either.
+        room.mode.value = RoomMode.LISTEN
+        room.soundHolder.value = SoundHolder.ELSEWHERE
+        vm.audioRouteChanged(AudioRouteChange.OUTPUT_GONE)
+        assertEquals(RoomMode.LISTEN, room.mode.value)
+        vm.close()
+        env.scope.cancel()
+    }
+
+    @Test
+    fun headphonesGoneWithSeveralDevicesPlayingTakeThisOneOut() = runTest {
+        val env = Env(this)
+        val vm = env.vm(start = Route.Room("lounge"))
+        vm.start()
+        val room = env.opened[0]
+        room.state.value = state()
+        room.devices.value = io.siggi.togethertunes.shared.room.DeviceList(
+            true, listOf(dev("app00001", "ios", active = true, thisDevice = true, thisWindow = true), dev("web00001", active = true)),
+        )
+        vm.audioRouteChanged(AudioRouteChange.OUTPUT_GONE)
+        assertEquals(1, room.holds, "silent here at once")
+        assertEquals(listOf("sound.deactivate"), room.types(), "only this device stops; the room isn't changed")
+        assertEquals("app00001", room.sent[0]["deviceId"]!!.jsonPrimitive.content)
+        assertEquals(RoomMode.LISTEN, room.mode.value)
+        assertEquals(OutputLossRules.STOPPED_HERE, vm.state.value.notice)
+        assertNull(vm.state.value.error)
+
+        // Multi on, but this is the only one playing: off here (requests-only), as with the switch off.
+        room.loadsMedia.value = true
+        room.sent.clear()
+        room.devices.value = io.siggi.togethertunes.shared.room.DeviceList(
+            true, listOf(dev("app00001", "ios", active = true, thisDevice = true, thisWindow = true), dev("web00001")),
+        )
+        vm.audioRouteChanged(AudioRouteChange.OUTPUT_GONE)
+        assertEquals(RoomMode.REMOTE, room.mode.value)
+        assertEquals(emptyList(), room.types())
+
+        // The server refuses the deactivation (the other stopped meanwhile): off here instead, no error shown.
+        room.mode.value = RoomMode.LISTEN
+        room.loadsMedia.value = true
+        room.devices.value = io.siggi.togethertunes.shared.room.DeviceList(
+            true, listOf(dev("app00001", "ios", active = true, thisDevice = true, thisWindow = true), dev("web00001", active = true)),
+        )
+        room.refuse = ApiException(409, "cannot_deactivate", "The last device playing can't be turned off.")
+        vm.audioRouteChanged(AudioRouteChange.OUTPUT_GONE)
+        assertEquals(listOf("sound.deactivate"), room.types())
+        assertEquals(RoomMode.REMOTE, room.mode.value)
+        assertNull(vm.state.value.error)
+        vm.close()
+        env.scope.cancel()
+    }
+
+    @Test
+    fun outputLossRules() {
+        val multi = io.siggi.togethertunes.shared.room.DeviceList(
+            true, listOf(dev("app00001", "ios", active = true, thisDevice = true, thisWindow = true), dev("web00001", active = true)),
+        )
+        fun input(localAlone: Boolean = false, live: Boolean = true, loads: Boolean = true, playing: Boolean = true, devices: io.siggi.togethertunes.shared.room.DeviceList? = null) =
+            OutputLossInput(localAlone, live, loads, playing, devices)
+        val gone = AudioRouteChange.OUTPUT_GONE
+        assertEquals(OutputLossAction.None, OutputLossRules.action(AudioRouteChange.OTHER, input()))
+        assertEquals(OutputLossAction.None, OutputLossRules.action(AudioRouteChange.OTHER, input(localAlone = true)))
+        assertEquals(OutputLossAction.Pause, OutputLossRules.action(gone, input(localAlone = true)))
+        assertEquals(OutputLossAction.None, OutputLossRules.action(gone, input(localAlone = true, playing = false)))
+        assertEquals(OutputLossAction.StopHere, OutputLossRules.action(gone, input()))
+        assertEquals(OutputLossAction.StopHere, OutputLossRules.action(gone, input(playing = false)), "a paused room would sound here once it plays")
+        assertEquals(OutputLossAction.None, OutputLossRules.action(gone, input(loads = false)))
+        assertEquals(OutputLossAction.Deactivate("app00001"), OutputLossRules.action(gone, input(devices = multi)))
+        assertEquals(OutputLossAction.StopHere, OutputLossRules.action(gone, input(devices = multi, live = false)), "offline (the fork): nothing can be sent")
+        assertEquals(OutputLossAction.StopHere, OutputLossRules.action(gone, input(devices = multi.copy(multiOutput = false))))
+        // This device plays in another window of it (the dash): this window doesn't load media anyway.
+        val dash = io.siggi.togethertunes.shared.room.DeviceList(true, listOf(dev("app00001", "ios", active = true, thisDevice = true), dev("web00001", active = true)))
+        assertEquals(OutputLossAction.StopHere, OutputLossRules.action(gone, input(devices = dash)))
+        assertNull(OutputLossRules.notice(OutputLossAction.None))
+        assertEquals(OutputLossRules.PAUSED, OutputLossRules.notice(OutputLossAction.Pause))
+        assertEquals(OutputLossRules.STOPPED_HERE, OutputLossRules.notice(OutputLossAction.StopHere))
     }
 
     @Test

@@ -32,7 +32,7 @@ import io.siggi.togethertunes.shared.player.TimeRange
  *   here would count it twice. Route changes (Bluetooth headphones) still send
  *   [PlayerEvent.OutputLatencyChanged], so the engine looks again once the new route's timestamps arrive.
  * - **HTTP** through OkHttp with the source's headers (the bearer header), see [ExoMediaSources].
- * - **Interruptions** (audio focus, headphones unplugged) are handled for all players by
+ * - **Interruptions** (audio focus; becoming noisy is only reported) are handled for all players by
  *   [ExoPlatformPlayerFactory] ([AudioInterruptions]): they pause the player ([PlayerEvent.PausedChanged]),
  *   and [play] does nothing while one lasts.
  *

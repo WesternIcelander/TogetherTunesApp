@@ -235,6 +235,48 @@ class ListenControllerTest {
     }
 
     @Test
+    fun aHeldSoundLoadsNothingUntilTheSoundLeavesOrMovesHere() {
+        val env = Env()
+        env.controller.start()
+        env.room.state.value = state(audio("a1"), env.s(0.0))
+        env.run(1000.0)
+        assertNotNull(env.player().source)
+
+        // The headphones went away and the server is asked to take the sound: silent here at once.
+        env.controller.holdSound()
+        assertTrue(env.controller.soundHeld.value)
+        assertFalse(env.controller.engine.loadsMedia)
+        env.run(1000.0)
+        assertTrue(env.factory.players.all { it.source == null || it.paused }, "nothing sounds here")
+        assertEquals(emptyList(), env.room.modeCalls, "the room isn't told anything")
+
+        // The server took the sound (sound.released): the hold is over, still nothing loads.
+        env.room.soundHolder.value = SoundHolder.ELSEWHERE
+        env.run(100.0)
+        assertFalse(env.controller.soundHeld.value)
+        assertFalse(env.controller.engine.loadsMedia)
+        // Activated here again (another device's list): plays.
+        env.room.soundHolder.value = SoundHolder.HERE
+        env.run(1000.0)
+        assertTrue(env.controller.engine.loadsMedia)
+        assertNotNull(env.factory.players.firstOrNull { it.source != null && !it.paused })
+
+        // Held again, then "Move player here": plays again.
+        env.controller.holdSound()
+        env.run(500.0)
+        assertFalse(env.controller.engine.loadsMedia)
+        env.controller.moveSoundHere()
+        assertFalse(env.controller.soundHeld.value)
+        assertTrue(env.controller.engine.loadsMedia)
+
+        // Held, then a refused deactivation falls back to requests-only mode: the hold ends with the mode switch.
+        env.controller.holdSound()
+        env.controller.switchMode(RoomMode.REMOTE)
+        assertFalse(env.controller.soundHeld.value)
+        assertFalse(env.controller.engine.loadsMedia)
+    }
+
+    @Test
     fun theModeToggleIsRememberedPerRoom() {
         val env = Env()
         env.controller.start()

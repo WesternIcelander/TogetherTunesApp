@@ -156,7 +156,7 @@ class ListenFrameRoom(
         mirrorScope.launch { c.audioOnly.collect { mutableAudioOnly.value = it } }
         mirrorScope.launch { c.audioOnlyToggle.collect { mutableToggle.value = it } }
         // What the controller gives its engine (`applyLoads`), at once rather than with the debug state's refresh.
-        mirrorScope.launch { combine(c.mode, client.soundHolder) { m, h -> loadsMedia(m, h) }.collect { mutableLoads.value = it } }
+        mirrorScope.launch { combine(c.mode, client.soundHolder, c.soundHeld) { m, h, held -> loadsMedia(m, h) && !held }.collect { mutableLoads.value = it } }
     }
 
     override fun serverNow(): Double = client.serverNow()
@@ -214,6 +214,8 @@ class ListenFrameRoom(
         val c = controller
         if (c != null) c.moveSoundHere() else client.moveSoundHere()
     }
+
+    override fun holdSound() = onPlayerThread { if (!closed) controller?.holdSound() }
 
     override fun close() {
         if (closed) return

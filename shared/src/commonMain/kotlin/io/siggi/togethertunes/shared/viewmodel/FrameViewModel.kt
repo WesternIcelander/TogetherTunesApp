@@ -283,6 +283,11 @@ data class FrameState(
     val playing: PlayingSong? = null,
     /** The offline banner and the room's connection (PLAN.md A10); null while the server is reachable and the room live. */
     val connection: ConnectionState? = null,
+    /**
+     * A short notice of something the app did by itself (the headphones went away: [OutputLossRules]), shown for a few
+     * seconds over the frame until [FrameViewModel.dismissNotice]; null: none.
+     */
+    val notice: String? = null,
 )
 
 /**
@@ -543,6 +548,7 @@ class FrameViewModel(
     /** The item page's player plays: the room is silent meanwhile (not the listener's mute). */
     private var previewDucked = false
     private var error: String? = null
+    private var notice: String? = null
 
     private var room: FrameRoom? = null
 
@@ -1067,6 +1073,56 @@ class FrameViewModel(
     /** The app came back (to the foreground, from sleep, onto another network): see [FrameRoom.onForeground]. */
     fun onForeground() {
         room?.onForeground()
+    }
+
+    /**
+     * The platform's sound output changed ([AudioRouteChange]; call on the players' thread, the main thread on Android
+     * and Apple). When the output went away the app stops sounding here by [OutputLossRules]: local alone mode pauses,
+     * a room with several devices playing takes this one out (`sound.deactivate`, silent here at once), any other room
+     * switches playback off here (requests-only mode). The room is never paused, seeked or changed, nothing starts the
+     * sound again by itself, and [FrameState.notice] says what happened. Anything else is ignored.
+     */
+    fun audioRouteChanged(change: AudioRouteChange) {
+        val r = room ?: return
+        val action = OutputLossRules.action(
+            change,
+            OutputLossInput(
+                localAlone = r.localAutoplay != null,
+                live = r.link.value == RoomLink.LIVE,
+                loadsMedia = r.loadsMedia.value,
+                playing = r.state.value?.timeline?.state == TimelineState.PLAYING,
+                devices = r.devices.value,
+            ),
+        )
+        when (action) {
+            OutputLossAction.None -> return
+            // Undispatched: local alone mode's session runs on this thread, so it pauses before this returns.
+            OutputLossAction.Pause -> scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { r.send(PAUSE_MSG) }
+            OutputLossAction.StopHere -> r.setRequestsOnly(true)
+            is OutputLossAction.Deactivate -> {
+                r.holdSound()
+                val msg = io.siggi.togethertunes.shared.room.Devices.message(io.siggi.togethertunes.shared.room.DeviceAction.Deactivate(action.deviceId))!!
+                scope.launch {
+                    try {
+                        r.request(msg)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // Refused (e.g. the others stopped meanwhile: 409 cannot_deactivate) or not sent: off here instead.
+                        if (room === r) r.setRequestsOnly(true)
+                    }
+                }
+            }
+        }
+        notice = OutputLossRules.notice(action)
+        redraw()
+    }
+
+    /** The notice was shown long enough, or closed. */
+    fun dismissNotice() {
+        if (notice == null) return
+        notice = null
+        redraw()
     }
 
     /**
@@ -1743,6 +1799,7 @@ class FrameViewModel(
             },
             playing = if (r != null) PlayingSong.of(s?.state?.current?.item?.id, s?.state?.current?.entryId, s?.stopped != null) else null,
             connection = if (offlineBanner || roomLink != RoomLink.LIVE) ConnectionState(offlineBanner, roomLink) else null,
+            notice = notice,
         )
     }
 
