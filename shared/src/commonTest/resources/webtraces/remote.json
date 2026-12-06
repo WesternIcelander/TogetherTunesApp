@@ -1,7 +1,7 @@
 {
   "module": "remote",
   "source": "web/src/remote.ts",
-  "serverCommit": "44dca01",
+  "serverCommit": "d295d6b",
   "serverDirty": false,
   "recordedWith": "tools/webtraces/modules/remote.mjs",
   "description": "web/src/remote.ts. Pure-function scenarios: the op is the function, `in` its named arguments (absent: undefined), `out` its result. `constants` lists the exported constants. DelayedTimeline scenarios start with an empty `new DelayedTimeline()`; ops: push {timeline, value, receivedAt} (out: size after), atTime {t} (out: the result, or null for undefined), clear (out: size after).",

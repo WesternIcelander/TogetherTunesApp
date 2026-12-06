@@ -1,6 +1,7 @@
 package io.siggi.togethertunes.shared.sync
 
 import io.siggi.togethertunes.shared.api.model.EntryStatus
+import io.siggi.togethertunes.shared.api.model.PlannedNext
 import io.siggi.togethertunes.shared.listen.describeSource
 import io.siggi.togethertunes.shared.api.model.RoomItem
 import io.siggi.togethertunes.shared.api.model.RoomState
@@ -48,6 +49,14 @@ const val GAIN_RAMP_STEP_MS = 15.0
  * starts. A player that needs longer starts as if it had started then (its position jumps ahead).
  */
 const val SCHEDULED_START_MS = 250.0
+
+/**
+ * A start that is due at a known moment (the planned next entry at `timeline.next.startsAtServerMs`, a
+ * delayed start or a gap; rooms.md#planned-next) is handed to a player with
+ * [PlatformPlayer.scheduledStart] this long (ms) ahead: it prerolls the (preloaded) file and starts its
+ * clock exactly at that moment, without waiting for the server's message or for a tick.
+ */
+const val PLANNED_START_ARM_MS = 1000.0
 
 /**
  * What the engine plays for an entry: the file, the gain to apply ([gainDb], `originalGainDb` for an
@@ -103,8 +112,16 @@ fun interface SourceResolver {
  *   and takes over like a video ↔ audio-only switch, so it plays on without a gap.
  * - **Paused** timelines keep the paused player at the timeline's position; a **delayed start** keeps it
  *   silent at 0 until the start (a timer ticks right on it).
- * - **Preloading:** the next ready entry is loaded on another player, silent and paused,
+ * - **Preloading:** the next entry (the server's planned next, `timeline.next`, or without one the
+ *   first ready entry of the queue) is loaded on another player, silent and paused,
  *   [PRELOAD_BEFORE_END_MS] before the current one ends, and plays from there when it becomes current.
+ * - **The planned next entry starts on time** (rooms.md#planned-next): the engine follows
+ *   [effectiveState], so at `timeline.next.startsAtServerMs` (by the server clock; a timer ticks right on
+ *   it) the planned entry is current without waiting for the server's message, which then normally
+ *   confirms it (same entry and anchor: no seek, no reload); another entry or anchor is followed like a
+ *   skip. A player with [PlatformPlayer.scheduledStart] gets the start [PLANNED_START_ARM_MS] ahead
+ *   ([PlatformPlayer.startAt] at that moment), the same for a delayed start; others seek and play at the
+ *   moment, like the web.
  * - **Video ↔ audio-only** ([audioOnly]; rooms.md#audio-only-switching): the entry's source for the new
  *   mode loads on another player and follows the timeline at gain 0 while the outgoing one stays
  *   audible; once [SwitchGate] says it is in sync (3 steady ticks, or 3 s while it plays) both gains ramp
@@ -177,6 +194,12 @@ class SyncEngine(
         /** Moved to the start position after loading. */
         var started = false
 
+        /**
+         * The timeline anchor ([anchorKey]'s form) a start at a known moment was handed to the player for
+         * ([PLANNED_START_ARM_MS]); null when none is pending. Another anchor cancels it.
+         */
+        var armedKey: String? = null
+
         /** The timeline anchor the controller's state belongs to. */
         var anchorKey = ""
 
@@ -208,6 +231,7 @@ class SyncEngine(
     private val fallback = linkedSetOf<String>()
     private var tickTimer: Cancellable? = null
     private var startTimer: Cancellable? = null
+    private var nextTimer: Cancellable? = null
     private var fadeTimer: Cancellable? = null
     private var released = false
     private var lastError: String? = null
@@ -332,6 +356,8 @@ class SyncEngine(
         tickTimer = null
         startTimer?.cancel()
         startTimer = null
+        nextTimer?.cancel()
+        nextTimer = null
         fadeTimer?.cancel()
         fadeTimer = null
         idle()
@@ -368,7 +394,9 @@ class SyncEngine(
     }
 
     private fun tickOnce() {
-        val s = state
+        val serverNow = serverNow()
+        // The planned next entry is current once it is due, before the server's message says so.
+        val s = state?.let { effectiveState(it, serverNow) }
         val cur = s?.current
         // Not loading media: not even a source is asked for (the resolver may fetch signed URLs).
         val src = if (loadsMedia && s != null && cur != null && cur.status == EntryStatus.READY && s.timeline.entryId == cur.entryId) {
@@ -418,7 +446,6 @@ class SyncEngine(
         switch = sw
 
         val t = s.timeline
-        val serverNow = serverNow()
         val target = positionAt(t, serverNow)
         val duration = cur.item.durationMs?.toDouble()
         // A delayed start (rooms.md#room-state): the entry is current but silent at 0 until it starts.
@@ -430,6 +457,15 @@ class SyncEngine(
                 tick()
             }
         }
+        // The planned next entry starts by itself at its time (rooms.md#planned-next): tick right then.
+        val nextIn = msUntilPlannedNext(t, cur.entryId, serverNow)
+        if (nextIn != null && nextIn < SYNC_TICK_MS) {
+            nextTimer?.cancel()
+            nextTimer = scheduler.schedule(nextIn) {
+                nextTimer = null
+                tick()
+            }
+        }
         val playing = t.state == TimelineState.PLAYING && startsIn == 0.0 && (duration == null || target < duration)
         if (sw != null && (!playing || sw.from.player.paused)) {
             // Nothing is heard (paused, not started): switch at once.
@@ -438,14 +474,15 @@ class SyncEngine(
             switch = null
         }
         if (sw == null) {
-            sync(deck, t, target, playing, dbToGain(src.gainDb))
+            sync(deck, t, target, playing, dbToGain(src.gainDb), startsIn)
         } else {
             crossfade(sw, t, target)
             sw = switch // null once the crossfade has ended
         }
 
         // Preload the next entry about 10 s before the end; keep it while it is still the next one.
-        val next = nextToPreload(s.queue, cur.entryId)
+        val planned = t.next?.takeIf { t.state == TimelineState.PLAYING }
+        val next = nextToPreload(s.queue, cur.entryId, planned)
         val nextSrc = next?.let { sourceFor(it.entryId, it.item) }
         var preload: Deck? = null
         if (next != null && nextSrc != null) {
@@ -457,13 +494,71 @@ class SyncEngine(
         }
         for (d in decks.toList()) {
             if (d === deck || d === sw?.from) continue
-            if (d === preload) {
-                setGain(d, 0.0)
-                if (!d.player.paused) d.player.pause()
+            if (d === preload && nextSrc != null) {
+                if (!armPlanned(d, planned, nextSrc, serverNow)) {
+                    setGain(d, 0.0)
+                    if (!d.player.paused) d.player.pause()
+                }
             } else {
                 clear(d)
             }
         }
+    }
+
+    /** The anchor key ([Deck.anchorKey]) of a playing timeline on [entryId] at [anchorServerMs], [anchorPositionMs]. */
+    private fun anchorKey(entryId: String?, state: String, anchorServerMs: Long, anchorPositionMs: Long): String =
+        "${entryId ?: ""}|$state|$anchorServerMs|$anchorPositionMs"
+
+    private fun anchorKey(t: Timeline): String = anchorKey(t.entryId, t.state, t.anchorServerMs, t.anchorPositionMs)
+
+    /**
+     * Keeps the preloaded [deck] of the planned next entry ([planned]) started at its planned time when its
+     * player can start exactly ([PlatformPlayer.scheduledStart]): within [PLANNED_START_ARM_MS] of it the
+     * player gets a [PlatformPlayer.startAt] for that moment (once; a changed plan cancels it), so it starts
+     * on time even if no tick ran then. The deck then carries the anchor the planned start makes current
+     * ([effectiveState]), so taking over at that moment changes nothing. Returns whether the deck is armed
+     * (else the caller keeps it silent and paused).
+     */
+    private fun armPlanned(deck: Deck, planned: PlannedNext?, src: PlaySource, serverNow: Double): Boolean {
+        val p = deck.player
+        val key = planned?.takeIf { it.entryId == deck.entryId }
+            ?.let { anchorKey(it.entryId, TimelineState.PLAYING, it.startsAtServerMs, 0) }
+        if (key != null && deck.armedKey == key) return true
+        if (deck.armedKey != null) disarm(deck)
+        if (key == null || planned == null || !p.scheduledStart) return false
+        val startsIn = planned.startsAtServerMs - serverNow
+        if (startsIn <= 0 || startsIn > PLANNED_START_ARM_MS) return false
+        if (p.readyState < ReadyState.METADATA || p.seeking) return false
+        deck.anchorKey = key
+        deck.guard.reset()
+        deck.ctl.reset()
+        setGain(deck, dbToGain(src.gainDb))
+        arm(deck, key, startsIn, "planned")
+        return true
+    }
+
+    /**
+     * Hands a start [startsIn] ms from now, at the start of the media (the timeline's 0:00, plus the output
+     * latency the player runs ahead by), to the player ([PlatformPlayer.startAt]); [key] is the anchor it
+     * belongs to.
+     */
+    private fun arm(deck: Deck, key: String, startsIn: Double, why: String) {
+        val latency = deck.player.outputLatencyMs.takeIf { it.isFinite() && it > 0 } ?: 0.0
+        deck.started = true
+        setRate(deck, 1.0)
+        startAt(deck, latency, startsIn, why)
+        deck.armedKey = key
+    }
+
+    /** Cancels a start handed to the player ([arm]): paused again, and the loop starts it anew. */
+    private fun disarm(deck: Deck) {
+        if (deck.armedKey == null) return
+        SyncLog.log { "${deck.name} disarm ${deck.armedKey}" }
+        deck.armedKey = null
+        deck.started = false
+        deck.landing = null
+        deck.landingScheduled = false
+        deck.player.pause()
     }
 
     private fun sourceFor(entryId: String, item: RoomItem): PlaySource? = sources.sourceFor(entryId, item, choiceFor(item))
@@ -548,6 +643,8 @@ class SyncEngine(
         deck.itemId = itemId
         deck.src = src
         deck.started = false
+        deck.armedKey = null
+        deck.anchorKey = ""
         deck.guard.reset()
         deck.ctl.reset()
         deck.landing = null
@@ -566,6 +663,7 @@ class SyncEngine(
         deck.player.pause()
         deck.player.load(src.media)
         deck.started = false
+        deck.armedKey = null
         deck.landing = null
         deck.lastPosMs = -1.0
         deck.guard.reset()
@@ -589,6 +687,7 @@ class SyncEngine(
         deck.itemId = null
         deck.src = null
         deck.started = false
+        deck.armedKey = null
         deck.landing = null
         if (deck === active) active = null
         val sw = switch
@@ -634,11 +733,14 @@ class SyncEngine(
      * Keeps the deck on the timeline: [timelineMs] is where the timeline is; [gain] (linear) is set
      * unless null (a crossfade's ramp owns it then).
      */
-    private fun sync(deck: Deck, t: Timeline, timelineMs: Double, playing: Boolean, gain: Double?) {
+    private fun sync(deck: Deck, t: Timeline, timelineMs: Double, playing: Boolean, gain: Double?, startsIn: Double = 0.0) {
         if (deck.src == null) return
         if (gain != null) setGain(deck, gain)
-        val key = "${t.entryId ?: ""}|${t.state}|${t.anchorServerMs}|${t.anchorPositionMs}"
+        val key = anchorKey(t)
         if (key != deck.anchorKey) {
+            // A start handed to the player for another anchor (the plan changed, or the server named
+            // another anchor): cancelled, and started anew below, like a skip.
+            if (deck.armedKey != null && deck.armedKey != key) disarm(deck)
             deck.anchorKey = key
             deck.guard.reset()
             deck.ctl.reset()
@@ -653,7 +755,7 @@ class SyncEngine(
         val lastPos = deck.lastPosMs
         deck.lastPosMs = pos
         val before = deck.lastAction
-        val action = correct(deck, target, pos - target, playing, advancing)
+        val action = correct(deck, target, pos - target, playing, advancing, startsIn)
         deck.lastAction = action
         if (SyncLog.enabled) {
             val drift = pos - target
@@ -682,11 +784,21 @@ class SyncEngine(
     }
 
     /** The decision part of [sync]; returns what it did (for [debug]). */
-    private fun correct(deck: Deck, target: Double, drift: Double, playing: Boolean, advancing: Boolean): String {
+    private fun correct(deck: Deck, target: Double, drift: Double, playing: Boolean, advancing: Boolean, startsIn: Double): String {
         val p = deck.player
         val src = deck.src ?: return "empty"
         val now = now()
         if (p.readyState < ReadyState.METADATA) return "loading"
+        if (!playing && startsIn > 0 && p.scheduledStart) {
+            // A start at a known moment (a delayed start, a gap, the planned next entry): the player gets
+            // it ahead and starts exactly then, without waiting for a tick.
+            if (deck.armedKey == deck.anchorKey) return "armed"
+            if (startsIn <= PLANNED_START_ARM_MS && !p.seeking) {
+                arm(deck, deck.anchorKey, startsIn, "delayed")
+                return "armed"
+            }
+        }
+        if (playing) deck.armedKey = null // started: from here on it's corrected like any start
         // The last second of the item: no seeks and no new start; whatever plays plays out.
         if (playing && inEndGuard(target, deck.lead.ms, p.durationMs)) {
             deck.landing = null
@@ -825,14 +937,17 @@ class SyncEngine(
      * from where the timeline will be then. The landing is measured like a seek's (no corrections while
      * it settles) but teaches no lead.
      */
-    private fun startAt(deck: Deck, target: Double, why: String) {
+    private fun startAt(deck: Deck, target: Double, why: String) = startAt(deck, target + SCHEDULED_START_MS, SCHEDULED_START_MS, why)
+
+    /** Starts the player so that it is at [posMs] (clamped to the file) [inMs] from now ([PlatformPlayer.startAt]). */
+    private fun startAt(deck: Deck, posMs: Double, inMs: Double, why: String) {
         val p = deck.player
-        var pos = maxOf(0.0, target + SCHEDULED_START_MS)
+        var pos = maxOf(0.0, posMs)
         val d = p.durationMs
         if (d.isFinite() && d > 0) pos = minOf(pos, d - 50)
         if (!pos.isFinite()) return
-        SyncLog.log { "${deck.name} startAt $why from=${f1(p.positionMs)} to=${f1(pos)} in=${f1(SCHEDULED_START_MS)} target=${f1(target)}" }
-        p.startAt(pos, SCHEDULED_START_MS) { landed ->
+        SyncLog.log { "${deck.name} startAt $why from=${f1(p.positionMs)} to=${f1(pos)} in=${f1(inMs)}" }
+        p.startAt(pos, inMs) { landed ->
             SyncLog.log { "${deck.name} startAt $why landed=$landed pos=${f1(p.positionMs)}" }
             if (landed) tick()
         }
@@ -867,7 +982,7 @@ class SyncEngine(
     /** What the engine is doing, for the debug overlay and tests. */
     fun debug(): SyncDebug {
         val d = active
-        val t = state?.timeline
+        val t = state?.let { effectiveState(it, serverNow()) }?.timeline
         val p = d?.player
         val latency = p?.outputLatencyMs?.takeIf { it.isFinite() && it > 0 } ?: 0.0
         return SyncDebug(

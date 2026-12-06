@@ -1,7 +1,7 @@
 {
   "module": "clocksync",
   "source": "web/src/clocksync.ts",
-  "serverCommit": "44dca01",
+  "serverCommit": "d295d6b",
   "serverDirty": false,
   "recordedWith": "tools/webtraces/modules/clocksync.mjs",
   "description": "ClockSync (web/src/clocksync.ts) on a virtual clock. Each scenario constructs `new ClockSync(send, options)` with setup.options (absent fields are the defaults) and `now`, `setTimeout` and `clearTimeout` from the virtual clock (starting at setup.startMs). `send(t0)` records t0 and returns setup's `connected` flag (changed by `setConnected`). Ops: start, stop, syncNow, setConnected {connected}, advanceTo {t} (fires the due timers in order, then now = t), reply {t0, ts, t1} (`reply(t0, ts, t1)`; t1 is the clock's now). Every op's out is the state after it: now, sent (the t0s sent during the op), updates (onUpdate calls during it), offsetMs, rttMs, running, roundInProgress, recentRttsMs, serverNowMs (only once an offset is known). The `sample` scenario calls sample(t0, ts, t1).",

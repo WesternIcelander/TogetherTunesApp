@@ -11,6 +11,7 @@ const DESCRIPTION = [
   "converged, seekBandMs. SeekLanding (setup at, why, leadMs, learn): sample {now, driftMs}; state seekedAt.",
   "SeekLead (setup initialMs): landed {driftMs} / guess {driftMs}; state ms, samples. SeekGuard (setup max, windowMs;",
   "absent: defaults): hardSeek {now} / reset. SwitchGate (setup now, steadyMs; absent: default): sample {now, driftMs}.",
+  "effectiveState {state, serverNowMs}: out {timeline, current (entry id), queue (entry ids), skipVotes}.",
 ].join(" ");
 
 export async function record(web) {
@@ -77,14 +78,49 @@ export async function record(web) {
 
   const entry = (entryId, status, itemStatus) => ({ entryId, status, item: { id: "i-" + entryId, status: itemStatus },
     addedAt: 0, votes: 0, pinned: false, yourVote: 0 });
+  // Only states with a plan (timeline.next) or an idle room: without one the web preloads nothing,
+  // while the app keeps the first ready queue entry for older servers (tested in ListenSyncTest).
+  const playingTl = (next) => ({ state: "playing", entryId: "e1", anchorServerMs: 0, anchorPositionMs: 0, next });
+  const plan = (entryId, committed = false) => ({ entryId, startsAtServerMs: 60_000, committed });
+  const queue = [entry("e2", "processing", "processing"), entry("e3", "failed", "failed"), entry("e4", "ready", "ready"),
+    entry("e5", "ready", "ready"), entry("e6", "ready", "processing")];
   tb.calls("nextToPreload", "nextToPreload", [
-    { state: { queue: [] } },
-    { state: { queue: [entry("e2", "ready", "ready")], current: entry("e1", "ready", "ready") } },
-    { state: { queue: [entry("e1", "ready", "ready"), entry("e2", "ready", "ready")], current: entry("e1", "ready", "ready") } },
-    { state: { queue: [entry("e2", "processing", "processing"), entry("e3", "ready", "ready")] } },
-    { state: { queue: [entry("e2", "ready", "processing"), entry("e3", "failed", "failed"), entry("e4", "ready", "ready")] } },
-    { state: { queue: [entry("e2", "purged", "purged")] } },
+    { state: { queue: [], timeline: { state: "idle", anchorServerMs: 0, anchorPositionMs: 0 } } },
+    { state: { queue: [entry("e2", "ready", "ready")], current: entry("e1", "ready", "ready"), timeline: playingTl(plan("e2")) } },
+    { state: { queue, current: entry("e1", "ready", "ready"), timeline: playingTl(plan("e5", true)) } },
+    { state: { queue, current: entry("e1", "ready", "ready"), timeline: playingTl(plan("e4")) } },
+    { state: { queue, current: entry("e1", "ready", "ready"), timeline: playingTl(plan("e2")) } },
+    { state: { queue, current: entry("e1", "ready", "ready"), timeline: playingTl(plan("e3")) } },
+    { state: { queue, current: entry("e1", "ready", "ready"), timeline: playingTl(plan("e6")) } },
+    { state: { queue, current: entry("e1", "ready", "ready"), timeline: playingTl(plan("x")) } },
+    { state: { queue, current: entry("e1", "ready", "ready"), timeline: playingTl(plan("e1")) } },
   ], (i) => m.nextToPreload(i.state) ?? null);
+
+  // effectiveState / msUntilPlannedNext (docs/rooms.md#planned-next). The out of effectiveState is the
+  // part a player follows: the timeline, the current entry's id, the queue's ids and the skip votes.
+  const eff = (st) => ({ timeline: st.timeline, current: st.current?.entryId ?? null,
+    queue: st.queue.map((e) => e.entryId), skipVotes: st.skipVotes ?? null });
+  const pe = (id) => ({ ...entry(id, "ready", "ready"), item: { id: "i-" + id, status: "ready", durationMs: 60_000 } });
+  const planned = (tl, extra = {}) => ({ version: 7, current: pe("c"), queue: [pe("n"), pe("m")], suggestions: [], history: [],
+    skipVotes: { entryId: "c", votes: 1, needed: 2 }, timeline: tl, ...extra });
+  const nextAt = (entryId, startsAtServerMs, committed = true) => ({ entryId, startsAtServerMs, committed });
+  const tl = (state, next, anchorServerMs = 1_000, anchorPositionMs = 0) => ({ state, entryId: "c", anchorServerMs, anchorPositionMs, next });
+  const effInputs = [];
+  for (const serverNowMs of [0, 60_999, 61_000, 61_000.5, 62_500, 120_000]) {
+    for (const st of [
+      planned(tl("playing", nextAt("n", 61_000))),
+      planned(tl("playing", nextAt("m", 61_000, false))),
+      planned(tl("playing", nextAt("n", 61_000)), { queue: [pe("m")] }),
+      planned(tl("playing", nextAt("c", 61_000))),
+      planned(tl("paused", nextAt("n", 61_000))),
+      planned(tl("idle", undefined)),
+      planned(tl("playing", undefined)),
+      planned(tl("playing", nextAt("n", 63_000), 3_000, 0)),
+      planned(tl("playing", nextAt("n", 61_000), 1_000, 500), { skipVotes: undefined }),
+    ]) effInputs.push({ state: st, serverNowMs });
+  }
+  tb.calls("effectiveState", "effectiveState", effInputs, (i) => eff(m.effectiveState(i.state, i.serverNowMs)));
+  tb.calls("msUntilPlannedNext", "msUntilPlannedNext", effInputs, (i) => m.msUntilPlannedNext(i.state, i.serverNowMs) ?? null);
   tb.calls("shouldPreload", "shouldPreload", [0, 5000, 9999, 10_000, 10_001, 60_000, -100].map((remainingMs) => ({ remainingMs })),
     (i) => m.shouldPreload(i.remainingMs));
 

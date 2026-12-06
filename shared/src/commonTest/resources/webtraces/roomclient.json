@@ -1,7 +1,7 @@
 {
   "module": "roomclient",
   "source": "web/src/roomclient.ts",
-  "serverCommit": "44dca01",
+  "serverCommit": "d295d6b",
   "serverDirty": false,
   "recordedWith": "tools/webtraces/modules/roomclient.mjs",
   "description": "RoomConnection (web/src/roomclient.ts) on a fake WebSocket and a virtual clock (timers: lib/trace.mjs semantics; the client clock for `time` replies is 1800000000000 + now). Each scenario constructs `new RoomConnection(setup.room, setup.mode, events, setup.windowId)`. Sockets are numbered from 1 in the order the connection opens them (`wss://tt.example/ws`); a socket only takes `send` while open, and a close() the client makes is delivered as the socket's close event at the end of the same op. Ops: connect; open {socket}; message {socket, data} (data as JSON text); raw {socket, text} (text as is); serverClose {socket}; advanceTo {t}; request {call, msg} (`request(msg)`; its outcome shows up in `settled` of the op where it settles, as {call, ok, ack} or {call, ok, error {status, code, message}}); send {msg} (out.result); sendTime {t0}; claimSound; reportMuted {muted}; reconnect; stop. Every op's out: sent [{socket, msg}] (parsed), events (state: a copy of the state passed; connection {connected}; kicked {reason, final}; request; identity; time {t0, ts, t1}; ingest; sound {holder, muted?}; soundMute {muted}), opened [{socket, url}], closed [socket ids the client closed], timers [delays of the timers set], settled, joined, and progress [{call, stage, text}] for request.progress. `positionAt` calls the function; `soundWindowId` calls it with a store holding `stored` under tt.windowId (out: the id when it was taken from the store, else {generated, stored}).",

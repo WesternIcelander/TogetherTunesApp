@@ -1,6 +1,11 @@
 package io.siggi.togethertunes.shared.sync
 
+import io.siggi.togethertunes.shared.api.model.CurrentEntry
 import io.siggi.togethertunes.shared.api.model.EntryStatus
+import io.siggi.togethertunes.shared.api.model.PlannedNext
+import io.siggi.togethertunes.shared.api.model.RoomState
+import io.siggi.togethertunes.shared.api.model.Timeline
+import io.siggi.togethertunes.shared.api.model.TimelineState
 import io.siggi.togethertunes.shared.api.model.WaitingEntry
 import kotlin.math.abs
 import kotlin.math.pow
@@ -327,11 +332,63 @@ fun inEndGuard(targetMs: Double, leadMs: Double, endMs: Double?): Boolean {
     return targetMs + maxOf(0.0, if (leadMs.isFinite()) leadMs else 0.0) >= endMs - END_GUARD_MS
 }
 
-/** The entry that plays after the current one: the first ready entry of the queue (play order). */
-fun nextToPreload(queue: List<WaitingEntry>, currentEntryId: String?): WaitingEntry? =
-    queue.firstOrNull {
-        it.status == EntryStatus.READY && it.item.status == EntryStatus.READY && it.entryId != currentEntryId
+/**
+ * The entry that plays after the current one: the server's planned next entry ([planned],
+ * `timeline.next`, rooms.md#planned-next) when it is in the queue and ready (null when it isn't). Without
+ * a plan (an older server, a local alone or forked queue) the first ready entry of the queue (play
+ * order), as before `timeline.next` existed; the web, which only talks to its own server, preloads
+ * nothing then.
+ */
+fun nextToPreload(queue: List<WaitingEntry>, currentEntryId: String?, planned: PlannedNext? = null): WaitingEntry? {
+    fun ready(e: WaitingEntry) = e.status == EntryStatus.READY && e.item.status == EntryStatus.READY
+    if (planned != null) {
+        if (planned.entryId == currentEntryId) return null
+        return queue.firstOrNull { it.entryId == planned.entryId }?.takeIf { ready(it) }
     }
+    return queue.firstOrNull { ready(it) && it.entryId != currentEntryId }
+}
+
+/**
+ * The state the player follows at [serverNowMs] (rooms.md#planned-next, the web's `effectiveState`):
+ * the room state as the server sent it, except that once a playing timeline's planned next entry is due
+ * (`timeline.next.startsAtServerMs`) and the server hasn't said so yet, that entry is current, starting
+ * at 0:00 at its planned time, so the player starts it on time without waiting for the server's message.
+ * When the message comes it names the same entry and anchor, so nothing changes; if it names another
+ * entry or anchor (someone skipped or reordered at the last moment), the player follows it like a skip.
+ * Returns [state] itself when nothing is due.
+ */
+fun effectiveState(state: RoomState, serverNowMs: Double): RoomState {
+    val t = state.timeline
+    val next = t.next ?: return state
+    if (t.state != TimelineState.PLAYING || serverNowMs < next.startsAtServerMs) return state
+    if (next.entryId == state.current?.entryId) return state
+    val entry = state.queue.firstOrNull { it.entryId == next.entryId } ?: return state
+    return state.copy(
+        timeline = Timeline(TimelineState.PLAYING, entry.entryId, next.startsAtServerMs, 0),
+        current = CurrentEntry(
+            entryId = entry.entryId,
+            status = entry.status,
+            item = entry.item,
+            addedBy = entry.addedBy,
+            addedAt = entry.addedAt,
+            section = entry.section,
+            audioOnly = entry.audioOnly,
+        ),
+        queue = state.queue.filter { it !== entry },
+        skipVotes = null,
+    )
+}
+
+/**
+ * How long (ms) until the planned next entry starts by itself ([effectiveState]), or null when nothing
+ * is planned or it is already due.
+ */
+fun msUntilPlannedNext(timeline: Timeline, currentEntryId: String?, serverNowMs: Double): Double? {
+    val next = timeline.next ?: return null
+    if (timeline.state != TimelineState.PLAYING || next.entryId == currentEntryId) return null
+    val ms = next.startsAtServerMs - serverNowMs
+    return if (ms > 0) ms else null
+}
 
 /** Whether to preload the next entry, [remainingMs] before the current one ends. */
 fun shouldPreload(remainingMs: Double): Boolean = remainingMs <= PRELOAD_BEFORE_END_MS

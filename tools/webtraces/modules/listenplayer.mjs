@@ -232,9 +232,13 @@ export async function record(web) {
     audioUrl: "/m/" + id + "/audio.m4a", ...extra });
   const entry = (entryId, item) => ({ entryId, status: "ready", item, addedAt: 0 });
   const waiting = (entryId, item) => ({ ...entry(entryId, item), votes: 0, pinned: false, yourVote: 0 });
+  // With a next entry the timeline carries the server's plan (docs/rooms.md#planned-next): it starts
+  // at the current entry's end (gap 0).
   const state = (cur, next, timeline) => ({
     version: 1, room: {}, presence: {}, suggestions: [], history: [],
-    timeline: { state: "playing", entryId: cur.entryId, ...timeline },
+    timeline: { state: "playing", entryId: cur.entryId, ...timeline,
+      ...(next === undefined || timeline.next !== undefined ? {} : { next: { entryId: next.entryId,
+        startsAtServerMs: timeline.anchorServerMs - timeline.anchorPositionMs + cur.item.durationMs, committed: false } }) },
     current: cur, queue: next === undefined ? [] : [next],
   });
   const S = (now) => SERVER_BASE + now;
@@ -304,13 +308,14 @@ export async function record(web) {
     const a1 = audioItem("a1", 15_000);
     const v2 = videoItem("v2", 20_000);
     const a3 = audioItem("a3", 30_000);
+    // The planned next entry starts by itself at its time; the server's state (anchored there) comes later.
     await scenario("preload the next entry and switch at the end", { mode: "rate", items: [a1, v2, a3] }, [
       { op: "update", state: state(entry("e1", a1), waiting("e2", v2), { anchorServerMs: S(0), anchorPositionMs: 0 }) },
-      ...ticks(250, 15_000),
-      { op: "update", state: state(entry("e2", v2), waiting("e3", a3), { anchorServerMs: S(15_050), anchorPositionMs: 0 }) },
-      ...ticks(15_250, 35_000),
-      { op: "update", state: state(entry("e3", a3), undefined, { anchorServerMs: S(35_050), anchorPositionMs: 0 }) },
-      ...ticks(35_250, 38_000),
+      ...ticks(250, 15_250),
+      { op: "update", state: state(entry("e2", v2), waiting("e3", a3), { anchorServerMs: S(15_000), anchorPositionMs: 0 }) },
+      ...ticks(15_500, 35_250),
+      { op: "update", state: state(entry("e3", a3), undefined, { anchorServerMs: S(35_000), anchorPositionMs: 0 }) },
+      ...ticks(35_500, 38_000),
     ]);
   }
   {

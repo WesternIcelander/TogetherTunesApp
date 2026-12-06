@@ -1,7 +1,7 @@
 {
   "module": "soundwindow",
   "source": "web/src/soundwindow.ts",
-  "serverCommit": "44dca01",
+  "serverCommit": "d295d6b",
   "serverDirty": false,
   "recordedWith": "tools/webtraces/modules/soundwindow.mjs",
   "description": "Pure functions of web/src/soundwindow.ts. Each scenario calls one function (the op) with the named arguments in `in`; `out` is its result. `initialSoundHolder` takes windowId (absent: undefined). The `constants` scenario lists the exported texts.",

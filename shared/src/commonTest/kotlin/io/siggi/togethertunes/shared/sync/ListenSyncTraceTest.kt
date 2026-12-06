@@ -2,6 +2,9 @@ package io.siggi.togethertunes.shared.sync
 
 import io.siggi.togethertunes.shared.api.model.ApiJson
 import io.siggi.togethertunes.shared.api.model.RoomItem
+import io.siggi.togethertunes.shared.api.model.RoomState
+import io.siggi.togethertunes.shared.api.model.Timeline
+import io.siggi.togethertunes.shared.api.model.TimelineState
 import io.siggi.togethertunes.shared.api.model.WaitingEntry
 import io.siggi.togethertunes.shared.webtraces.StepRunner
 import io.siggi.togethertunes.shared.webtraces.WebTrace
@@ -16,6 +19,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.test.Test
@@ -55,14 +59,78 @@ class ListenSyncTraceTest {
                         val queueJson = state["queue"] as JsonArray
                         val queue = queueJson.map { ApiJson.decodeFromJsonElement(WaitingEntry.serializer(), it) }
                         val current = state.obj("current")?.str("entryId")
-                        val next = nextToPreload(queue, current)
+                        val timeline = ApiJson.decodeFromJsonElement(Timeline.serializer(), state.obj("timeline")!!)
+                        val next = nextToPreload(queue, current, timeline.next?.takeIf { timeline.state == TimelineState.PLAYING })
                         if (next == null) JsonNull else queueJson[queue.indexOf(next)]
                     }
                     else -> error("unknown op ${step.op}")
                 }
             }
         }
-        assertEquals(12 + 10 + 6 + 7, compared)
+        assertEquals(12 + 10 + 9 + 7, compared)
+    }
+
+    @Test
+    fun plannedNextMatchesTheWeb() {
+        val compared = trace.replay(scenarios = { it.name == "effectiveState" || it.name == "msUntilPlannedNext" }) {
+            StepRunner { step ->
+                val i = step.input
+                val stateJson = i.obj("state")!!
+                // The trace's states have only what the functions read; the app's model needs a room.
+                val room = buildJsonObject {
+                    put("id", "r1")
+                    put("name", "Room")
+                    put("controlMode", "open")
+                }
+                val state = ApiJson.decodeFromJsonElement(RoomState.serializer(), JsonObject(stateJson + ("room" to room)))
+                val now = i.requireNum("serverNowMs")
+                when (step.op) {
+                    "effectiveState" -> {
+                        val e = effectiveState(state, now)
+                        buildJsonObject {
+                            val t = e.timeline
+                            put(
+                                "timeline",
+                                buildJsonObject {
+                                    put("state", t.state)
+                                    t.entryId?.let { put("entryId", it) }
+                                    put("anchorServerMs", t.anchorServerMs)
+                                    put("anchorPositionMs", t.anchorPositionMs)
+                                    t.next?.let { n ->
+                                        put(
+                                            "next",
+                                            buildJsonObject {
+                                                put("entryId", n.entryId)
+                                                put("startsAtServerMs", n.startsAtServerMs)
+                                                put("committed", n.committed)
+                                            },
+                                        )
+                                    }
+                                },
+                            )
+                            put("current", e.current?.entryId?.let { JsonPrimitive(it) } ?: JsonNull)
+                            put("queue", buildJsonArray { for (q in e.queue) add(JsonPrimitive(q.entryId)) })
+                            val sv = e.skipVotes
+                            put(
+                                "skipVotes",
+                                if (sv == null) {
+                                    JsonNull
+                                } else {
+                                    buildJsonObject {
+                                        put("entryId", sv.entryId)
+                                        put("votes", sv.votes)
+                                        put("needed", sv.needed)
+                                    }
+                                },
+                            )
+                        }
+                    }
+                    "msUntilPlannedNext" -> msUntilPlannedNext(state.timeline, state.current?.entryId, now)?.let { JsonPrimitive(it) } ?: JsonNull
+                    else -> error("unknown op ${step.op}")
+                }
+            }
+        }
+        assertEquals(2 * 54, compared)
     }
 
     @Test

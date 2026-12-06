@@ -63,6 +63,22 @@ data class Timeline(
     val entryId: String? = null,
     val anchorServerMs: Long = 0,
     val anchorPositionMs: Long = 0,
+    /**
+     * The entry that plays next and when (rooms.md#planned-next): only while playing an entry of known
+     * duration with something to follow; absent from older servers. `committed` once the current entry
+     * has 5 s or less left. Also carried by `timeline` and `queue` messages (a change of only this is a
+     * `timeline` message).
+     */
+    val next: PlannedNext? = null,
+)
+
+/** `timeline.next`: the planned next entry (rooms.md#planned-next). */
+@Serializable
+data class PlannedNext(
+    val entryId: String,
+    /** When it starts (server time): the current entry's end plus the room's transition gap. */
+    val startsAtServerMs: Long,
+    val committed: Boolean = false,
 )
 
 object TimelineState {
