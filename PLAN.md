@@ -1924,6 +1924,7 @@ Found by Siggi on real devices after A11 (2026-12-02). The same conventions as t
   - 2026-12-06 (run, after the A12 music cuts out fix; the request that started it was "Done"): the A12 steps are done (`[x]` or `[?]` awaiting Siggi's checks); "Done" doesn't explicitly lift the gate, so still waiting for Siggi to say so. Check not run, gate left unticked. No code change, plan only.
   - 2026-12-06 (run, main c9a1a2a; the request that started it was a new iPad sync log, not lifting the gate): the A12 steps are done (`[x]` or `[?]` awaiting Siggi's checks); still waiting for Siggi to lift the gate explicitly. Check not run, gate left unticked. No code change, plan only.
   - 2026-12-06 (run, main 09594cd; the request relayed to this step was only "Yup", which doesn't say which question it answers): the A12 steps are done (`[x]` or `[?]` awaiting Siggi's checks); a bare "Yup" isn't an explicit lift of this gate, so still waiting for Siggi to say so in the session that started the run. Check not run, gate left unticked. No code change, plan only.
+  - 2026-12-07 (run, after the three iPad playback faults 85a407a; the request relayed to this step answered questions about the iPad logs ("It was the iPad. I did not test headphone functionality yet. …"), not lifting the gate): the A12 steps are done (`[x]` or `[?]` awaiting Siggi's checks); still waiting for Siggi to lift the gate explicitly. Check not run, gate left unticked. No code change, plan only.
 
 ---
 
