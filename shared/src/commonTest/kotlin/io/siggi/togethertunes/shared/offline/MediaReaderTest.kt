@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -406,6 +407,46 @@ class MediaReaderTest {
         val order = e.server.requests.map { it.from }
         assertTrue(order.indexOf(50L * BLOCK) in 0..2, "requests $order")
         r.close()
+        m.close()
+    }
+
+    @Test
+    fun aSeeksRequestLeadsWhileAnOlderRequestKeepsReadingFromTheStart() = runTest {
+        // AVPlayer (Siggi's iPad, 2026-12-07): a request to the end of the file stays open and keeps reading (and
+        // waiting) from the start while the seek's bytes are asked for in a new request, each with its own reader.
+        // The seek waited until the download had filled the file up to it (5 s, a reload, starts re-aimed twice).
+        val e = env(pieceBytes = 4096, pieceDelayMs = 20) // 200 KB/s: 3 MB take 16 s
+        val ref = MediaRef("video", 3, "mezz.mp4")
+        val all = bytes(256 * BLOCK)
+        e.server.put(ref, all)
+        val m = manager(e)
+        val base = m.openReader(ref) // the loader's own (content information; holds the file)
+        assertEquals(all.size.toLong(), base.length())
+        val first = m.openReader(ref)
+        var reached = 0L
+        val sequential = launch {
+            val buffer = ByteArray(64 * 1024)
+            while (reached < all.size) {
+                val n = first.read(reached, buffer)
+                if (n < 0) break
+                reached += n
+            }
+        }
+        advanceTimeBy(500)
+        runCurrent()
+        val seek = m.openReader(ref)
+        val at = 200L * BLOCK
+        val start = testScheduler.currentTime
+        assertContentEquals(all.slice(at, 64 * 1024), seek.readFully(at, 64 * 1024))
+        val took = testScheduler.currentTime - start
+        assertTrue(took < 1500, "the seek's bytes came first: $took ms")
+        assertTrue(reached < at, "not after the start had been filled up to it ($reached)")
+        // Its read-ahead follows it while it is the newest request.
+        assertTrue(e.server.requests.any { it.from in at until at + 8 * BLOCK }, "${e.server.requests.map { it.from }}")
+        seek.close()
+        sequential.cancel()
+        first.close()
+        base.close()
         m.close()
     }
 

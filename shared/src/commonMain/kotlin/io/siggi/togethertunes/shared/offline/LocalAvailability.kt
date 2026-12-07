@@ -139,7 +139,7 @@ class LocalAvailability(
         }
     }
 
-    /** Follows [downloads]' completed files (null: none, the account's downloads stopped). */
+    /** Follows [downloads]' completed and evicted files (null: none, the account's downloads stopped). */
     fun watch(downloads: MediaDownloads?) {
         if (watched === downloads) return
         downloadsJob?.cancel()
@@ -148,7 +148,12 @@ class LocalAvailability(
         if (downloads == null) return
         downloadsJob = scope.launch {
             downloads.events.collect { e ->
-                if (e is DownloadEvent.Completed) mutableState.update { it.copy(local = it.local.with(e.ref)) }
+                when (e) {
+                    is DownloadEvent.Completed -> mutableState.update { it.copy(local = it.local.with(e.ref)) }
+                    // An evicted file: the index says what is still here.
+                    is DownloadEvent.Removed -> refresh()
+                    else -> Unit
+                }
             }
         }
         refresh()

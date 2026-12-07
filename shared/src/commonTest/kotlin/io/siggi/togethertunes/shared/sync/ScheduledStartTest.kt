@@ -280,4 +280,23 @@ class ScheduledStartTest {
     private fun MediaSource.key(): String = (this as MediaSource.Url).url
 
     private fun FakePlayer.rates() = ops.filterIsInstance<FakePlayerOp.Rate>()
+
+    @Test
+    fun aRateNudgeOnAPlayerThatJumpsBackOnEveryRateChangeConvergesWithoutToggling() {
+        // Siggi's iPad, 2026-12-07: every rate change put AVPlayer's position ~43 ms back. A nudge that ended at
+        // -10 ms landed at -53 and started again: 1.03 for 3 s, 1.0 for 250 ms, for as long as the song played.
+        val env = Env(scheduled.copy(rateChangeLossMs = 43.0, skewPpm = -1500.0))
+        env.engine.start()
+        env.update(state(audio("a1"), env.s(-30_000.0), 0))
+        var worst = 0.0
+        env.runTo(85_000.0) { if (it >= 5_000) worst = maxOf(worst, abs(env.heardDrift())) }
+        val p = env.player(0)
+        // The skew (1.5 ms/s slow) needs a nudge every half minute or so; each is two changes, not one per 3 s.
+        assertTrue(p.rates().size <= 10, "rate changes ${p.rates().map { it.rate }}")
+        assertTrue(worst <= STEADY_MS + 50, "worst $worst")
+        val d = env.engine.debug()
+        assertTrue(d.player!!.seeks <= 2, "seeks ${d.player.seeks}")
+        // Each nudge ends close to the timeline (the step counted in), not 43 ms off.
+        assertTrue(abs(env.heardDrift()) <= STEADY_MS, "drift at the end ${env.heardDrift()}")
+    }
 }

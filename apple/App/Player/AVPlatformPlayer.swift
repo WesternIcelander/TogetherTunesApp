@@ -565,6 +565,9 @@ final class AVPlatformPlayer: PlatformPlayer {
 
     private func fail(_ e: PlayerError) {
         guard error == nil else { return }
+        // The error's domain and code and its underlying one (the message carries no path or URL), e.g. a stored file
+        // AVFoundation couldn't open: AVFoundationErrorDomain -11800 (NSOSStatusErrorDomain -17913).
+        SyncDiagnostics.player("\(tag) error \(e.kind) \(e.message)")
         cancelPending()
         avPlayer.pause()
         setWantsPlay(false)

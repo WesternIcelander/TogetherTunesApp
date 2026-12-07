@@ -210,12 +210,30 @@ class PlaybackCache(
         watchJobs += scope.launch { combine(d.networkState, d.settings) { n, s -> n to s }.drop(1).collect { refresh() } }
         watchJobs += scope.launch {
             d.events.collect { e ->
-                if (e is DownloadEvent.Completed) {
-                    completed += e.ref
-                    publish()
+                when (e) {
+                    is DownloadEvent.Completed -> {
+                        completed += e.ref
+                        publish()
+                    }
+                    is DownloadEvent.Removed -> removed(e.ref)
+                    else -> Unit
                 }
             }
         }
+    }
+
+    /**
+     * [ref]'s cached copy was deleted: a local copy looked up before is forgotten (looked up again when asked for), so
+     * no player is handed a path to a file that is gone (PLAN.md A12: after playback here was off, every stored file
+     * failed to open once, its eviction meanwhile unseen).
+     */
+    private fun removed(ref: MediaRef) {
+        completed -= ref
+        val gone = lookups.entries.filter { (key, l) -> key == ref || (l is Lookup.Local && l.file.ref == ref) }.map { it.key }
+        if (gone.isEmpty()) return
+        for (key in gone) lookups.remove(key)
+        onChange?.invoke()
+        refresh()
     }
 
     /** Lets the previous download manager's files go (its pre-caches stop) and forgets what it said. */
@@ -250,6 +268,7 @@ class PlaybackCache(
         val s = state
         val resolve = sources
         if (d == null || s == null || resolve == null) {
+            // Nothing holds the files now, so they may be evicted meanwhile: each eviction is announced ([removed]).
             if (d == null) unwatch() else if (watched === d) {
                 release(d, emptySet(), null)
                 d.hold(this, emptySet())

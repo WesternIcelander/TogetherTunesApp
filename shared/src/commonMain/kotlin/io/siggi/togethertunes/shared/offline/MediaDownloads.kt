@@ -111,6 +111,12 @@ sealed interface DownloadEvent {
 
     /** Stopped for good ([DownloadPhase.FAILED] or [DownloadPhase.GONE]). */
     data class Failed(override val ref: MediaRef, val phase: DownloadPhase, val error: String?) : DownloadEvent
+
+    /**
+     * [ref]'s cached copy was deleted (evicted, or Clear cache): a path to it handed out earlier leads nowhere now
+     * (PLAN.md A12, the stored files that stopped opening).
+     */
+    data class Removed(override val ref: MediaRef) : DownloadEvent
 }
 
 /**
@@ -148,7 +154,9 @@ sealed interface DownloadEvent {
  *   position to the end, then the start). A read fails after [readTimeoutMs], or at once when the device is offline
  *   or the download failed for good.
  * - **Eviction** ([evict]) runs after each completed download, when a reader opens and every [EVICT_EVERY_BYTES]
- *   written; it never deletes a file that is downloading (or queued) or read.
+ *   written; it never deletes a file that is downloading (or queued), read or held ([hold]). Each deleted file is
+ *   announced ([DownloadEvent.Removed]) and logged to [SyncLog] (its name, and the cache's size and limit and the free
+ *   space against its floor: why it went).
  *
  * Its own state is kept on [control] (one thread at a time); the store's blocking calls and the writes run on
  * [io], which must run one at a time too (the media store isn't thread-safe). Call [start] once, after the media
@@ -240,6 +248,7 @@ class MediaDownloads(
     private val closing = HashMap<MediaRef, CoroutineJob>()
     private val closedState = MutableStateFlow(false)
     private var readSeq = 0L
+    private var openSeq = 0L
     private var evicting = false
     private var evictAgain = false
     private var writtenSinceEvict = 0L
@@ -503,7 +512,9 @@ class MediaDownloads(
      */
     suspend fun clearCache(): List<MediaRef> = withContext(control) {
         val keep = jobs.keys + shared.keys + held.values.flatten()
-        withContext(io) { store.clearCache(keep) }
+        val cleared = withContext(io) { store.clearCache(keep) }
+        for (ref in cleared) mutableEvents.tryEmit(DownloadEvent.Removed(ref))
+        cleared
     }
 
     /**
@@ -526,20 +537,31 @@ class MediaDownloads(
                 do {
                     evictAgain = false
                     val keep = jobs.keys + shared.keys + held.values.flatten()
-                    withContext(io) {
+                    val evicted = withContext(io) {
                         try {
-                            store.evict(keep)
+                            val why = if (SyncLog.enabled) evictionText() else ""
+                            store.evict(keep).also { gone ->
+                                if (gone.isNotEmpty()) SyncLog.log { "cache evicted ${gone.joinToString(",") { it.itemId + "/" + it.fileName }} ($why)" }
+                            }
                         } catch (e: CancellationException) {
                             throw e
                         } catch (_: Exception) {
-                            // Tried again with the next one.
+                            emptyList() // Tried again with the next one.
                         }
                     }
+                    for (ref in evicted) mutableEvents.tryEmit(DownloadEvent.Removed(ref))
                 } while (evictAgain)
             } finally {
                 evicting = false
             }
         }
+    }
+
+    /** Why an eviction runs, for the sync log (on io): the cache against its limit, the free space against its floor. */
+    private fun evictionText(): String {
+        val mb = 1024 * 1024
+        val floor = index.cacheSettings.freeSpaceFloorBytes
+        return "cache ${store.size(MediaStoreKind.CACHE) / mb} MB of ${store.cacheLimit() / mb} MB, free ${store.freeSpace() / mb} MB, floor ${floor / mb} MB"
     }
 
     // ---- Scheduling (on control) ----
@@ -963,6 +985,7 @@ class MediaDownloads(
             throw MediaReadException("The file couldn't be opened", e)
         }
         val reader = MediaReader(this@MediaDownloads, ref, file)
+        reader.opened = openSeq++
         file.readers += reader
         // A download that failed for good starts over (the player's retry). A new one starts with the first read, at
         // what the player asks for first.
@@ -1059,28 +1082,30 @@ class MediaDownloads(
     }
 
     /**
-     * Puts [file]'s download where its readers need it: urgent at the first waiting read; else urgent at the first
-     * missing byte of the read-ahead after the latest read; else background order from where it is.
+     * Puts [file]'s download where its readers need it. The newest reader that needs bytes leads (a player opens a
+     * reader per request: AVPlayer asks for a seek's bytes in a new request while an older one, to the end of the
+     * file, stays open and keeps reading and waiting from the start; following that one left the seek waiting until
+     * the download had filled the file up to it, PLAN.md A12). Within a reader: urgent at its newest waiting read when
+     * it hasn't read since; else at the first missing byte of the read-ahead after its latest read; else at its
+     * waiting read. With no reader needing anything: background order from where it is.
      */
     private fun updateUrgency(file: SharedFile) {
         val job = jobs[file.ref] ?: return
         val p = file.partial
-        val readers = file.readers.filter { it.position != null && !it.closed }.sortedByDescending { it.lastRead }
-        val newestWait = file.waits.maxByOrNull { it.seq }
-        val target: Long? = when {
-            file.local != null -> null
-            // The newest wait goes first: a seek's read, not an older read the player left waiting (AVPlayer keeps a
-            // request to the end of the file open while it asks for the seek's bytes; urging the oldest wait fetched
-            // what was after the start while the player waited at its seek, PLAN.md A12).
-            newestWait != null && newestWait.seq > (readers.firstOrNull()?.lastRead ?: -1) -> newestWait.offset
-            else -> readers.firstNotNullOfOrNull { r ->
-                val pos = r.position!!
-                when {
+        val target: Long? = if (file.local != null) {
+            null
+        } else {
+            file.readers.filter { !it.closed }.sortedByDescending { it.opened }.firstNotNullOfOrNull { r ->
+                val wait = file.waits.filter { it.reader === r }.maxByOrNull { it.seq }
+                val pos = r.position
+                val ahead = when {
+                    pos == null -> null
                     p == null -> pos
                     pos >= p.length -> null
                     else -> p.missingBytes(pos, minOf(p.length, pos + readAheadBytes)).firstOrNull()?.first
                 }
-            } ?: newestWait?.offset
+                if (wait != null && (pos == null || wait.seq > r.lastRead)) wait.offset else ahead ?: wait?.offset
+            }
         }
         urge(job, target)
     }

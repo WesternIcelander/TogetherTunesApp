@@ -152,6 +152,8 @@ class OfflinePlaylists(
                             failed += e.ref
                             if (e.ref.itemId in plan.pinned) reconcile()
                         }
+                        // Only cached files of items no offline playlist pins are evicted or cleared.
+                        is DownloadEvent.Removed -> Unit
                     }
                 }
             }

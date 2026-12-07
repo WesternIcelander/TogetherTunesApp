@@ -178,7 +178,13 @@ class DriftController(val mode: SyncMode = SyncMode.RATE) {
         converged = false
     }
 
-    fun decide(now: Double, driftMs: Double): SyncAction {
+    /**
+     * What to do about [driftMs] at [now]. [rateStepMs]: the jump in the player's position that each rate change
+     * causes ([RateStep]; 0, the web's case, for a player without one). A nudge's direction is by where the drift ends
+     * up after both of its changes (`drift + 2 × step`), and it ends once the change back to 1 lands the drift within
+     * [RATE_STOP_MS] (`drift + step`); with a step of 0 that is the web's rule.
+     */
+    fun decide(now: Double, driftMs: Double, rateStepMs: Double = 0.0): SyncAction {
         val abs = abs(driftMs)
         if (!driftMs.isFinite()) return SyncAction.Rate(rate)
         val wasReseek = reseek
@@ -193,13 +199,16 @@ class DriftController(val mode: SyncMode = SyncMode.RATE) {
             if (abs > seekBandMs && now - lastSeekAt >= cooldownMs) return seek(now)
             return SyncAction.Rate(1.0)
         }
+        val jump = if (rateStepMs.isFinite()) rateStepMs else 0.0
         if (rate == 1.0) {
             if (abs > STEADY_MS) {
-                val step = if (abs > RATE_FAST_ABOVE_MS) RATE_STEP_FAST else RATE_STEP
-                rate = if (driftMs > 0) 1 - step else 1 + step // ahead: slow down; behind: speed up
+                val after = driftMs + 2 * jump
+                val step = if (abs(after) > RATE_FAST_ABOVE_MS) RATE_STEP_FAST else RATE_STEP
+                rate = if (after > 0) 1 - step else 1 + step // ahead: slow down; behind: speed up
             }
-        } else if (if (rate < 1) driftMs <= RATE_STOP_MS else driftMs >= -RATE_STOP_MS) {
-            rate = 1.0
+        } else {
+            val landing = driftMs + jump
+            if (if (rate < 1) landing <= RATE_STOP_MS else landing >= -RATE_STOP_MS) rate = 1.0
         }
         return SyncAction.Rate(rate)
     }

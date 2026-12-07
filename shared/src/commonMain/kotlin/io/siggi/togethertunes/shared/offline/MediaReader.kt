@@ -31,6 +31,9 @@ class MediaReader internal constructor(
     // On the downloads' control thread.
     internal var position: Long? = null
     internal var lastRead = 0L
+
+    /** When it was opened among the file's readers (the newest one that needs bytes leads the download). */
+    internal var opened = 0L
     internal var generation = 0
     internal var closed = false
 

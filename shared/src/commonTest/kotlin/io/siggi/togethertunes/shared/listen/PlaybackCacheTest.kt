@@ -357,6 +357,63 @@ class PlaybackCacheTest {
         e.close()
     }
 
+    @Test
+    fun aLocalCopyEvictedWhilePlaybackHereWasOffIsNeverHandedOut() = runTest {
+        // Siggi's iPad, 2026-12-07: playback here off for 17 s, then every stored file failed to open (its path led
+        // nowhere: the copies had been evicted meanwhile, the looked-up paths kept).
+        val e = Env(this)
+        val songs = (1..3).map { e.song("s$it") }
+        for (s in songs) e.downloads.enqueue(e.ref(s.id), DownloadPriority.PRECACHE)
+        advanceUntilIdle()
+        e.update(state(songs[0], songs[1], songs[2]))
+        advanceUntilIdle()
+        for (s in songs) assertIs<MediaSource.File>(e.resolver.sourceFor("e-${s.id}", s, SourceChoice())?.media, s.id)
+
+        // Off: nothing holds them, and an eviction takes them all.
+        e.update(null)
+        advanceUntilIdle()
+        e.index.cacheSettings = CacheSettings(maxBytes = 1)
+        e.downloads.evict()
+        advanceUntilIdle()
+        for (s in songs) assertNull(e.store.local(e.ref(s.id)), "${s.id} evicted")
+
+        // On again: no path to a deleted file; looked up again, they are read through the cache (fetched anew).
+        e.index.cacheSettings = CacheSettings()
+        e.update(state(songs[0], songs[1], songs[2]))
+        for (s in songs) assertNull(e.resolver.sourceFor("e-${s.id}", s, SourceChoice()), "${s.id} looked up again")
+        advanceUntilIdle()
+        for (s in songs) assertIs<MediaSource.Cached>(e.resolver.sourceFor("e-${s.id}", s, SourceChoice())?.media, s.id)
+        e.close()
+    }
+
+    @Test
+    fun aLocalCopyEvictedWhileItIsLookedUpIsForgottenAtOnce() = runTest {
+        // Not only while off: a copy deleted by the cache (an eviction, Clear cache) while this cache knew its path.
+        val e = Env(this)
+        val song = e.song("s1")
+        val other = e.song("s2")
+        e.downloads.enqueue(e.ref("s2"), DownloadPriority.PRECACHE)
+        advanceUntilIdle()
+        e.update(state(song, other))
+        e.resolver.sourceFor("e-s2", other, SourceChoice())
+        advanceUntilIdle()
+        assertIs<MediaSource.File>(e.resolver.sourceFor("e-s2", other, SourceChoice())?.media)
+        var changes = 0
+        e.cache.onChange = { changes++ }
+        // Cleared while the room moved on (s2 isn't held any more).
+        e.update(state(song, version = 2))
+        advanceUntilIdle()
+        val cleared = e.downloads.clearCache()
+        advanceUntilIdle()
+        assertTrue(e.ref("s2") in cleared, "$cleared")
+        assertTrue(changes > 0, "told: the sources may have changed")
+        e.update(state(song, other, version = 3))
+        assertNull(e.resolver.sourceFor("e-s2", other, SourceChoice()), "looked up again")
+        advanceUntilIdle()
+        assertIs<MediaSource.Cached>(e.resolver.sourceFor("e-s2", other, SourceChoice())?.media)
+        e.close()
+    }
+
     // ---- The listen controller on the fake player ----
 
     private class FakeRoom(private val clock: VirtualClock) : ListenRoom {

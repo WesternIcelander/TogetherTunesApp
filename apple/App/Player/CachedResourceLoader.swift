@@ -13,8 +13,12 @@ import UniformTypeIdentifiers
 /// - **Content information:** the file's real length and type come from the server's answer (`MediaReader.length()`
 ///   waits for the first one when nothing of the file is here yet; `contentType` is its `Content-Type`), with byte
 ///   ranges supported.
-/// - **Data requests:** answered from the reader as the bytes arrive (each read hands over what is here, at least one
-///   byte), so a request for bytes not here yet waits like a slow stream while they go to the front of the download.
+/// - **Data requests:** each has a reader of its own (opened for it, closed when it ends), answered as the bytes
+///   arrive (each read hands over what is here, at least one byte), so a request for bytes not here yet waits like a
+///   slow stream while they go to the front of the download. The newest request leads the download: AVPlayer asks for
+///   a seek's bytes in a new request while an older one to the end of the file stays open and keeps reading from the
+///   start; on one shared reader that older one led, and the seek waited until the file had been filled up to it
+///   (PLAN.md A12). The loader's own reader (content information) holds the file meanwhile.
 /// - **Cancellation:** `didCancel` (a seek away, a new item, an unload) cancels the request's task, which cancels its
 ///   waiting read and its urgency in shared. `close()` lets the file go once the asset is replaced.
 /// - **Errors:** a failed read (offline, a timeout, the download failed for good) finishes the request with an error,
@@ -140,6 +144,10 @@ final class CachedResourceLoader: NSObject, AVAssetResourceLoaderDelegate {
                 info.isByteRangeAccessSupported = true
             }
             if let data = request.dataRequest {
+                // Its own reader, so the download follows the newest request (see above).
+                let own = try await source.open()
+                defer { own.close() }
+                let reader = own
                 var offset = data.currentOffset
                 let end: Int64 = data.requestsAllDataToEndOfResource ? length : min(length, data.requestedOffset + Int64(data.requestedLength))
                 while offset < end {

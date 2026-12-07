@@ -101,7 +101,8 @@ fun interface SourceResolver {
  *   is heard is the reported position minus that latency).
  * - **Corrections** ([DriftController]): a hard seek above [HARD_SEEK_MS]; in [SyncMode.RATE] a rate
  *   nudge of ±3 % (±5 % above 300 ms) above 40 ms of drift, held until within 10 ms; in [SyncMode.SEEK]
- *   (the flag) only seeks, with the web's band and cooldown.
+ *   (the flag) only seeks, with the web's band and cooldown. A player whose position jumps on every rate
+ *   change (AVPlayer: about 40 ms back) has that jump learnt ([RateStep]) and counted into the nudge.
  * - **Seeks** aim ahead by the player's learnt [SeekLead] (per player and per kind, audio or video, like
  *   the web's elements), measured with [SeekLanding]; no correction while a landing settles (except a
  *   hard seek); none within [END_GUARD_MS] of the end; a seek pending for [SEEK_STUCK_MS] reloads.
@@ -162,6 +163,9 @@ class SyncEngine(
 
     private inner class Deck(val player: PlatformPlayer, val name: String) {
         val ctl = DriftController(mode)
+
+        /** The jump each rate change makes in this player's position (kept across loads: it is the player's). */
+        val rateStep = RateStep()
 
         /** Seek leads by kind (true: video): the player's own latency, kept across loads. */
         private val leads = mutableMapOf<Boolean, SeekLead>()
@@ -880,7 +884,10 @@ class SyncEngine(
                 else -> Unit
             }
         }
-        when (val a = deck.ctl.decide(now, drift)) {
+        if (deck.rateStep.observe(now, p.positionMs, p.rate)) {
+            SyncLog.log { "${deck.name} rate step ${f1(deck.rateStep.ms)} (n=${deck.rateStep.count})" }
+        }
+        when (val a = deck.ctl.decide(now, drift, deck.rateStep.ms)) {
             SyncAction.Seek -> {
                 val hard = abs(drift) > HARD_SEEK_MS
                 if (hard && src.original && !deck.guard.hardSeek(now)) {
@@ -925,9 +932,12 @@ class SyncEngine(
     }
 
     private fun setRate(deck: Deck, rate: Double) {
-        if (deck.player.rate != rate) {
-            SyncLog.log { "${deck.name} rate ${deck.player.rate} -> $rate pos=${f1(deck.player.positionMs)}" }
-            deck.player.rate = rate
+        val p = deck.player
+        if (p.rate != rate) {
+            SyncLog.log { "${deck.name} rate ${p.rate} -> $rate pos=${f1(p.positionMs)} step=${f1(deck.rateStep.ms)}" }
+            // Measured on a later tick: how far the position jumped besides the new rate.
+            if (!p.paused && !p.seeking) deck.rateStep.changed(now(), p.positionMs, rate) else deck.rateStep.cancel()
+            p.rate = rate
         }
     }
 
@@ -947,6 +957,7 @@ class SyncEngine(
         if (d.isFinite() && d > 0) pos = minOf(pos, d - 50)
         if (!pos.isFinite()) return
         SyncLog.log { "${deck.name} startAt $why from=${f1(p.positionMs)} to=${f1(pos)} in=${f1(inMs)}" }
+        deck.rateStep.cancel()
         p.startAt(pos, inMs) { landed ->
             SyncLog.log { "${deck.name} startAt $why landed=$landed pos=${f1(p.positionMs)}" }
             if (landed) tick()
@@ -969,6 +980,7 @@ class SyncEngine(
         if (!pos.isFinite()) return
         val buffered = isBuffered(p.buffered, pos)
         SyncLog.log { "${deck.name} seek $why from=${f1(p.positionMs)} to=${f1(pos)} lead=${f1(deck.lead.ms)} buffered=$buffered" }
+        deck.rateStep.cancel()
         p.seek(pos) { landed ->
             SyncLog.log { "${deck.name} seek $why landed=$landed pos=${f1(p.positionMs)}" }
             if (landed) tick()

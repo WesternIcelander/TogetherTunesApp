@@ -229,6 +229,39 @@ final class AVPlatformPlayerTests: XCTestCase {
         waitUntil("the preroll") { prerolled != nil }
         XCTAssertEqual(prerolled, false)
         XCTAssertFalse(p.error!.message.contains("tt-"), "no path or URL in the message: \(p.error!.message)")
+        print("TTMEASURE missing file error \(p.error!.kind) \(p.error!.message)")
+    }
+
+    func testAPlayerErrorNamesItsDomainsAndCodesButNoPath() {
+        // What Siggi's iPad logged for a stored file AVFoundation couldn't open (PLAN.md A12): the codes reach the
+        // sync log, a path in the error's description doesn't.
+        let inner = NSError(domain: NSOSStatusErrorDomain, code: -17913, userInfo: [NSFilePathErrorKey: "/var/mobile/x/mezz.mp4"])
+        let e = AVPlatformPlayer.playerError(NSError(domain: AVFoundationErrorDomain, code: -11800, userInfo: [
+            NSUnderlyingErrorKey: inner, NSLocalizedDescriptionKey: "The operation could not be completed /var/mobile/x/mezz.mp4",
+        ]), item: nil)
+        XCTAssertEqual(e.message, "AVFoundationErrorDomain -11800 (NSOSStatusErrorDomain -17913)")
+        XCTAssertEqual(e.kind, .other)
+    }
+
+    func testARateChangeIsMeasuredForItsJump() throws {
+        // On Siggi's iPad every rate change put the position ~40 ms back (the engine learns it, RateStep); here it
+        // is only measured, for the notes.
+        let (p, _) = try loaded()
+        var landed: Bool?
+        p.startAt(positionMs: 500, inMs: 200) { landed = $0.boolValue }
+        waitUntil("the start") { landed != nil }
+        spin(0.6)
+        var jumps: [Double] = []
+        for rate in [1.03, 1.0, 0.97, 1.0] {
+            let from = p.positionMs
+            let t = CACurrentMediaTime()
+            p.rate = rate
+            spin(0.3)
+            let ran = (CACurrentMediaTime() - t) * 1000
+            jumps.append(p.positionMs - from - ran * rate)
+        }
+        print("TTMEASURE rate change jumps \(jumps.map { String(format: "%.1f", $0) })")
+        for j in jumps { XCTAssertLessThan(abs(j), 150) }
     }
 
     func testUnloadEmptiesThePlayer() throws {
