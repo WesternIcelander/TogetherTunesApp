@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.net.Uri
+import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.widthIn
@@ -16,7 +17,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import io.siggi.togethertunes.shared.prefs.FileKeyValueStore
 import io.siggi.togethertunes.shared.testbuild.TestBuildUpdates
+import java.io.File
 
 /**
  * A test build's notice that a newer test build is uploaded (PLAN.md A12, "Test builds tell when a newer test build is
@@ -31,6 +34,12 @@ internal class TestBuildNotice(private val activity: ComponentActivity) {
         "android", // not-ui
         TestBuildInfo.BUILD,
         versionUrl(activity),
+        // What the check reports (PLAN.md A12, "Test builds report who still uses them"): model and OS version, the
+        // install id in the device's prefs (MainActivity's), the *.siggi.io accounts from the stored server list.
+        model = TestBuildLinks.model(Build.MANUFACTURER, Build.MODEL),
+        osVersion = Build.VERSION.RELEASE ?: "", // not-ui
+        prefs = FileKeyValueStore(File(activity.filesDir, "prefs").path), // not-ui
+        serverListPath = File(activity.filesDir, "servers.json").path, // not-ui
     ).also { shared = it }
 
     /** The activity is created; [restored] when the system recreates it from saved state (not a launch). */
@@ -85,4 +94,11 @@ internal class TestBuildNotice(private val activity: ComponentActivity) {
 /** Where Update goes on Android: the APK, opened in the browser. */
 internal object TestBuildLinks {
     const val UPDATE_URL: String = TestBuildUpdates.ANDROID_APK_URL
+
+    /** The reported model code: manufacturer and model (`Google Pixel 7`), the manufacturer once when the model names it. */
+    fun model(manufacturer: String?, model: String?): String {
+        val m = manufacturer?.trim().orEmpty()
+        val d = model?.trim().orEmpty()
+        return if (m.isEmpty() || d.startsWith(m, ignoreCase = true)) d else "$m $d".trim()
+    }
 }

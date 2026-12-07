@@ -183,6 +183,13 @@ app is signed by team `722346X97C`, with any profile, else the download page; An
 browser). Dismissing hides it until the next launch. This is for testing only and may change or go after
 a stable release.
 
+That GET also says which devices still run test builds (PLAN.md A12, "Test builds report who still uses them"), as
+its query, so siggi.io's access log records it: `i` (a random install id, kept in the app's prefs as
+`testBuild.installId`; not the app's `deviceId`), `m` (the model code: iOS `utsname.machine` like `iPad13,8`, Android
+manufacturer and model), `os` (the OS version), `b` (the build number), `p` (`ios` / `android`) and `u` (the accounts
+stored on the device as `username@host`, comma-separated, only for servers on a subdomain of `siggi.io`; left out when
+there are none). All URL-encoded; no tokens, other servers or device names. Nothing else is sent anywhere.
+
 Only builds made with the flag have any of it; every other build (store builds, the GitHub APK, the DMG, desktop,
 plain Debug / Release, `tools/install-device.sh`) has none. The flag can't be combined with a store build.
 

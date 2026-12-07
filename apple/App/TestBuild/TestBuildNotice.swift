@@ -41,6 +41,27 @@ enum TestBuildLink {
     }
 }
 
+/// The device's model code for the test build's report (`iPad13,8`, `iPhone10,3`; the simulated device's in a simulator).
+enum TestBuildDevice {
+    static var modelCode: String {
+        if let simulated = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"], !simulated.isEmpty { // not-ui
+            return simulated
+        }
+        return machine(utsnameMachine())
+    }
+
+    /// `utsname.machine`'s bytes up to the first NUL.
+    static func machine(_ bytes: [UInt8]) -> String {
+        String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
+    }
+
+    private static func utsnameMachine() -> [UInt8] {
+        var info = utsname()
+        uname(&info)
+        return withUnsafeBytes(of: &info.machine) { Array($0) }
+    }
+}
+
 /// The shared `TestBuildUpdates` for this app: checks once per launch (Siggi, 2026-12-07; not when the app comes back
 /// from the background), and whether to show the notice. Dismissing hides it for this launch.
 @MainActor
@@ -55,7 +76,18 @@ final class TestBuildNoticeModel: ObservableObject {
             updates = nil
             return
         }
-        let updates = TestBuildUpdates(platform: "ios", appBuild: build, url: Self.versionURL) // not-ui
+        // What the check reports (PLAN.md A12, "Test builds report who still uses them"): model code and iOS version,
+        // the install id in the device's prefs (AppModel's), the *.siggi.io accounts from the stored server list.
+        let support = AppModel.supportDirectory
+        let updates = TestBuildUpdates(
+            platform: "ios", // not-ui
+            appBuild: build,
+            url: Self.versionURL,
+            model: TestBuildDevice.modelCode,
+            osVersion: UIDevice.current.systemVersion,
+            prefs: FileKeyValueStore(dir: support.appendingPathComponent("prefs", isDirectory: true).path), // not-ui
+            serverListPath: support.appendingPathComponent("servers.json").path // not-ui
+        )
         self.updates = updates
         observer = Task { [weak self] in
             for await b in updates.available {

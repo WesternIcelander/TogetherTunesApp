@@ -6,6 +6,7 @@ import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.isSuccess
 import io.siggi.togethertunes.shared.api.appHttpClient
+import io.siggi.togethertunes.shared.prefs.KeyValueStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -33,6 +34,10 @@ import kotlin.coroutines.CoroutineContext
  * "uploadedAtMs": T}, "android": {…}}`) with a plain unauthenticated GET. When [platform]'s `build` is greater than
  * [appBuild] (this build's `git rev-list --count HEAD`), [available] holds it until [dismiss]; nothing is remembered,
  * so the next launch asks again. A missing platform, bad JSON and network errors are silent. Nothing is ever downloaded.
+ *
+ * The GET carries a [TestBuildReport] as its query (PLAN.md A12, "Test builds report who still uses them"): install
+ * id, model, OS version, build, platform and the accounts on `*.siggi.io` servers, so siggi.io's access log shows which
+ * testers' devices still run test builds. A report that can't be made leaves the query out; the notice is unchanged.
  */
 class TestBuildUpdates(
     /** `ios` or `android`: the part of `version.json` this app reads. */
@@ -44,11 +49,32 @@ class TestBuildUpdates(
     /** Ktor's `MockEngine` in tests; null for the platform's client. */
     engine: HttpClientEngine?,
     context: CoroutineContext,
+    /** What to report in the GET's query (made when the check runs); null or a failure: no query. */
+    private val report: (suspend () -> TestBuildReport?)? = null,
 ) {
-    /** The app's own constructor: [VERSION_URL] (or [url]) and the platform's HTTP client. */
-    constructor(platform: String, appBuild: Int, url: String) : this(platform, appBuild, url, null, Dispatchers.Default)
-
-    constructor(platform: String, appBuild: Int) : this(platform, appBuild, VERSION_URL)
+    /**
+     * The app's own constructor: [VERSION_URL] (or [url]) and the platform's HTTP client. The platform supplies the
+     * [model] code, the [osVersion], its device [prefs] (where the install id is kept) and the path of its stored
+     * server list (the `*.siggi.io` accounts are read from it).
+     */
+    constructor(
+        platform: String,
+        appBuild: Int,
+        url: String,
+        model: String,
+        osVersion: String,
+        prefs: KeyValueStore?,
+        serverListPath: String?,
+    ) : this(platform, appBuild, url, null, Dispatchers.Default, {
+        TestBuildReport(
+            platform = platform,
+            build = appBuild,
+            installId = TestBuildReport.installId(prefs),
+            model = model,
+            osVersion = osVersion,
+            accounts = TestBuildReport.storedAccounts(serverListPath),
+        )
+    })
 
     private val scope = CoroutineScope(SupervisorJob() + context)
     private val http = appHttpClient(engine)
@@ -65,8 +91,15 @@ class TestBuildUpdates(
         checked = true
         scope.launch {
             try {
+                val query = try {
+                    report?.invoke()
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    null // Silent: ask without it.
+                }
+                val target = query?.appendTo(url) ?: url
                 val text = withTimeoutOrNull(TIMEOUT_MS) {
-                    val response = http.get(url) { header("Cache-Control", "no-cache") }
+                    val response = http.get(target) { header("Cache-Control", "no-cache") }
                     if (response.status.isSuccess()) response.bodyAsText() else null
                 }
                 _available.value = text?.let { newerBuild(it, platform, appBuild) }
