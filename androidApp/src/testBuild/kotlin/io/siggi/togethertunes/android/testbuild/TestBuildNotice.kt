@@ -1,0 +1,86 @@
+package io.siggi.togethertunes.android.testbuild
+
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.net.Uri
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import io.siggi.togethertunes.shared.prefs.FileKeyValueStore
+import io.siggi.togethertunes.shared.testbuild.TestBuildUpdates
+import java.io.File
+
+/**
+ * A test build's notice that a newer test build is uploaded (PLAN.md A12, "Test builds tell when a newer test build is
+ * uploaded"; for testing only). Compiled only with `-Ptogethertunes.testBuild=true`; [TestBuildInfo] (generated) holds
+ * this build's number and commit. The shared [TestBuildUpdates] checks at start and when the app comes to the
+ * foreground (at most once per hour); Update opens the APK's link in the browser, which downloads it (the app never
+ * installs anything itself).
+ */
+internal class TestBuildNotice(private val activity: ComponentActivity) {
+    private val updates = TestBuildUpdates(
+        "android", // not-ui
+        TestBuildInfo.BUILD,
+        FileKeyValueStore(File(activity.filesDir, "prefs").path), // not-ui
+        versionUrl(activity),
+    )
+
+    fun onForeground() = updates.check()
+
+    fun close() = updates.close()
+
+    @Composable
+    fun Banner(modifier: Modifier) {
+        val build by updates.available.collectAsState()
+        if (build == null) return
+        Snackbar(
+            modifier = modifier.widthIn(max = 560.dp).testTag("testBuildNotice"), // not-ui
+            action = {
+                Row {
+                    TextButton(onClick = { updates.dismiss() }, modifier = Modifier.testTag("testBuildDismiss")) { // not-ui
+                        Text("Dismiss")
+                    }
+                    TextButton(onClick = { openUpdate() }, modifier = Modifier.testTag("testBuildUpdate")) { // not-ui
+                        Text("Update")
+                    }
+                }
+            },
+        ) {
+            Text("A newer test build is available.")
+        }
+    }
+
+    private fun openUpdate() {
+        try {
+            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(TestBuildLinks.UPDATE_URL)))
+        } catch (_: ActivityNotFoundException) {
+            // No browser: nothing to open it with.
+        }
+    }
+
+    private companion object {
+        /** A debug build's check against a local server (`am start … --es testBuildVersionUrl <url>`); never in a profile or release build. */
+        const val VERSION_URL_EXTRA = "testBuildVersionUrl" // not-ui
+
+        fun versionUrl(activity: ComponentActivity): String {
+            val debuggable = (activity.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+            val override = if (debuggable) activity.intent?.getStringExtra(VERSION_URL_EXTRA) else null
+            return override?.takeIf { it.isNotBlank() } ?: TestBuildUpdates.VERSION_URL
+        }
+    }
+}
+
+/** Where Update goes on Android: the APK, opened in the browser. */
+internal object TestBuildLinks {
+    const val UPDATE_URL: String = TestBuildUpdates.ANDROID_APK_URL
+}

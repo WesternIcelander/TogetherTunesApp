@@ -28,6 +28,13 @@ settings:
     # The link features' Swift files (PLAN.md A12): left out of every build with TT_STORE_BUILD=YES.
     TT_LINK_FEATURE_FILES_YES: "AddFromLinkView.swift OnlineResultsViews.swift VideoSearchSheet.swift RequestLinkBox.swift ServiceBoxView.swift"
     EXCLUDED_SOURCE_FILE_NAMES: "$(inherited) $(TT_LINK_FEATURE_FILES_$(TT_STORE_BUILD))"
+    # A test build (PLAN.md A12, "Test builds tell when a newer test build is uploaded"; for testing only): `TT_TEST_BUILD=YES`
+    # on the xcodebuild command line (the session's IPA uploads) compiles the update notice in (`#if TEST_BUILD`,
+    # App/TestBuild/), builds shared with togethertunes.testBuild=true (scripts/build-shared.sh) and writes this build's
+    # number and commit into the Info.plist (scripts/set-version.sh; TT_TEST_BUILD_NUMBER / TT_TEST_BUILD_COMMIT give
+    # them outside a git checkout). Off by default: every other build has none of it.
+    TT_TEST_BUILD_SWIFT_FLAGS_YES: "-D TEST_BUILD"
+    OTHER_SWIFT_FLAGS: "$(inherited) $(TT_TEST_BUILD_SWIFT_FLAGS_$(TT_TEST_BUILD))"
     # The Gradle build phase reads and writes outside the sandboxed inputs/outputs.
     ENABLE_USER_SCRIPT_SANDBOXING: NO
     # `shared` comes in as a static framework built by Gradle (:shared:embedAndSignAppleFrameworkForXcode)

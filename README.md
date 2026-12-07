@@ -173,6 +173,39 @@ with the release key like the release, unsigned without it), or the `AppStore` c
 tests of the store build: `tools/ios-uitests.sh --store` (StoreBuildUITests). The Mac has an `AppStore`
 configuration too, for a Mac App Store build later.
 
+### Test builds (Siggi's test installs; for testing only)
+
+The test builds Siggi installs come from `https://siggi.io/togethertunes/` (the IPA, its manifest
+`TogetherTunes.plist`, the APK; the download page is `https://siggi.io/togethertunes`). A **test build** tells when a
+newer one is uploaded there (PLAN.md A12): at start and when the app comes to the foreground (at most once per hour)
+it fetches `https://siggi.io/togethertunes/version.json` with a plain GET, and when its platform's `build` is greater
+than its own it shows "A newer test build is available." with **Update** (iOS: the over-the-air install link when the
+app is signed with the `AllApps` profile of team `722346X97C`, else the download page; Android: the APK in the
+browser). Dismissing hides it until a still newer build appears. This is for testing only and may change or go after
+a stable release.
+
+Only builds made with the flag have any of it; every other build (store builds, the GitHub APK, the DMG, desktop,
+plain Debug / Release, `tools/install-device.sh`) has none. The flag can't be combined with a store build.
+
+| | Flag | Build number and commit |
+|---|---|---|
+| Android | `-Ptogethertunes.testBuild=true`, e.g. `./gradlew :androidApp:assembleProfile -Ptogethertunes.testBuild=true` | generated `TestBuildInfo` |
+| iOS | `TT_TEST_BUILD=YES` on the `xcodebuild` command line (builds `shared` with the Gradle flag, Swift `#if TEST_BUILD`) | Info.plist `TTTestBuild`, `TTTestBuildCommit` |
+
+The build number is `git rev-list --count HEAD` and the commit `git rev-parse --short=7 HEAD`, taken from the
+checkout. Outside a git checkout (a `git archive` copy) give them yourself: Gradle
+`-Ptogethertunes.testBuildNumber=N -Ptogethertunes.testBuildCommit=abc1234`, Xcode `TT_TEST_BUILD_NUMBER=N
+TT_TEST_BUILD_COMMIT=abc1234`.
+
+The upload (the session's scripts, not in this repository) then writes `version.json` next to the files, keeping the
+other platform's part: `{"ios": {"build": N, "commit": "abc1234", "uploadedAtMs": T}, "android": {…}}` with the same
+number and commit the build embedded. To try the notice against a local file, a Debug build reads another URL: iOS
+the launch argument `-TTTestBuildVersionURL http://127.0.0.1:8765/version.json`, Android
+`adb reverse tcp:8765 tcp:8765` and `adb shell am start -n io.siggi.togethertunes/io.siggi.togethertunes.android.MainActivity
+--es testBuildVersionUrl http://127.0.0.1:8765/version.json`. Tests: `TestBuildUpdatesTest` (shared, in every test
+run), `:androidApp:testDebugUnitTest -Ptogethertunes.testBuild=true --tests '*TestBuildLinksTest*'`, and
+`xcodebuild test -scheme TogetherTunes-iOS … TT_TEST_BUILD=YES -only-testing:TogetherTunesTests-iOS/TestBuildLinkTests`.
+
 ### Android (a signed APK for GitHub, and the Play bundle)
 
 1. **Once:** `tools/release.sh android-key` makes the release key: `~/.togethertunes/android-release.p12` (PKCS12,

@@ -149,6 +149,14 @@ tasks.matching { it.name == "embedAndSignAppleFrameworkForXcode" }.configureEach
 // set it; every other build is full. The full build's own tests are in src/linkFeatures/fullTest/.
 val storeBuild: Boolean = providers.gradleProperty("togethertunes.storeBuild").orNull?.trim() == "true"
 
+// A test build (PLAN.md A12, "Test builds tell when a newer test build is uploaded"; for testing only):
+// `-Ptogethertunes.testBuild=true` (Xcode: TT_TEST_BUILD=YES, apple/scripts/build-shared.sh; Android: the same property)
+// compiles src/testBuild/ (the update check, TestBuildUpdates) into the app. Every other build has none of it. Its
+// tests (src/testBuildTest/) run in every build of the tests: without the property, src/testBuild/ is compiled into
+// the tests instead. Never together with the store build.
+val testBuild: Boolean = providers.gradleProperty("togethertunes.testBuild").orNull?.trim() == "true"
+if (testBuild && storeBuild) throw GradleException("togethertunes.testBuild and togethertunes.storeBuild can't be combined.")
+
 // `:shared:recordWebTraces` reruns the web trace recorder (tools/webtraces/record.sh; it builds the
 // server in ../ first when its compiled web modules are missing or out of date). Never part of a build.
 val appRoot: File = rootDir
@@ -205,6 +213,8 @@ kotlin {
             kotlin.srcDir(generateAppVersion)
             // The link features (full) or the neutral stand-ins of a store build (store); see storeBuild above.
             kotlin.srcDir(if (storeBuild) "src/linkFeatures/store/kotlin" else "src/linkFeatures/full/kotlin")
+            // The test builds' update check (see testBuild above).
+            if (testBuild) kotlin.srcDir("src/testBuild/kotlin")
         }
         commonMain.dependencies {
             implementation(libs.kotlinx.coroutines.core)
@@ -256,6 +266,9 @@ kotlin {
             kotlin.srcDir(generateWebTraceLocation)
             // The link features' tests (full builds only).
             if (!storeBuild) kotlin.srcDir("src/linkFeatures/fullTest/kotlin")
+            // The test builds' update check and its tests, in every build of the tests (see testBuild above).
+            if (!testBuild) kotlin.srcDir("src/testBuild/kotlin")
+            kotlin.srcDir("src/testBuildTest/kotlin")
         }
     }
 }

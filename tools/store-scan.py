@@ -42,6 +42,9 @@ SHORT_FORMS = ["youtu", "yt-", "ytsucks"]
 # Server paths only the link features call.
 PATHS = ["/api/imports", "/api/youtube", "/video-search", "youtube-service"]
 
+# The test builds' update check (PLAN.md A12; -Ptogethertunes.testBuild=true, never in a store build).
+TEST_BUILD = ["siggi.io/togethertunes"]
+
 # Identifiers of the full source sets that are ordinary words other code uses too (in the libraries, the system
 # frameworks or the server's JSON), so finding them says nothing:
 ALLOWED = {
@@ -203,7 +206,7 @@ def service_needles():
 
 def needles():
     """(needle, whole word) pairs for --absent."""
-    out = service_needles() + [(s, False) for s in SHORT_FORMS] + [(p, False) for p in PATHS]
+    out = service_needles() + [(s, False) for s in SHORT_FORMS] + [(p, False) for p in PATHS + TEST_BUILD]
     full_files = list(kotlin_files(FULL))
     neutral = {n.lower() for n in declared(kotlin_files(NEUTRAL))}
     used = neutral_words()

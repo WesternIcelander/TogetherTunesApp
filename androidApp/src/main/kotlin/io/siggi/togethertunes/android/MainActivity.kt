@@ -21,6 +21,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.WindowInsets as ComposeInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import io.siggi.togethertunes.android.device.DeviceProfile
@@ -73,6 +79,8 @@ class MainActivity : ComponentActivity() {
     private var networkChanges: io.siggi.togethertunes.android.device.NetworkChanges? = null
     private var networkMonitor: io.siggi.togethertunes.shared.offline.AndroidNetworkMonitor? = null
     private var fullscreen = false
+    /** A test build's notice that a newer test build is uploaded (PLAN.md A12; nothing in any other build). */
+    private var testBuildNotice: io.siggi.togethertunes.android.testbuild.TestBuildNotice? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -144,6 +152,7 @@ class MainActivity : ComponentActivity() {
                 .collect { p -> showMediaSession(p?.first, p?.second ?: SessionPlan.EMPTY) }
         }
         val launcher = CustomTabsLoginLauncher(this)
+        val notice = io.siggi.togethertunes.android.testbuild.TestBuildNotice(this).also { testBuildNotice = it }
         setContent {
             AppTheme(model) {
                 val screen by model.screen.collectAsState()
@@ -166,8 +175,16 @@ class MainActivity : ComponentActivity() {
                     // The devices list's "Play on a speaker or TV…": the system output switcher (Android 14+).
                     io.siggi.togethertunes.ui.frame.LocalPlaybackTarget provides systemOutputSwitcher(),
                 ) {
-                    AppRoot(model, remember { launcher }, video = { m -> PlayerVideo(players, m) },
-                        modifier = Modifier.semantics { testTagsAsResourceId = true }, itemTools = itemTools)
+                    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
+                        AppRoot(model, remember { launcher }, video = { m -> PlayerVideo(players, m) },
+                            modifier = Modifier.semantics { testTagsAsResourceId = true }, itemTools = itemTools)
+                        // A test build's notice (both layouts), over the top of the window.
+                        notice.Banner(
+                            Modifier.align(androidx.compose.ui.Alignment.TopCenter)
+                                .windowInsetsPadding(ComposeInsets.safeDrawing)
+                                .padding(8.dp),
+                        )
+                    }
                 }
             }
         }
@@ -201,6 +218,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         app?.onForeground()
+        testBuildNotice?.onForeground()
     }
 
     override fun onDestroy() {
@@ -213,6 +231,7 @@ class MainActivity : ComponentActivity() {
         if (isFinishing) {
             AndroidPlayback.factory(this).onOutputChange = null
             app?.close()
+            testBuildNotice?.close()
             showMediaSession(null, SessionPlan.EMPTY)
         }
         super.onDestroy()

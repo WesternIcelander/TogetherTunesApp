@@ -9,6 +9,10 @@ struct TogetherTunesApp: App {
     /// Hands the uploads' background session its events when the system wakes the app for them.
     @UIApplicationDelegateAdaptor(UploadsAppDelegate.self) private var delegate
     #endif
+    #if TEST_BUILD && os(iOS)
+    /// A test build's notice that a newer test build is uploaded (PLAN.md A12; TT_TEST_BUILD=YES only).
+    @StateObject private var testBuild = TestBuildNoticeModel()
+    #endif
 
     init() {
         // The `.playback` audio session (iOS): rooms play on with the silent switch on and in the background.
@@ -49,6 +53,9 @@ struct TogetherTunesApp: App {
         WindowGroup {
             root
                 .onOpenURL { app.openURL($0) }
+                #if TEST_BUILD
+                .overlay(alignment: .top) { TestBuildBanner(model: testBuild) }
+                #endif
         }
         .commands {
             SidebarToggleCommands(app: app)

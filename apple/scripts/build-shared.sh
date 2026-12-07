@@ -16,9 +16,15 @@ if [ -z "$JAVA_HOME" ] && [ -x /usr/libexec/java_home ]; then
 fi
 
 cd "$SRCROOT/.."
-# The AppStore configuration (TT_STORE_BUILD=YES, project.yml) builds the store build of shared (PLAN.md A12).
-if [ "$TT_STORE_BUILD" = "YES" ]; then
+# The AppStore configuration (TT_STORE_BUILD=YES, project.yml) builds the store build of shared (PLAN.md A12); a test
+# build (TT_TEST_BUILD=YES on the command line) builds shared with the test builds' update check.
+if [ "$TT_STORE_BUILD" = "YES" ] && [ "$TT_TEST_BUILD" = "YES" ]; then
+    echo "error: TT_TEST_BUILD=YES can't be combined with the store build" >&2
+    exit 1
+elif [ "$TT_STORE_BUILD" = "YES" ]; then
     ./gradlew :shared:embedAndSignAppleFrameworkForXcode -Ptogethertunes.storeBuild=true
+elif [ "$TT_TEST_BUILD" = "YES" ]; then
+    ./gradlew :shared:embedAndSignAppleFrameworkForXcode -Ptogethertunes.testBuild=true
 else
     ./gradlew :shared:embedAndSignAppleFrameworkForXcode
 fi
