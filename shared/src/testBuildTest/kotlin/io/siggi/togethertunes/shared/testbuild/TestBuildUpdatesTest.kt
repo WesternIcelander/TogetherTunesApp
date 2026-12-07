@@ -7,7 +7,6 @@ import io.ktor.client.engine.mock.respondError
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
-import io.siggi.togethertunes.shared.prefs.MemoryKeyValueStore
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -64,13 +63,9 @@ class TestBuildUpdatesTest {
         })
     }
 
-    private fun TestScope.updates(
-        server: Server,
-        appBuild: Int = 800,
-        prefs: MemoryKeyValueStore = MemoryKeyValueStore(),
-        clock: DoubleArray = doubleArrayOf(0.0),
-    ) = TestBuildUpdates("ios", appBuild, prefs, "https://example.test/version.json", server.engine(this),
-        StandardTestDispatcher(testScheduler), { clock[0] })
+    private fun TestScope.updates(server: Server, appBuild: Int = 800) =
+        TestBuildUpdates("ios", appBuild, "https://example.test/version.json", server.engine(this),
+            StandardTestDispatcher(testScheduler))
 
     @Test
     fun aNewerBuildIsShownAndAnOlderOrEqualOneIsNot() = runTest {
@@ -88,85 +83,44 @@ class TestBuildUpdatesTest {
     }
 
     @Test
-    fun checksAtMostOncePerHour() = runTest {
+    fun checksOncePerLaunch() = runTest {
         val server = Server(sample)
-        val clock = doubleArrayOf(0.0)
-        val u = updates(server, appBuild = 900, clock = clock)
+        val u = updates(server)
         u.check()
         advanceUntilIdle()
-        clock[0] = 59.0 * 60 * 1000
-        u.check()
-        advanceUntilIdle()
-        assertEquals(1, server.requests)
-        clock[0] = 60.0 * 60 * 1000
+        // Coming back from the background (or any later call) doesn't check again.
         server.body = """{"ios": {"build": 901}}"""
         u.check()
         advanceUntilIdle()
-        assertEquals(2, server.requests)
-        assertEquals(901, u.available.value)
-    }
-
-    @Test
-    fun networkErrorsAndBadAnswersAreSilent() = runTest {
-        val server = Server(fail = true)
-        val clock = doubleArrayOf(0.0)
-        val u = updates(server, clock = clock)
-        u.check()
-        advanceUntilIdle()
-        assertNull(u.available.value)
-
-        server.fail = false
-        server.status = HttpStatusCode.NotFound
-        clock[0] += TestBuildUpdates.CHECK_INTERVAL_MS
-        u.check()
-        advanceUntilIdle()
-        assertNull(u.available.value)
-
-        server.status = HttpStatusCode.OK
-        server.body = "<html>not json</html>"
-        clock[0] += TestBuildUpdates.CHECK_INTERVAL_MS
-        u.check()
-        advanceUntilIdle()
-        assertNull(u.available.value)
-        assertEquals(3, server.requests)
-    }
-
-    @Test
-    fun aKnownNewerBuildStaysWhenALaterCheckFails() = runTest {
-        val server = Server(sample)
-        val clock = doubleArrayOf(0.0)
-        val u = updates(server, clock = clock)
-        u.check()
-        advanceUntilIdle()
-        server.fail = true
-        clock[0] += TestBuildUpdates.CHECK_INTERVAL_MS
-        u.check()
-        advanceUntilIdle()
+        assertEquals(1, server.requests)
         assertEquals(812, u.available.value)
     }
 
     @Test
-    fun dismissingHidesItUntilAStillNewerBuildAppears() = runTest {
+    fun networkErrorsAndBadAnswersAreSilent() = runTest {
+        for (server in listOf(Server(fail = true), Server(status = HttpStatusCode.NotFound), Server("<html>not json</html>"))) {
+            val u = updates(server)
+            u.check()
+            advanceUntilIdle()
+            assertNull(u.available.value)
+            assertEquals(1, server.requests)
+        }
+    }
+
+    @Test
+    fun dismissingHidesItForThisLaunchOnly() = runTest {
         val server = Server(sample)
-        val prefs = MemoryKeyValueStore()
-        val clock = doubleArrayOf(0.0)
-        val u = updates(server, prefs = prefs, clock = clock)
+        val u = updates(server)
         u.check()
         advanceUntilIdle()
         u.dismiss()
         assertNull(u.available.value)
 
-        // The same build again (also after a restart: remembered in the prefs).
-        val restarted = updates(server, prefs = prefs, clock = clock)
-        restarted.check()
+        // The next launch asks again: nothing is remembered.
+        val relaunched = updates(server)
+        relaunched.check()
         advanceUntilIdle()
-        assertNull(restarted.available.value)
-
-        server.body = """{"ios": {"build": 813}}"""
-        clock[0] += TestBuildUpdates.CHECK_INTERVAL_MS
-        restarted.check()
-        advanceUntilIdle()
-        assertEquals(813, restarted.available.value)
+        assertEquals(812, relaunched.available.value)
     }
 
     @Test

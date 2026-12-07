@@ -177,11 +177,10 @@ configuration too, for a Mac App Store build later.
 
 The test builds Siggi installs come from `https://siggi.io/togethertunes/` (the IPA, its manifest
 `TogetherTunes.plist`, the APK; the download page is `https://siggi.io/togethertunes`). A **test build** tells when a
-newer one is uploaded there (PLAN.md A12): at start and when the app comes to the foreground (at most once per hour)
-it fetches `https://siggi.io/togethertunes/version.json` with a plain GET, and when its platform's `build` is greater
+newer one is uploaded there (PLAN.md A12): once per launch (not when it comes back from the background) it fetches `https://siggi.io/togethertunes/version.json` with a plain GET, and when its platform's `build` is greater
 than its own it shows "A newer test build is available." with **Update** (iOS: the over-the-air install link when the
-app is signed with the `AllApps` profile of team `722346X97C`, else the download page; Android: the APK in the
-browser). Dismissing hides it until a still newer build appears. This is for testing only and may change or go after
+app is signed by team `722346X97C`, with any profile, else the download page; Android: the APK in the
+browser). Dismissing hides it until the next launch. This is for testing only and may change or go after
 a stable release.
 
 Only builds made with the flag have any of it; every other build (store builds, the GitHub APK, the DMG, desktop,

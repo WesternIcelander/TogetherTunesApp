@@ -6,8 +6,6 @@ import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.isSuccess
 import io.siggi.togethertunes.shared.api.appHttpClient
-import io.siggi.togethertunes.shared.prefs.KeyValueStore
-import io.siggi.togethertunes.shared.time.MonotonicClock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -29,95 +27,59 @@ import kotlin.coroutines.CoroutineContext
  * uploaded"; **for testing only**, it may change or go after a stable release). Compiled only into test builds
  * (`-Ptogethertunes.testBuild=true`, Xcode `TT_TEST_BUILD=YES`); every other build has none of it.
  *
- * [check] (at app start and when the app comes to the foreground) fetches [url] (`version.json`, written by the
- * session's upload scripts: `{"ios": {"build": N, "commit": "abc1234", "uploadedAtMs": T}, "android": {…}}`) with a
- * plain unauthenticated GET, at most once per hour. When [platform]'s `build` is greater than [appBuild] (this build's
- * `git rev-list --count HEAD`), [available] holds it, unless the user dismissed that build or a newer one ([dismiss],
- * remembered in [prefs]). A missing platform, bad JSON and network errors are silent. Nothing is ever downloaded.
+ * [check] runs **once per launch** (Siggi, 2026-12-07: "Check and ask every time the app launches (not when it's being
+ * restored from being backgrounded)"): the platform calls it when the app starts, and further calls do nothing. It
+ * fetches [url] (`version.json`, written by the session's upload scripts: `{"ios": {"build": N, "commit": "abc1234",
+ * "uploadedAtMs": T}, "android": {…}}`) with a plain unauthenticated GET. When [platform]'s `build` is greater than
+ * [appBuild] (this build's `git rev-list --count HEAD`), [available] holds it until [dismiss]; nothing is remembered,
+ * so the next launch asks again. A missing platform, bad JSON and network errors are silent. Nothing is ever downloaded.
  */
 class TestBuildUpdates(
     /** `ios` or `android`: the part of `version.json` this app reads. */
     private val platform: String,
     /** This build's number (`git rev-list --count HEAD` of the commit it was built from). */
     private val appBuild: Int,
-    /** This device's preferences (the dismissed build). */
-    private val prefs: KeyValueStore,
     /** [VERSION_URL], or a local test server's in a debug build's check. */
     private val url: String,
     /** Ktor's `MockEngine` in tests; null for the platform's client. */
     engine: HttpClientEngine?,
     context: CoroutineContext,
-    /** A monotonic clock in ms, for the hourly limit. */
-    private val nowMs: () -> Double,
 ) {
-    /** The app's own constructor: [VERSION_URL] (or [url]), the platform's HTTP client, the monotonic clock. */
-    constructor(platform: String, appBuild: Int, prefs: KeyValueStore, url: String) :
-        this(platform, appBuild, prefs, url, null, Dispatchers.Default, { MonotonicClock.nowMs() })
+    /** The app's own constructor: [VERSION_URL] (or [url]) and the platform's HTTP client. */
+    constructor(platform: String, appBuild: Int, url: String) : this(platform, appBuild, url, null, Dispatchers.Default)
 
-    constructor(platform: String, appBuild: Int, prefs: KeyValueStore) : this(platform, appBuild, prefs, VERSION_URL)
+    constructor(platform: String, appBuild: Int) : this(platform, appBuild, VERSION_URL)
 
     private val scope = CoroutineScope(SupervisorJob() + context)
     private val http = appHttpClient(engine)
-    private var lastCheckMs: Double? = null
-    @Volatile private var checking = false
-    @Volatile private var latest: Int? = null
+    @Volatile private var checked = false
 
     private val _available = MutableStateFlow<Int?>(null)
 
-    /** The newer build to tell about (its number), or null: none, or the user dismissed it. */
+    /** The newer build to tell about (its number), or null: none, or the user dismissed it in this launch. */
     val available: StateFlow<Int?> = _available.asStateFlow()
 
-    /** Checks [url] unless a check ran less than an hour ago (or is running). */
+    /** Checks [url]; only the first call of this launch does anything. */
     fun check() {
-        val now = nowMs()
-        val last = lastCheckMs
-        if (checking || (last != null && now - last < CHECK_INTERVAL_MS)) return
-        lastCheckMs = now
-        checking = true
+        if (checked) return
+        checked = true
         scope.launch {
             try {
                 val text = withTimeoutOrNull(TIMEOUT_MS) {
                     val response = http.get(url) { header("Cache-Control", "no-cache") }
                     if (response.status.isSuccess()) response.bodyAsText() else null
                 }
-                val build = text?.let { newerBuild(it, platform, appBuild) }
-                if (build != null && build > (latest ?: 0)) {
-                    latest = build
-                    show()
-                }
+                _available.value = text?.let { newerBuild(it, platform, appBuild) }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 // Silent: the notice is only a convenience.
-            } finally {
-                checking = false
             }
         }
     }
 
-    /** Hides the notice until a still newer build appears. */
+    /** Hides the notice for the rest of this launch. */
     fun dismiss() {
-        val build = latest ?: return
-        try {
-            prefs.set(DISMISSED_KEY, build.toString())
-        } catch (_: Exception) {
-            // A failing store: hidden for this run only.
-        }
-        dismissedInRun = build
-        show()
-    }
-
-    @Volatile private var dismissedInRun: Int? = null
-
-    private fun show() {
-        val build = latest
-        val dismissed = maxOf(dismissedInRun ?: 0, storedDismissed() ?: 0)
-        _available.value = if (build != null && build > appBuild && build > dismissed) build else null
-    }
-
-    private fun storedDismissed(): Int? = try {
-        prefs.get(DISMISSED_KEY)?.toIntOrNull()
-    } catch (_: Exception) {
-        null
+        _available.value = null
     }
 
     fun close() {
@@ -139,15 +101,10 @@ class TestBuildUpdates(
         const val IOS_INSTALL_URL: String =
             "itms-services://?action=download-manifest&url=https://siggi.io/togethertunes/TogetherTunes.plist"
 
-        /** The team and provisioning profile the uploaded IPAs are signed with (all of Siggi's devices). */
+        /** Siggi's team: a build signed by it can install the uploaded IPA over itself (Siggi, 2026-12-07: team only). */
         const val IOS_TEAM: String = "722346X97C"
-        const val IOS_PROFILE_NAME: String = "AllApps"
-
-        /** One check per hour at most. */
-        const val CHECK_INTERVAL_MS: Double = 60.0 * 60 * 1000
 
         private const val TIMEOUT_MS = 30_000L
-        private const val DISMISSED_KEY = "testBuild.dismissedBuild"
 
         private val json = Json { ignoreUnknownKeys = true }
 

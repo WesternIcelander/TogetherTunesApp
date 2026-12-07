@@ -16,28 +16,27 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import io.siggi.togethertunes.shared.prefs.FileKeyValueStore
 import io.siggi.togethertunes.shared.testbuild.TestBuildUpdates
-import java.io.File
 
 /**
  * A test build's notice that a newer test build is uploaded (PLAN.md A12, "Test builds tell when a newer test build is
  * uploaded"; for testing only). Compiled only with `-Ptogethertunes.testBuild=true`; [TestBuildInfo] (generated) holds
- * this build's number and commit. The shared [TestBuildUpdates] checks at start and when the app comes to the
- * foreground (at most once per hour); Update opens the APK's link in the browser, which downloads it (the app never
- * installs anything itself).
+ * this build's number and commit. The shared [TestBuildUpdates] checks once per launch (Siggi, 2026-12-07): [onCreate]
+ * of an activity that isn't being restored, in a process that hasn't checked yet; coming back from the background, a
+ * rotation or a restored activity don't check again. Dismiss hides it for this launch. Update opens the APK's link in
+ * the browser, which downloads it (the app never installs anything itself).
  */
 internal class TestBuildNotice(private val activity: ComponentActivity) {
-    private val updates = TestBuildUpdates(
+    private val updates = shared ?: TestBuildUpdates(
         "android", // not-ui
         TestBuildInfo.BUILD,
-        FileKeyValueStore(File(activity.filesDir, "prefs").path), // not-ui
         versionUrl(activity),
-    )
+    ).also { shared = it }
 
-    fun onForeground() = updates.check()
-
-    fun close() = updates.close()
+    /** The activity is created; [restored] when the system recreates it from saved state (not a launch). */
+    fun onCreate(restored: Boolean) {
+        if (!restored) updates.check()
+    }
 
     @Composable
     fun Banner(modifier: Modifier) {
@@ -69,6 +68,9 @@ internal class TestBuildNotice(private val activity: ComponentActivity) {
     }
 
     private companion object {
+        /** One per process, so a recreated activity (rotation) keeps the launch's answer and dismissal. */
+        var shared: TestBuildUpdates? = null
+
         /** A debug build's check against a local server (`am start … --es testBuildVersionUrl <url>`); never in a profile or release build. */
         const val VERSION_URL_EXTRA = "testBuildVersionUrl" // not-ui
 

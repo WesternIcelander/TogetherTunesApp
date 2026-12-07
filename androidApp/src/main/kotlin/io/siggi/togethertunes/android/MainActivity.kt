@@ -153,6 +153,7 @@ class MainActivity : ComponentActivity() {
         }
         val launcher = CustomTabsLoginLauncher(this)
         val notice = io.siggi.togethertunes.android.testbuild.TestBuildNotice(this).also { testBuildNotice = it }
+        notice.onCreate(restored = savedInstanceState != null)
         setContent {
             AppTheme(model) {
                 val screen by model.screen.collectAsState()
@@ -218,7 +219,6 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         app?.onForeground()
-        testBuildNotice?.onForeground()
     }
 
     override fun onDestroy() {
@@ -231,7 +231,6 @@ class MainActivity : ComponentActivity() {
         if (isFinishing) {
             AndroidPlayback.factory(this).onOutputChange = null
             app?.close()
-            testBuildNotice?.close()
             showMediaSession(null, SessionPlan.EMPTY)
         }
         super.onDestroy()

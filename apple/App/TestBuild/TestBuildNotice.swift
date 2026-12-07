@@ -6,8 +6,8 @@ import UIKit
 // A test build's notice that a newer test build is uploaded (PLAN.md A12, "Test builds tell when a newer test build is
 // uploaded"; for testing only). Compiled only with TT_TEST_BUILD=YES (project.yml); every other build has none of it.
 
-/// Where Update goes: the install link when this build is signed with the profile the uploaded IPAs use (so iOS can
-/// install the new one over it), else the download page.
+/// Where Update goes: the install link when this build is signed by Siggi's team (so iOS can install the new one over
+/// it; Siggi, 2026-12-07: check the team only, not the profile), else the download page.
 enum TestBuildLink {
     struct Profile: Equatable {
         let name: String?
@@ -33,7 +33,7 @@ enum TestBuildLink {
     static func updateURL(profileData: Data?) -> URL {
         let c = TestBuildUpdates.companion
         if let data = profileData, let p = profile(from: data),
-           p.teams.contains(c.IOS_TEAM), p.name == c.IOS_PROFILE_NAME,
+           p.teams.contains(c.IOS_TEAM),
            let url = URL(string: c.IOS_INSTALL_URL) {
             return url
         }
@@ -41,14 +41,13 @@ enum TestBuildLink {
     }
 }
 
-/// The shared `TestBuildUpdates` for this app: checks at start and when the app comes to the foreground (at most once
-/// per hour), and whether to show the notice.
+/// The shared `TestBuildUpdates` for this app: checks once per launch (Siggi, 2026-12-07; not when the app comes back
+/// from the background), and whether to show the notice. Dismissing hides it for this launch.
 @MainActor
 final class TestBuildNoticeModel: ObservableObject {
     @Published private(set) var available = false
     private let updates: TestBuildUpdates?
     private var observer: Task<Void, Never>?
-    private var foreground: NSObjectProtocol?
 
     init() {
         // This build's number (scripts/set-version.sh); without it there is nothing to compare.
@@ -56,23 +55,18 @@ final class TestBuildNoticeModel: ObservableObject {
             updates = nil
             return
         }
-        let prefs = FileKeyValueStore(dir: AppModel.supportDirectory.appendingPathComponent("prefs", isDirectory: true).path)
-        let updates = TestBuildUpdates(platform: "ios", appBuild: build, prefs: prefs, url: Self.versionURL) // not-ui
+        let updates = TestBuildUpdates(platform: "ios", appBuild: build, url: Self.versionURL) // not-ui
         self.updates = updates
         observer = Task { [weak self] in
             for await b in updates.available {
                 self?.available = b != nil
             }
         }
-        foreground = NotificationCenter.default.addObserver(
-            forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
-        ) { [updates] _ in updates.check() }
         updates.check()
     }
 
     deinit {
         observer?.cancel()
-        if let foreground { NotificationCenter.default.removeObserver(foreground) }
         updates?.close()
     }
 

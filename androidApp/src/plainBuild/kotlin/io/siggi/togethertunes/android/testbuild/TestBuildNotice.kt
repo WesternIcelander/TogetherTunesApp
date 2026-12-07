@@ -10,9 +10,7 @@ import androidx.compose.ui.Modifier
  */
 @Suppress("UNUSED_PARAMETER")
 internal class TestBuildNotice(activity: ComponentActivity) {
-    fun onForeground() = Unit
-
-    fun close() = Unit
+    fun onCreate(restored: Boolean) = Unit
 
     @Composable
     fun Banner(modifier: Modifier) = Unit

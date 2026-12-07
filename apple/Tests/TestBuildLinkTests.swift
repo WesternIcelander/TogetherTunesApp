@@ -39,14 +39,15 @@ final class TestBuildLinkTests: XCTestCase {
         XCTAssertNil(TestBuildLink.profile(from: Data("<?xml version=\"1.0\"?><plist><dict>".utf8)))
     }
 
-    func testTheUploadsProfileInstallsOverTheAir() {
+    func testABuildSignedBySiggisTeamInstallsOverTheAir() {
         XCTAssertEqual(TestBuildLink.updateURL(profileData: profile(name: "AllApps", teams: ["722346X97C"])), install)
+        // The team is enough (Siggi, 2026-12-07): any profile of it.
+        XCTAssertEqual(TestBuildLink.updateURL(profileData: profile(name: "iOS Team Provisioning Profile: *", teams: ["722346X97C"])), install)
     }
 
     func testAnyOtherBuildOpensTheDownloadPage() {
         XCTAssertEqual(TestBuildLink.updateURL(profileData: nil), page)
         XCTAssertEqual(TestBuildLink.updateURL(profileData: profile(name: "AllApps", teams: ["ABCDE12345"])), page)
-        XCTAssertEqual(TestBuildLink.updateURL(profileData: profile(name: "iOS Team Provisioning Profile: *", teams: ["722346X97C"])), page)
         XCTAssertEqual(TestBuildLink.updateURL(profileData: Data([1, 2, 3])), page)
     }
 
