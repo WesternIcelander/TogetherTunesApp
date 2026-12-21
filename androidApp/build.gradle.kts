@@ -201,6 +201,11 @@ dependencies {
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.kotlin.test)
     androidTestImplementation(libs.kotlin.test.junit)
+    // Compose UI tests on the emulator (the narrow layout's predictive back), hosted by the debug manifest's
+    // ComponentActivity.
+    androidTestImplementation(libs.compose.ui.test)
+    // Its Espresso (3.5) can't idle on current Android (InputManager.getInstance is gone): AndroidX Test's own, newer.
+    androidTestImplementation(libs.androidx.test.espresso.core)
 }
 
 // The store build type's outputs only with the store source sets (PLAN.md A12): a `store` variant task without

@@ -26,8 +26,11 @@
         </intent>
     </queries>
 
+    <!-- enableOnBackInvokedCallback: the predictive back gesture on Android 13-15 too (the default from Android 16 for
+         this target): the narrow layout shows the screen below while the back gesture moves (PredictiveBackGesture). -->
     <application
         android:allowBackup="false"
+        android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"

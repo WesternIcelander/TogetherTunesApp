@@ -4,7 +4,7 @@ import SwiftUI
 
 // The narrow layout (ui.md "Mobile (narrow windows)"; iPhone and narrow iPad windows): a `TabView` with Library,
 // Now Playing, Room, Search and Account, each tab a navigation stack on the shared Navigator's back stack for that
-// tab (`NavigationStack` from iOS 16, a `NavigationView` showing the stack's top before that); large titles that
+// tab (`NavigationStack` from iOS 16, `LegacyNavStack`'s UIKit navigation controller before that); large titles that
 // collapse into the bar as the screen scrolls (the native equivalent of the web's title fade); the mini player above
 // the tab bar (the tab bar's bottom accessory from iOS 26.1, an inset above the tab bar before that; hidden on Now
 // Playing, the full-screen player `NowPlayerScreen`) with the ⋯ menu as a sheet. What it shows is the shared `FrameViewModel`'s; the room and its players
@@ -70,12 +70,16 @@ struct NarrowFrameView: View {
 
 /// One bottom tab: its back stack (the shared Navigator's) as a navigation stack. A pop by the system (the back
 /// button, the edge swipe, the back button's long-press menu) goes back in the shared stack; pushes come from the
-/// shared state (the rows navigate there).
+/// shared state (the rows navigate there) and slide in, pops slide out. iOS 16+: `NavigationStack` on the stack as
+/// its path; iOS 15: `LegacyNavStack` (a UIKit navigation controller, see there).
 private struct TabStackView: View {
     let tab: MobileTab
     @ObservedObject var model: FrameModel
     let insetMiniPlayer: Bool
     @Binding var menuShown: Bool
+    // Hosting controllers of the iOS 15 stack don't inherit the environment: these go to its screens.
+    @Environment(\.ttAppearance) private var appearance
+    @Environment(\.windowHeight) private var windowHeight
 
     var body: some View {
         stack
@@ -93,7 +97,7 @@ private struct TabStackView: View {
     @ViewBuilder
     private var stack: some View {
         let entries = model.nav.stack(tab: tab)
-        if #available(iOS 16, *) {
+        if #available(iOS 16, *), !LegacyNavStackChoice.used {
             NavigationStack(path: path(entries)) {
                 NarrowScreenView(entry: entries[0], tab: tab, model: model, menuShown: $menuShown)
                     .connectionBanner(model)
@@ -103,24 +107,60 @@ private struct TabStackView: View {
                     }
             }
         } else {
-            // iOS 15: the top of the stack, with the web's back button (`mobileBack`: to the tab's first screen,
-            // or one screen back).
-            NavigationView {
-                NarrowScreenView(entry: entries.last ?? entries[0], tab: tab, model: model, menuShown: $menuShown)
-                    .connectionBanner(model)
-                    .toolbar {
-                        ToolbarItem(placement: .navigationBarLeading) {
-                            if let back = model.nav.tab == tab ? model.nav.back : nil {
-                                Button { _ = model.viewModel.up() } label: {
-                                    Label(back.label, systemImage: "chevron.backward").labelStyle(.titleAndIcon)
-                                }
-                                .accessibilityIdentifier("narrow.back")
+            LegacyNavStack(
+                entries: entries,
+                shown: model.nav.tab == tab,
+                screen: { entry, index in legacyScreen(entry, index: index, entries: entries) },
+                popped: { popTo($0) },
+                id: "narrow.stack." + tab.name
+            )
+            .ignoresSafeArea()
+        }
+    }
+
+    /// A screen of the iOS 15 stack: in its own `NavigationView` (its title, toolbar and search field), with the back
+    /// button to the screen below (one screen back, like the system's).
+    private func legacyScreen(_ entry: NavEntry, index: Int, entries: [NavEntry]) -> some View {
+        let below = index > 0 && index - 1 < entries.count ? entries[index - 1] : nil
+        return NavigationView {
+            NarrowScreenView(entry: entry, tab: tab, model: model, menuShown: $menuShown)
+                .connectionBanner(model)
+                .toolbar {
+                    ToolbarItem(placement: .navigationBarLeading) {
+                        if let below {
+                            Button { back(from: index) } label: {
+                                Label(title(below), systemImage: "chevron.backward").labelStyle(.titleAndIcon)
                             }
+                            .accessibilityIdentifier("narrow.back")
                         }
                     }
-            }
-            .navigationViewStyle(.stack)
+                }
         }
+        .navigationViewStyle(.stack)
+        .ttAppearance()
+        .environment(\.ttAppearance, appearance)
+        .environment(\.windowHeight, windowHeight)
+    }
+
+    /// A screen's title (the back button's label on the screen above it).
+    private func title(_ entry: NavEntry) -> String {
+        switch onEnum(of: entry) {
+        case .pane(let p): return p.pane.title
+        case .screen(let s): return model.title(s.route)
+        }
+    }
+
+    /// The back button of the screen at `index`: back to the one below it.
+    private func back(from index: Int) {
+        popTo(index)
+    }
+
+    /// Back in the shared stack until `count` screens are left (the tab shown only).
+    private func popTo(_ count: Int) {
+        let vm = model.viewModel
+        guard model.nav.tab == tab else { return }
+        var above = model.nav.stack(tab: tab).count
+        while above > count, vm.back(narrow: true) { above -= 1 }
     }
 
     /// The navigation path: the tab's stack above its first screen. Popped by the system: back in the shared stack
@@ -128,12 +168,7 @@ private struct TabStackView: View {
     private func path(_ entries: [NavEntry]) -> Binding<[NavEntry]> {
         Binding(
             get: { Array(entries.dropFirst()) },
-            set: { newPath in
-                let vm = model.viewModel
-                guard model.nav.tab == tab else { return }
-                var above = model.nav.stack(tab: tab).count - 1
-                while above > newPath.count, vm.back(narrow: true) { above -= 1 }
-            }
+            set: { newPath in popTo(newPath.count + 1) }
         )
     }
 }

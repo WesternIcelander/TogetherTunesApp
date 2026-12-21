@@ -175,6 +175,8 @@ class MainActivity : ComponentActivity() {
                     io.siggi.togethertunes.ui.dnd.LocalSystemDragDrop provides drops,
                     // The devices list's "Play on a speaker or TV…": the system output switcher (Android 14+).
                     io.siggi.togethertunes.ui.frame.LocalPlaybackTarget provides systemOutputSwitcher(),
+                    // The narrow layout's back gesture with its progress (predictive back: the screen below shows behind).
+                    io.siggi.togethertunes.ui.frame.LocalBackGesture provides PredictiveBackGesture,
                 ) {
                     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
                         AppRoot(model, remember { launcher }, video = { m -> PlayerVideo(players, m) },
@@ -255,14 +257,15 @@ class MainActivity : ComponentActivity() {
 
     private var askedNotifications = false
 
-    /** Back: the frame's previous screen (of the layout shown), the debug screen's own steps, then out of the debug screen. */
+    /** Back: the frame's previous screen (of the layout shown; the narrow one's in its frame), the debug screen's own steps, then out of the debug screen. */
     @Composable
     private fun Back(model: AppViewModel, screen: AppScreen) {
         when (screen) {
             is AppScreen.Frame -> {
                 val nav by screen.frame.nav.state.collectAsState()
-                // The layout shown: wide its history, narrow the shown tab's back stack.
-                BackHandler(enabled = nav.canGoBackHere) { screen.frame.back() }
+                // The wide layout's history; the narrow layout's tab stack goes back with the predictive back gesture
+                // in its frame (PredictiveBackGesture).
+                BackHandler(enabled = !nav.narrow && nav.canGoBack) { screen.frame.back() }
             }
             is AppScreen.SignIn -> {
                 // Signing in to a server: back to the list.

@@ -16,7 +16,14 @@ final class NarrowFrameUITests: XCTestCase {
         guard UIDevice.current.userInterfaceIdiom == .phone else { throw XCTSkip("The narrow layout check runs on an iPhone") }
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launch(for: self, ["-tokenSignIn", base, token, "-openLink", "/rooms/testroom"])
+        launchArguments = ["-tokenSignIn", base, token, "-openLink", "/rooms/testroom"]
+    }
+
+    private var launchArguments: [String] = []
+
+    /// Launches the app on the room's view; `extra` arguments (e.g. `-legacyNavStack`) go along.
+    private func launch(_ extra: [String] = []) {
+        app.launch(for: self, launchArguments + extra)
     }
 
     private func element(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
@@ -29,6 +36,7 @@ final class NarrowFrameUITests: XCTestCase {
     }
 
     func testTabsStacksSheetAndNowPlaying() {
+        launch()
         // Opened on the room's view: the Room tab, This Room, Leave.
         XCTAssertTrue(element("narrow.leave").waitForExistence(timeout: 30))
         XCTAssertTrue(app.tabBars.buttons["Room"].isSelected)
@@ -77,6 +85,7 @@ final class NarrowFrameUITests: XCTestCase {
     /// hid the last rows under it). On the simulators (iOS 26.1 and newer) the mini player is the tab bar's
     /// accessory, so this checks that nothing moved there.
     func testLastRowsScrollClearOfTheMiniPlayer() {
+        launch()
         XCTAssertTrue(element("narrow.leave").waitForExistence(timeout: 30))
         app.tabBars.buttons["Account"].tap()
         let settings = element("narrow.account.SETTINGS")
@@ -99,5 +108,86 @@ final class NarrowFrameUITests: XCTestCase {
             XCTAssertLessThanOrEqual(last.frame.maxY, mini.frame.minY + 1,
                                      "the last row (\(last.frame)) ends above the mini player (\(mini.frame))")
         }
+    }
+
+    /// A swipe from the left edge of the screen to the right (the system's back gesture).
+    private func edgeSwipeBack() {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 2, dy: 0))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: end)
+    }
+
+    /// iOS 16+'s stack (`NavigationStack`): the edge swipe goes back in the shared stack, a row pushes again.
+    func testEdgeSwipeGoesBack() {
+        launch()
+        XCTAssertTrue(element("narrow.leave").waitForExistence(timeout: 30))
+        app.tabBars.buttons["Library"].tap()
+        let songsBar = app.navigationBars["All My Songs"]
+        XCTAssertTrue(songsBar.waitForExistence(timeout: 5))
+        XCTAssertFalse(element("narrow.stack.LIBRARY").exists, "the iOS 16 stack, not the iOS 15 one")
+        edgeSwipeBack()
+        let songs = element("narrow.lib./songs")
+        XCTAssertTrue(songs.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Library"].exists)
+        songs.tap()
+        XCTAssertTrue(songsBar.waitForExistence(timeout: 5))
+        shot("ios16-pushed-again")
+    }
+
+    /// iOS 15's stack (`LegacyNavStack`, forced on this newer system with `-legacyNavStack`; the real check is on
+    /// iOS 15 itself): the shared stack's pushes and pops animate (the stack's debug value: its screens, animated or
+    /// not), the back button goes one screen back, the edge swipe goes back in the shared stack, and the Room tab's
+    /// sub-tabs and the search field work as before.
+    func testLegacyStackSlidesAndSwipesBack() {
+        launch(["-legacyNavStack"])
+        XCTAssertTrue(element("narrow.leave").waitForExistence(timeout: 30))
+        shot("legacy-this-room")
+
+        // Library: All My Songs above the Library pane (the start).
+        app.tabBars.buttons["Library"].tap()
+        let stack = element("narrow.stack.LIBRARY")
+        XCTAssertTrue(stack.waitForExistence(timeout: 5), "the iOS 15 stack is used")
+        let songsBar = app.navigationBars["All My Songs"]
+        XCTAssertTrue(songsBar.waitForExistence(timeout: 5))
+        shot("legacy-songs")
+
+        // The back button: one screen back, animated.
+        let back = element("narrow.back")
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        XCTAssertEqual(back.label, "Library")
+        back.tap()
+        let songs = element("narrow.lib./songs")
+        XCTAssertTrue(songs.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Library"].exists)
+        XCTAssertEqual(stack.value as? String, "1 animated")
+        XCTAssertFalse(element("narrow.back").exists)
+
+        // A row pushes, animated.
+        songs.tap()
+        XCTAssertTrue(songsBar.waitForExistence(timeout: 5))
+        XCTAssertEqual(stack.value as? String, "2 animated")
+
+        // The edge swipe goes back (the shared stack follows: the Library pane, with no back button).
+        edgeSwipeBack()
+        XCTAssertTrue(songs.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Library"].exists)
+        XCTAssertFalse(element("narrow.back").exists)
+        shot("legacy-swiped-back")
+        // The shared stack went back: the row pushes All My Songs again.
+        songs.tap()
+        XCTAssertTrue(songsBar.waitForExistence(timeout: 5))
+        XCTAssertEqual(stack.value as? String, "2 animated")
+
+        // The Room tab: This Room, then the Rooms sub-tab.
+        app.tabBars.buttons["Room"].tap()
+        XCTAssertTrue(element("narrow.leave").waitForExistence(timeout: 5))
+        app.segmentedControls["narrow.subtabs"].buttons["Rooms"].tap()
+        XCTAssertTrue(app.staticTexts["Test Room"].waitForExistence(timeout: 5))
+        shot("legacy-rooms")
+
+        // Search: the field in the screen's own bar.
+        app.tabBars.buttons["Search"].tap()
+        XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 5))
+        shot("legacy-search")
     }
 }

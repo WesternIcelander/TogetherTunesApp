@@ -127,6 +127,8 @@ import io.siggi.togethertunes.shared.viewmodel.PlayerControls
 import io.siggi.togethertunes.shared.viewmodel.PlayerProgress
 import io.siggi.togethertunes.shared.viewmodel.RoomSubTab
 import io.siggi.togethertunes.shared.viewmodel.isNarrow
+import io.siggi.togethertunes.shared.viewmodel.mobileBack
+import io.siggi.togethertunes.shared.viewmodel.roomSubTab
 import io.siggi.togethertunes.shared.viewmodel.showBarTitle
 
 // The narrow layout (ui.md "Mobile (narrow windows)"; Android phones and desktop windows below 800 dp): the
@@ -234,32 +236,13 @@ private fun NarrowFrameBody(
     items: ItemPages? = null,
     manage: ManageRooms? = null,
 ) {
-    val top = nav.top
-    // A library list: its view model (kept while it shows) and its title once loaded (a playlist's name).
-    val listVm = (top as? NavEntry.Screen)?.route?.let { lists?.list(it) }
-    val listState = listVm?.let { it.state.collectAsState().value }
-    // An item page: its view model and its title once loaded.
-    val itemVm = if (listVm == null) (top as? NavEntry.Screen)?.route?.let { items?.page(it) } else null
-    val itemTitle = itemVm?.let { vm -> vm.state.collectAsState().value.takeIf { it.load == ItemLoad.READY }?.title }
-    // Manage Room: its view model and the room's name once loaded.
-    val manageVm = if (listVm == null && itemVm == null) (top as? NavEntry.Screen)?.route?.let { manage?.page(it) } else null
-    val manageTitle = manageVm?.let { vm -> vm.state.collectAsState().value.takeIf { it.load != ManageLoad.LOADING && it.load != ManageLoad.FAILED }?.title }
-    val title = listState?.title ?: itemTitle ?: manageTitle ?: screenTitle(top, actions)
-    // A fresh scroll position per screen; the bar's title follows the large title (item LARGE_TITLE).
-    val list = remember(top) { LazyListState() }
-    val searchBar = top is NavEntry.Screen && top.route is Route.Search
-    val largeTitle = !(top is NavEntry.Pane && top.pane == MobilePane.NOW)
-    val titleShown by remember(list, largeTitle) {
-        derivedStateOf { showBarTitle(if (largeTitle) largeTitleBottom(list) else null, 0f) }
-    }
     Surface(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            TopBar(nav, title, titleShown, searchBar, actions, cover)
-            HorizontalDivider()
-            ConnectionBanner(state.connection, actions::switchToAlone)
-            RoomSubTabs(nav, state, actions)
-            Box(Modifier.weight(1f).fillMaxWidth().testTag("narrow.screen")) {
-                NarrowScreen(top, title, state, progress, list, actions, video, cover, listVm, listState, itemVm, manageVm)
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                // The screens slide; the mini player and the bottom tabs below stay put.
+                NarrowPages(nav, actions) { page ->
+                    NarrowPageContent(page, nav, state, progress, actions, video, cover, lists, items, manage)
+                }
                 // The uploads' box, above the mini player.
                 UploadsBox(actions.uploads, Modifier.align(Alignment.BottomCenter).padding(8.dp).fillMaxWidth())
             }
@@ -275,6 +258,71 @@ private fun NarrowFrameBody(
     UploadDialogs(actions.uploads)
     LeaveDialog(state.leave, actions::leaveAnswer)
     PersonDialogs(state.panel?.personDialog, actions.panel)
+}
+
+/** The view models a page got while it was the navigator's screen (it keeps showing them while it slides away). */
+private class PageModels {
+    var list: LibraryListViewModel? = null
+    var item: ItemPageViewModel? = null
+    var manage: ManageRoomViewModel? = null
+}
+
+/**
+ * One screen of the narrow layout ([page]): its top bar, the connection banner, the Room tab's sub-tabs and the screen.
+ * The library lists, item pages and Manage Room keep one view model at a time ([LibraryLists] and the others), so only
+ * the navigator's screen asks for one; a page sliding out (or the one under a back gesture) shows what it had.
+ */
+@Composable
+private fun NarrowPageContent(
+    page: NarrowPage,
+    nav: NavState,
+    state: FrameState,
+    progress: ProgressReader,
+    actions: FrameActions,
+    video: @Composable (Modifier) -> Unit,
+    cover: CoverImage,
+    lists: LibraryLists?,
+    items: ItemPages?,
+    manage: ManageRooms?,
+) {
+    val top = page.entry
+    val current = page.tab == nav.tab && top == nav.top
+    val route = (top as? NavEntry.Screen)?.route
+    val kept = remember { PageModels() }
+    // A library list: its view model (kept while it shows) and its title once loaded (a playlist's name).
+    val listVm = route?.let { r ->
+        if (current) lists?.list(r).also { kept.list = it } else kept.list?.takeIf { it.route == r } ?: lists?.shown(r)
+    }
+    val listState = listVm?.let { it.state.collectAsState().value }
+    // An item page: its view model and its title once loaded.
+    val itemVm = if (listVm == null && route != null) {
+        if (current) items?.page(route).also { kept.item = it } else kept.item
+    } else null
+    val itemTitle = itemVm?.let { vm -> vm.state.collectAsState().value.takeIf { it.load == ItemLoad.READY }?.title }
+    // Manage Room: its view model and the room's name once loaded.
+    val manageVm = if (listVm == null && itemVm == null && route != null) {
+        if (current) manage?.page(route).also { kept.manage = it } else kept.manage
+    } else null
+    val manageTitle = manageVm?.let { vm -> vm.state.collectAsState().value.takeIf { it.load != ManageLoad.LOADING && it.load != ManageLoad.FAILED }?.title }
+    val title = listState?.title ?: itemTitle ?: manageTitle ?: screenTitle(top, actions)
+    // A fresh scroll position per screen; the bar's title follows the large title (item LARGE_TITLE).
+    val list = remember(top) { LazyListState() }
+    val searchBar = route is Route.Search
+    val largeTitle = !(top is NavEntry.Pane && top.pane == MobilePane.NOW)
+    val titleShown by remember(list, largeTitle) {
+        derivedStateOf { showBarTitle(if (largeTitle) largeTitleBottom(list) else null, 0f) }
+    }
+    Surface(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            TopBar(top, title, titleShown, searchBar, actions, cover)
+            HorizontalDivider()
+            ConnectionBanner(state.connection, actions::switchToAlone)
+            RoomSubTabs(if (page.tab == MobileTab.ROOM) roomSubTab(top) else null, state, actions)
+            Box(Modifier.weight(1f).fillMaxWidth().testTag("narrow.screen")) {
+                NarrowScreen(top, title, state, progress, list, actions, video, cover, listVm, listState, itemVm, manageVm)
+            }
+        }
+    }
 }
 
 /** The large title's bottom edge, from the top of the list (the bar's bottom edge); scrolled away: above it. */
@@ -296,13 +344,13 @@ private fun screenTitle(top: NavEntry, actions: FrameActions): String = when (to
 // ---- Top bar ----
 
 @Composable
-private fun TopBar(nav: NavState, title: String, titleShown: Boolean, searchBar: Boolean, actions: FrameActions, cover: CoverImage) {
+private fun TopBar(entry: NavEntry, title: String, titleShown: Boolean, searchBar: Boolean, actions: FrameActions, cover: CoverImage) {
     val alpha by animateFloatAsState(if (titleShown) 1f else 0f, motion(androidx.compose.animation.core.spring()))
     Row(
         Modifier.testTag("narrow.topbar").fillMaxWidth().textHeight(56.dp).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val back = nav.back
+        val back = mobileBack(entry)
         // The back button keeps its place (and the title its centre) whether or not there is one.
         Box(Modifier.width(BACK_WIDTH), contentAlignment = Alignment.CenterStart) {
             if (back != null) {
@@ -315,7 +363,7 @@ private fun TopBar(nav: NavState, title: String, titleShown: Boolean, searchBar:
         }
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             if (searchBar) {
-                NarrowSearchField(nav, actions, cover)
+                NarrowSearchField(entry, actions, cover)
             } else {
                 Text(
                     title,
@@ -334,16 +382,16 @@ private fun TopBar(nav: NavState, title: String, titleShown: Boolean, searchBar:
 private val BACK_WIDTH = 112.dp
 
 @Composable
-private fun NarrowSearchField(nav: NavState, actions: FrameActions, cover: CoverImage) {
-    SearchFieldWithDrop(actions.searchDrop, ((nav.top as? NavEntry.Screen)?.route as? Route.Search)?.query.orEmpty(), actions::search,
+private fun NarrowSearchField(entry: NavEntry, actions: FrameActions, cover: CoverImage) {
+    SearchFieldWithDrop(actions.searchDrop, ((entry as? NavEntry.Screen)?.route as? Route.Search)?.query.orEmpty(), actions::search,
         cover, wide = false, tag = "narrow.search", modifier = Modifier.fillMaxWidth())
 }
 
 /** The Room tab's sub-tabs Rooms | This Room (This Room only while a room is open here). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun RoomSubTabs(nav: NavState, state: FrameState, actions: FrameActions) {
-    val sub = nav.roomSubTab ?: return
+private fun RoomSubTabs(sub: RoomSubTab?, state: FrameState, actions: FrameActions) {
+    sub ?: return
     PrimaryTabRow(selectedTabIndex = sub.ordinal, modifier = Modifier.testTag("narrow.subtabs")) {
         for (t in RoomSubTab.entries) {
             Tab(

@@ -16,5 +16,9 @@
         <activity
             android:name=".PlayerCheckActivity"
             android:exported="true" />
+        <!-- The instrumented Compose UI tests' host (runAndroidComposeUiTest, e.g. NarrowPredictiveBackTest). -->
+        <activity
+            android:name="androidx.activity.ComponentActivity"
+            android:exported="false" />
     </application>
 </manifest>

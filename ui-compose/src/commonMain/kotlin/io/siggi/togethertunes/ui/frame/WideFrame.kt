@@ -176,6 +176,9 @@ interface FrameActions {
     fun selectRoomSubTab(sub: RoomSubTab)
     fun openNowPlaying()
 
+    /** The system's back (gesture or button) on the narrow layout: one screen back in the shown tab. */
+    fun narrowBack() {}
+
     /** The title of a screen. */
     fun title(route: Route): String
 
@@ -287,6 +290,9 @@ fun frameActions(vm: FrameViewModel): FrameActions = object : FrameActions {
     }
     override fun selectRoomSubTab(sub: RoomSubTab) = vm.selectRoomSubTab(sub)
     override fun openNowPlaying() = vm.openNowPlaying()
+    override fun narrowBack() {
+        vm.back(narrow = true)
+    }
     override fun title(route: Route): String = vm.title(route)
     override fun historyBack(): Boolean = vm.back(narrow = false)
     override fun historyForward(): Boolean = vm.forward()
