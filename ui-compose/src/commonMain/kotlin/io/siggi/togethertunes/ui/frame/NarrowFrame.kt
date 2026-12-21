@@ -27,6 +27,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -169,7 +174,9 @@ fun Frame(
     }
     KeyboardRoot(actions::playbackKey, modifier.fillMaxSize(), onHistoryKey = historyKey) {
     BoxWithConstraints(Modifier.fillMaxSize().historyMouseButtons(historyKey)) {
-        val narrow = isNarrow(maxWidth.value)
+        // The frames draw behind the system bars (status bar, navigation bar, cutouts: Android's edge to edge) and keep
+        // their content inside (safeDrawing); wide or narrow goes by the width inside.
+        val narrow = isNarrow(maxWidth.value - safeHorizontalDp())
         val currentOnNarrow by rememberUpdatedState(onNarrow)
         LaunchedEffect(narrow) { currentOnNarrow(narrow) }
         if (narrow) {
@@ -177,9 +184,20 @@ fun Frame(
         } else {
             WideFrame(state, progress, nav.route, actions, movableVideo, Modifier.fillMaxSize(), cover, lists, items, manage)
         }
-        state.notice?.let { FrameNotice(it, actions, Modifier.align(Alignment.BottomCenter).padding(bottom = if (narrow) 136.dp else 96.dp)) }
+        state.notice?.let {
+            FrameNotice(it, actions, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(bottom = if (narrow) 136.dp else 96.dp))
+        }
     }
     }
+}
+
+/** The system's insets at the window's left and right (cutouts, a side navigation bar), in dp. */
+@Composable
+private fun safeHorizontalDp(): Float {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val dir = androidx.compose.ui.platform.LocalLayoutDirection.current
+    val insets = WindowInsets.safeDrawing
+    return with(density) { (insets.getLeft(this, dir) + insets.getRight(this, dir)).toDp().value }
 }
 
 /** How long (ms) the frame's notice shows. */
@@ -237,6 +255,8 @@ private fun NarrowFrameBody(
     manage: ManageRooms? = null,
 ) {
     Surface(modifier.fillMaxSize()) {
+        // Edge to edge: each screen draws behind the status bar (NarrowPageContent), the bottom tabs behind the
+        // navigation bar (and the keyboard, so the tabs stay above it).
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 // The screens slide; the mini player and the bottom tabs below stay put.
@@ -248,7 +268,7 @@ private fun NarrowFrameBody(
             }
             if (nav.tab != MobileTab.NOW) {
                 HorizontalDivider()
-                MiniPlayer(state.player, actions, cover)
+                MiniPlayer(state.player, actions, cover, Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)))
             }
             BottomTabs(nav.tab, actions)
         }
@@ -313,7 +333,8 @@ private fun NarrowPageContent(
         derivedStateOf { showBarTitle(if (largeTitle) largeTitleBottom(list) else null, 0f) }
     }
     Surface(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
+        // The screen's background goes behind the status bar; its content starts below it.
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
             TopBar(top, title, titleShown, searchBar, actions, cover)
             HorizontalDivider()
             ConnectionBanner(state.connection, actions::switchToAlone)
@@ -696,7 +717,8 @@ internal fun PlayerSheet(player: PlayerBarState, actions: FrameActions, close: (
 
 @Composable
 private fun BottomTabs(tab: MobileTab, actions: FrameActions) {
-    NavigationBar(Modifier.testTag("narrow.tabs")) {
+    // Behind the navigation bar (gesture handle or buttons) and the keyboard, with the tabs above them.
+    NavigationBar(Modifier.testTag("narrow.tabs"), windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)) {
         for (t in MobileTab.entries) {
             NavigationBarItem(
                 selected = tab == t,

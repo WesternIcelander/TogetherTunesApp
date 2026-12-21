@@ -14,6 +14,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.SystemBarStyle
+import android.graphics.Color
+import io.siggi.togethertunes.ui.isDark
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -156,6 +159,7 @@ class MainActivity : ComponentActivity() {
         notice.onCreate(restored = savedInstanceState != null)
         setContent {
             AppTheme(model) {
+                SystemBarIcons(model)
                 val screen by model.screen.collectAsState()
                 Back(model, screen)
                 val picker = rememberAndroidImagePicker()
@@ -238,6 +242,34 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    /**
+     * The system bars' icons (and the scrim behind three-button navigation) follow what is drawn behind them: the app's
+     * scheme (its Appearance setting, which may differ from the system's dark mode), and black while the wide layout's
+     * Now Playing View fills the window. The frames draw their backgrounds behind the bars (edge to edge).
+     */
+    @Composable
+    private fun SystemBarIcons(model: AppViewModel) {
+        val themeDark = androidx.compose.material3.MaterialTheme.colorScheme.isDark()
+        val screen by model.screen.collectAsState()
+        val frame = (screen as? AppScreen.Frame)?.frame
+        val nowView = if (frame != null) nowViewShown(frame) else false
+        val dark = themeDark || nowView
+        LaunchedEffect(dark) {
+            enableEdgeToEdge(
+                statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
+                navigationBarStyle = SystemBarStyle.auto(LIGHT_SCRIM, DARK_SCRIM) { dark },
+            )
+        }
+    }
+
+    /** Whether the wide layout's Now Playing View (black, the whole window) shows. */
+    @Composable
+    private fun nowViewShown(frame: FrameViewModel): Boolean {
+        val nav by frame.nav.state.collectAsState()
+        val state by frame.state.collectAsState()
+        return !nav.narrow && state.nowView != null
+    }
+
     /** Android 13+: asks once per run for notifications when the first upload starts (the upload's progress shows there). */
     @Composable
     private fun AskForNotifications(screen: AppScreen) {
@@ -318,6 +350,12 @@ class MainActivity : ComponentActivity() {
             override fun pause() = frame.sessionAction(SessionAction.PAUSE)
             override fun next() = frame.sessionAction(SessionAction.NEXT)
         })
+    }
+
+    private companion object {
+        /** The scrims behind three-button navigation, as `enableEdgeToEdge()`'s defaults. */
+        val LIGHT_SCRIM = Color.argb(0xe6, 0xFF, 0xFF, 0xFF)
+        val DARK_SCRIM = Color.argb(0x80, 0x1b, 0x1b, 0x1b)
     }
 
     /** Fullscreen (the player bar's ⋯ menu): the system bars hide and come back. */

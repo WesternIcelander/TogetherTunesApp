@@ -76,7 +76,7 @@ fun AppRoot(
             }
         }
         is AppScreen.Frame -> {
-            ProvideItemToolsEnv(itemTools) { FrameScreen(s.frame, video, modifier.safeDrawingPadding()) }
+            ProvideItemToolsEnv(itemTools) { FrameScreen(s.frame, video, modifier) }
             val serversOpen by app.serversOpen.collectAsState()
             if (serversOpen) {
                 // Over the frame (its room keeps playing until another account is chosen).

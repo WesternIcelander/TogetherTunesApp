@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The window theme in the system's dark mode: a dark window (no white flash at start or behind the system bars).
+         Compose draws everything inside (TogetherTunesTheme, which follows the app's Appearance setting). -->
+    <style name="Theme.TogetherTunes" parent="android:Theme.Material.NoActionBar" />
+</resources>

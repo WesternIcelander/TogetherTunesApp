@@ -20,6 +20,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -393,7 +395,8 @@ private fun WideFrameBody(
         NowPlayingView(state, now, progress, actions, video, cover, modifier.fillMaxSize())
     } else Surface(modifier.fillMaxSize()) {
         CompositionLocalProvider(LocalAppDrag provides drag) {
-        BoxWithConstraints(Modifier.fillMaxSize().appDragRoot(drag).panelSelectionClears(actions.panel)) {
+        // Edge to edge: the background goes behind the system bars, the frame inside them.
+        BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.safeDrawing).appDragRoot(drag).panelSelectionClears(actions.panel)) {
             val wide = maxWidth >= NARROW_MAX_WIDTH.dp
             val windowHeight = maxHeight
             // The room view of the room open here hides the right panel; its video moves into the view.
