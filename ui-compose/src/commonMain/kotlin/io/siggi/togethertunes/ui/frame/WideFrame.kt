@@ -179,6 +179,20 @@ interface FrameActions {
     /** The title of a screen. */
     fun title(route: Route): String
 
+    // The wide header's Back and Forward (and Alt+← / Alt+→, the mouse's back and forward buttons).
+
+    /** Back on the wide layout; true: it went. */
+    fun historyBack(): Boolean = false
+
+    /** Forward on the wide layout; true: it went. */
+    fun historyForward(): Boolean = false
+
+    /** [steps] screens back (negative) or forward: an entry of the buttons' menus. */
+    fun historyGo(steps: Int) {}
+
+    /** The Back button's menu (or Forward's with [forward]): the screens it can go to, the nearest first. */
+    fun historyMenu(forward: Boolean): List<io.siggi.togethertunes.shared.viewmodel.HistoryMenuEntry> = emptyList()
+
     /** Whether [ref] is the room open here. */
     fun isThisRoom(ref: String): Boolean
 
@@ -274,6 +288,12 @@ fun frameActions(vm: FrameViewModel): FrameActions = object : FrameActions {
     override fun selectRoomSubTab(sub: RoomSubTab) = vm.selectRoomSubTab(sub)
     override fun openNowPlaying() = vm.openNowPlaying()
     override fun title(route: Route): String = vm.title(route)
+    override fun historyBack(): Boolean = vm.back(narrow = false)
+    override fun historyForward(): Boolean = vm.forward()
+    override fun historyGo(steps: Int) {
+        vm.go(steps)
+    }
+    override fun historyMenu(forward: Boolean) = vm.historyMenu(forward)
     override fun isThisRoom(ref: String): Boolean = vm.isThisRoom(ref)
     override val playlists: PlaylistManager get() = vm.playlistManager
     override val frameExtras: FrameExtras get() = vm.extras
@@ -425,6 +445,11 @@ private fun Header(state: FrameState, route: Route, actions: FrameActions, cover
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        // Back and Forward, like a browser's (the app has no browser around it).
+        Row(Modifier.testTag("frame.history")) {
+            HistoryButton(forward = false, state.history, actions)
+            HistoryButton(forward = true, state.history, actions)
+        }
         Row(
             Modifier.clip(RoundedCornerShape(8.dp)).clickable { actions.navigate(Route.Songs) }.padding(4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -435,6 +460,53 @@ private fun Header(state: FrameState, route: Route, actions: FrameActions, cover
         }
         SearchField(route, actions, cover, Modifier.weight(1f).widthIn(max = 480.dp))
         AccountButton(state, actions, cover)
+    }
+}
+
+/**
+ * The header's Back (or Forward with [forward]) button: a click goes one screen; right-click (long press on touch) opens
+ * the menu of the screens it can go to, as a browser's does. Disabled when there's nowhere to go.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun HistoryButton(forward: Boolean, history: io.siggi.togethertunes.shared.viewmodel.HistoryButtons, actions: FrameActions) {
+    val enabled = if (forward) history.canGoForward else history.canGoBack
+    val label = if (forward) history.forwardLabel else history.backLabel
+    var menu by remember { mutableStateOf<List<io.siggi.togethertunes.shared.viewmodel.HistoryMenuEntry>>(emptyList()) }
+    val openMenu = { if (enabled) menu = actions.historyMenu(forward) }
+    Box {
+        Box(
+            Modifier.size(40.dp).clip(RoundedCornerShape(20.dp))
+                .onSecondaryClick { openMenu() }
+                .combinedClickable(
+                    enabled = enabled,
+                    role = androidx.compose.ui.semantics.Role.Button,
+                    onClick = { if (forward) actions.historyForward() else actions.historyBack() },
+                    onLongClick = { openMenu() },
+                )
+                .semantics { contentDescription = label }
+                .testTag(if (forward) "frame.forward" else "frame.back"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                if (forward) FrameIcons.ArrowForward else FrameIcons.ArrowBack,
+                contentDescription = null,
+                modifier = Modifier.size(22.dp),
+                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.38f),
+            )
+        }
+        DropdownMenu(expanded = menu.isNotEmpty(), onDismissRequest = { menu = emptyList() }) {
+            for (e in menu) {
+                DropdownMenuItem(
+                    text = { Text(e.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    onClick = {
+                        menu = emptyList()
+                        actions.historyGo(e.steps)
+                    },
+                    modifier = Modifier.testTag("frame.history." + e.steps),
+                )
+            }
+        }
     }
 }
 

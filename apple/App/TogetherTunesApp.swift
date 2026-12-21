@@ -37,11 +37,14 @@ struct TogetherTunesApp: App {
                 .environment(\.discordStatus, app.discord)
                 // The Discord status's first-time question (asked once, when Discord is first seen).
                 .discordStatusPrompt(app.discord)
+                // The mouse's back / forward buttons and the trackpad's swipe between pages (wide layout).
+                .onAppear { HistoryInput.install { [weak app] in app?.frame } }
         }
         .defaultSize(width: 1280, height: 820)
         .windowToolbarStyle(.unified)
         .commands {
             SidebarCommands()
+            HistoryCommands(app: app)
             PlaybackCommands(app: app)
         }
         // The Settings window (TogetherTunes > Settings…, ⌘,): the signed-in account's settings.
@@ -59,6 +62,7 @@ struct TogetherTunesApp: App {
         }
         .commands {
             SidebarToggleCommands(app: app)
+            HistoryCommands(app: app)
             PlaybackCommands(app: app)
         }
         #endif

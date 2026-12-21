@@ -98,6 +98,8 @@ struct WideFrameView: View {
             .navigationTitle(model.title(model.route))
             .searchField(frame: model, shown: searchRouteQuery, wide: true)
             .toolbar {
+                // Back and Forward at the toolbar's leading edge, before the search field, like a browser's.
+                ToolbarItemGroup(placement: .navigation) { HistoryButtonsView(model: model) }
                 ToolbarItem(placement: .primaryAction) { AccountMenuView(model: model) }
             }
         // The room view of the room open here hides the right panel (its video moves into the view).

@@ -31,6 +31,7 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -73,19 +74,42 @@ fun playbackKeyOf(e: KeyEvent): PlaybackKey? {
  * The frame's keyboard root around [content]: the playback keys ([PlaybackKeys]) for every key press nobody inside
  * used, except while a text field is being typed in (the field keeps its spaces and arrows, as on the Mac), and a focus
  * target that holds the keyboard whenever nothing inside has it (at the start, and after the focused control went
- * away), so the keys work without clicking first. [onKey] says whether the key did something.
+ * away), so the keys work without clicking first. [onKey] says whether the key did something. [onHistoryKey] gets
+ * Alt+← / Alt+→ ([historyKeyOf]).
  */
+/**
+ * Back or forward from a key press: Alt+← / Alt+→ (Windows' and Linux's browser keys); true: forward, false: back,
+ * null: another key.
+ */
+fun historyKeyOf(e: KeyEvent): Boolean? {
+    if (e.type != KeyEventType.KeyDown || !e.isAltPressed || e.isCtrlPressed || e.isMetaPressed || e.isShiftPressed) return null
+    return when (e.key) {
+        Key.DirectionLeft -> false
+        Key.DirectionRight -> true
+        else -> null
+    }
+}
+
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun KeyboardRoot(onKey: (PlaybackKey) -> Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+fun KeyboardRoot(
+    onKey: (PlaybackKey) -> Boolean,
+    modifier: Modifier = Modifier,
+    onHistoryKey: (forward: Boolean) -> Boolean = { false },
+    content: @Composable () -> Unit,
+) {
     // A text field inside is being typed in while its input session runs (they start through this interceptor).
     val typing = remember { TypingWatch() }
     val requester = remember { FocusRequester() }
     val key by rememberUpdatedState(onKey)
+    val historyKey by rememberUpdatedState(onHistoryKey)
     var lost by remember { mutableStateOf(0) }
     LaunchedEffect(lost) { runCatching { requester.requestFocus() } }
     Box(
         modifier
+            // Alt+← / Alt+→ go back and forward before anything inside sees them, also from a text field (as in a
+            // browser on Windows and Linux, whose fields don't use them; the Mac app is SwiftUI).
+            .onPreviewKeyEvent { e -> historyKeyOf(e)?.let { historyKey(it) } ?: false }
             .onKeyEvent { e ->
                 if (typing.sessions > 0) return@onKeyEvent false
                 playbackKeyOf(e)?.let { key(it) } ?: false

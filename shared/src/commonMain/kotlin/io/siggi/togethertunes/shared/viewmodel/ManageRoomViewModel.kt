@@ -322,6 +322,9 @@ interface ManageRoomHost {
 
     fun navigate(route: Route)
 
+    /** Shows [route] in place of the screen shown (its back history keeps no deleted room's screen). */
+    fun replace(route: Route) = navigate(route)
+
     /** A room was changed, deleted or left: the room list loads again. */
     fun roomsChanged()
 
@@ -641,7 +644,8 @@ class ManageRoomViewModel(
             try {
                 api.delete(r.id)
                 host.roomsChanged()
-                host.navigate(Route.Songs)
+                // The deleted room's Manage Room goes from the history, as a redirect would (Back doesn't show it).
+                host.replace(Route.Songs)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

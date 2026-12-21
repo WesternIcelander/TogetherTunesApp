@@ -288,7 +288,18 @@ data class FrameState(
      * seconds over the frame until [FrameViewModel.dismissNotice]; null: none.
      */
     val notice: String? = null,
+    /** The wide header's Back and Forward buttons. */
+    val history: HistoryButtons = HistoryButtons(),
 )
+
+/** The wide header's Back and Forward buttons ([FrameViewModel.back], [FrameViewModel.forward]): enabled or not. */
+data class HistoryButtons(val canGoBack: Boolean = false, val canGoForward: Boolean = false) {
+    val backLabel: String get() = FrameViewModel.HISTORY_BACK
+    val forwardLabel: String get() = FrameViewModel.HISTORY_FORWARD
+}
+
+/** One screen of a Back or Forward button's menu: its title, and [steps] to pass to [FrameViewModel.go]. */
+data class HistoryMenuEntry(val label: String, val steps: Int)
 
 /**
  * The server can't be reached (PLAN.md A10 "Offline detection"): [banner] once it lasted a few seconds (short blips
@@ -675,10 +686,15 @@ class FrameViewModel(
     // ---- Navigation ----
 
     /** Shows [route]; a room's view or Now Playing View opens that room here unless it is open already. */
-    fun navigate(route: Route) {
+    fun navigate(route: Route) = show(route, replace = false)
+
+    /** Shows [route] in place of the screen shown (the web's `history.replaceState`; [Navigator.navigate] with replace). */
+    fun replace(route: Route) = show(route, replace = true)
+
+    private fun show(route: Route, replace: Boolean) {
         // The dropdown closes on every screen change, as on the web.
         searchDrop?.close()
-        nav.navigate(route)
+        nav.navigate(route, replace)
         roomOf(route)?.let { ref -> if (!isThisRoom(ref)) openRoom(ref) }
         error = null
         redraw()
@@ -695,7 +711,32 @@ class FrameViewModel(
     fun search(q: String) = navigate(searchRoute(q))
 
     /** Back (the system's Back): the previous screen of the layout shown ([Navigator.back]). */
-    fun back(narrow: Boolean = nav.state.value.narrow): Boolean = nav.back(narrow).also { if (it) redraw() }
+    fun back(narrow: Boolean = nav.state.value.narrow): Boolean = moved { nav.back(narrow) }
+
+    /** Forward on the wide layout (the header's Forward button, Alt+→, ⌘], mouse button 5): [Navigator.forward]. */
+    fun forward(): Boolean = moved { nav.forward() }
+
+    /** [steps] screens back (negative) or forward on the wide layout (a Back / Forward button's menu): [Navigator.go]. */
+    fun go(steps: Int): Boolean = moved { nav.go(steps) }
+
+    /**
+     * The menu of the wide header's Back button (or Forward with [forward]): the screens it can go to, the nearest
+     * first, at most [HISTORY_MENU_MAX], titled as their screens are ([title]).
+     */
+    fun historyMenu(forward: Boolean): List<HistoryMenuEntry> {
+        val s = nav.state.value
+        val routes = if (forward) s.forward else s.backList
+        return routes.take(HISTORY_MENU_MAX).mapIndexed { i, r -> HistoryMenuEntry(title(r), if (forward) i + 1 else -(i + 1)) }
+    }
+
+    private inline fun moved(move: () -> Boolean): Boolean {
+        // The dropdown closes on every screen change, as on the web.
+        if (!move()) return false
+        searchDrop?.close()
+        error = null
+        redraw()
+        return true
+    }
 
     // ---- Narrow layout ----
 
@@ -1294,6 +1335,8 @@ class FrameViewModel(
 
         override fun navigate(route: Route) = this@FrameViewModel.navigate(route)
 
+        override fun replace(route: Route) = this@FrameViewModel.replace(route)
+
         override fun roomsChanged() = refreshRooms()
 
         override fun liveOutputs(roomId: String): List<OutputView>? =
@@ -1800,6 +1843,7 @@ class FrameViewModel(
             playing = if (r != null) PlayingSong.of(s?.state?.current?.item?.id, s?.state?.current?.entryId, s?.stopped != null) else null,
             connection = if (offlineBanner || roomLink != RoomLink.LIVE) ConnectionState(offlineBanner, roomLink) else null,
             notice = notice,
+            history = nav.state.value.let { n -> HistoryButtons(n.canGoBack, n.canGoForward) },
         )
     }
 
@@ -2076,6 +2120,14 @@ class FrameViewModel(
         const val CANCEL = "Cancel"
         const val JOIN = "Join"
         const val NOW_PLAYING = "Now Playing"
+        const val HISTORY_BACK = "Back"
+        const val HISTORY_FORWARD = "Forward"
+
+        /** The menu holding Back and Forward (the Mac's menu bar, an iPad's keyboard menu), like Finder's. */
+        const val GO_MENU = "Go"
+
+        /** The most screens a Back or Forward button's menu lists (a browser's are about as long). */
+        const val HISTORY_MENU_MAX = 15
         const val REQUESTS = "Requests"
         const val FROM_PLAYLIST = "From Playlist"
         const val EARLIER = "Earlier"

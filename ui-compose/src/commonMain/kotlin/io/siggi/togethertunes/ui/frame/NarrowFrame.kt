@@ -61,6 +61,10 @@ import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.ui.input.pointer.isBackPressed
+import androidx.compose.ui.input.pointer.isForwardPressed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -154,9 +158,15 @@ fun Frame(
 ) {
     val currentVideo by rememberUpdatedState(video)
     val movableVideo = remember { movableContentOf { m: Modifier -> currentVideo(m) } }
-    // The playback keys work wherever nothing inside used the key (Space in a field stays a space).
-    KeyboardRoot(actions::playbackKey, modifier.fillMaxSize()) {
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    // The playback keys work wherever nothing inside used the key (Space in a field stays a space). The wide layout's
+    // Back and Forward: Alt+← / Alt+→ and the mouse's back and forward buttons (4 / 5).
+    val narrowNow by rememberUpdatedState(nav.narrow)
+    val actionsNow by rememberUpdatedState(actions)
+    val historyKey: (Boolean) -> Boolean = remember {
+        { fwd -> !narrowNow && (if (fwd) actionsNow.historyForward() else actionsNow.historyBack()) }
+    }
+    KeyboardRoot(actions::playbackKey, modifier.fillMaxSize(), onHistoryKey = historyKey) {
+    BoxWithConstraints(Modifier.fillMaxSize().historyMouseButtons(historyKey)) {
         val narrow = isNarrow(maxWidth.value)
         val currentOnNarrow by rememberUpdatedState(onNarrow)
         LaunchedEffect(narrow) { currentOnNarrow(narrow) }
@@ -656,3 +666,17 @@ private fun BottomTabs(tab: MobileTab, actions: FrameActions) {
 
 /** The mini player's icons (mute, heart, ⋯); play / pause is [playSize] of it. */
 private val MINI_ICON = 20.dp
+
+/** The mouse's back and forward buttons (4 / 5) anywhere in the frame: [onHistory] (true: forward). */
+internal fun Modifier.historyMouseButtons(onHistory: (forward: Boolean) -> Boolean): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+        if (event.type != androidx.compose.ui.input.pointer.PointerEventType.Press) return@awaitEachGesture
+        val forward = when {
+            event.buttons.isBackPressed -> false
+            event.buttons.isForwardPressed -> true
+            else -> return@awaitEachGesture
+        }
+        if (onHistory(forward)) event.changes.forEach { it.consume() }
+    }
+}

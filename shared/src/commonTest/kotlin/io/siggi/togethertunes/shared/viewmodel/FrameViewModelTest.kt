@@ -268,6 +268,36 @@ class FrameViewModelTest {
     }
 
     @Test
+    fun theHeadersBackAndForwardButtonsAndTheirMenus() = runTest {
+        val env = Env(this)
+        val vm = env.vm()
+        vm.start()
+        var h = vm.state.value.history
+        assertFalse(h.canGoBack)
+        assertFalse(h.canGoForward)
+        assertEquals("Back", h.backLabel)
+        assertEquals("Forward", h.forwardLabel)
+        vm.navigate(Route.Liked)
+        vm.navigate(Route.Movies)
+        assertEquals(listOf(HistoryMenuEntry("Liked Songs", -1), HistoryMenuEntry("All My Songs", -2)), vm.historyMenu(forward = false))
+        assertTrue(vm.go(-2))
+        h = vm.state.value.history
+        assertFalse(h.canGoBack)
+        assertTrue(h.canGoForward)
+        assertEquals(listOf(HistoryMenuEntry("Liked Songs", 1), HistoryMenuEntry("Movies", 2)), vm.historyMenu(forward = true))
+        assertTrue(vm.forward())
+        assertEquals(Route.Liked, vm.nav.state.value.route)
+        assertTrue(vm.state.value.history.canGoBack)
+        assertTrue(vm.forward())
+        assertFalse(vm.forward())
+        assertFalse(vm.state.value.history.canGoForward)
+        // A long history: the menu lists the nearest screens only.
+        repeat(30) { vm.navigate(Route.Playlist("p$it")) }
+        assertEquals(FrameViewModel.HISTORY_MENU_MAX, vm.historyMenu(forward = false).size)
+        env.scope.cancel()
+    }
+
+    @Test
     fun aRoomRouteOpensTheRoomAndThePanelFollowsIt() = runTest {
         val env = Env(this)
         val vm = env.vm()

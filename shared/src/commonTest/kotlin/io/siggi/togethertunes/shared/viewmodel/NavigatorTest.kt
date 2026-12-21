@@ -302,4 +302,151 @@ class NavigatorTest {
         assertEquals(listOf(Route.Songs), only.state.value.history)
         assertEquals(listOf(NavEntry.Pane(MobilePane.LIBRARY)), only.state.value.stack(MobileTab.LIBRARY))
     }
+
+    @Test
+    fun backMovesTheScreenToForwardAndForwardMovesItBack() {
+        val nav = Navigator(Route.Songs)
+        nav.navigate(Route.Movies)
+        nav.navigate(Route.Liked)
+        assertFalse(nav.state.value.canGoForward)
+        assertTrue(nav.back())
+        var s = nav.state.value
+        assertEquals(Route.Movies, s.route)
+        assertEquals(listOf(Route.Liked), s.forward)
+        assertTrue(s.canGoForward)
+        assertTrue(nav.back())
+        s = nav.state.value
+        assertEquals(Route.Songs, s.route)
+        assertEquals(listOf(Route.Movies, Route.Liked), s.forward, "the next screen first")
+        assertFalse(s.canGoBack)
+        assertFalse(nav.back(), "nothing before the first screen")
+        assertTrue(nav.forward())
+        s = nav.state.value
+        assertEquals(Route.Movies, s.route)
+        assertEquals(listOf(Route.Songs, Route.Movies), s.history)
+        assertEquals(listOf(Route.Liked), s.forward)
+        assertTrue(nav.forward())
+        assertEquals(listOf(Route.Songs, Route.Movies, Route.Liked), nav.state.value.history)
+        assertFalse(nav.forward(), "nothing after the last screen")
+        assertFalse(nav.state.value.canGoForward)
+    }
+
+    @Test
+    fun aNewNavigationClearsForward() {
+        val nav = Navigator(Route.Songs)
+        nav.navigate(Route.Movies)
+        nav.navigate(Route.Liked)
+        nav.back()
+        nav.back()
+        nav.navigate(Route.Shows)
+        var s = nav.state.value
+        assertEquals(listOf(Route.Songs, Route.Shows), s.history)
+        assertEquals(emptyList(), s.forward)
+        // The screen already shown isn't a new navigation: forward stays.
+        nav.back()
+        nav.navigate(Route.Songs)
+        s = nav.state.value
+        assertEquals(listOf(Route.Songs), s.history)
+        assertEquals(listOf(Route.Shows), s.forward)
+    }
+
+    @Test
+    fun goJumpsSeveralScreensLikeABrowsersMenu() {
+        val nav = Navigator(Route.Songs)
+        nav.navigate(Route.Movies)
+        nav.navigate(Route.Shows)
+        nav.navigate(Route.Liked)
+        assertEquals(listOf(Route.Shows, Route.Movies, Route.Songs), nav.state.value.backList, "the previous screen first")
+        assertTrue(nav.go(-2))
+        var s = nav.state.value
+        assertEquals(Route.Movies, s.route)
+        assertEquals(listOf(Route.Shows, Route.Liked), s.forward)
+        assertFalse(nav.go(-2), "only one screen before")
+        assertFalse(nav.go(3), "only two screens after")
+        assertFalse(nav.go(0))
+        assertTrue(nav.go(2))
+        s = nav.state.value
+        assertEquals(Route.Liked, s.route)
+        assertEquals(emptyList(), s.forward)
+    }
+
+    @Test
+    fun replaceTakesTheShownScreensPlaceAndKeepsForward() {
+        val nav = Navigator(Route.Songs)
+        nav.navigate(Route.Room("a"))
+        nav.navigate(Route.RoomManage("a"))
+        nav.navigate(Route.Liked)
+        nav.back()
+        // Manage Room shows; the room is deleted: All My Songs in its place.
+        nav.navigate(Route.Songs, replace = true)
+        var s = nav.state.value
+        assertEquals(listOf(Route.Songs, Route.Room("a"), Route.Songs), s.history)
+        assertEquals(listOf(Route.Liked), s.forward, "replaceState keeps the forward list")
+        assertEquals(MobileTab.LIBRARY, s.tab)
+        assertEquals(listOf(pane(MobilePane.ROOMS), screen(Route.Room("a"))), s.stack(MobileTab.ROOM), "the replaced screen leaves its tab")
+        assertEquals(screen(Route.Songs), s.top)
+        // A replace that lands on the screen before it: one screen, not two.
+        nav.navigate(Route.Room("a"), replace = true)
+        s = nav.state.value
+        assertEquals(listOf(Route.Songs, Route.Room("a")), s.history)
+        // On the first screen there is nothing below it: it just changes.
+        val first = Navigator(Route.Songs)
+        first.navigate(Route.Movies, replace = true)
+        assertEquals(listOf(Route.Movies), first.state.value.history)
+        assertFalse(first.state.value.canGoBack)
+    }
+
+    @Test
+    fun theHistoryKeepsAtMostFiftyScreens() {
+        assertEquals(50, MAX_HISTORY)
+        val nav = Navigator(Route.Songs)
+        for (i in 1..60) nav.navigate(Route.Playlist("p$i"))
+        var s = nav.state.value
+        assertEquals(MAX_HISTORY, s.history.size)
+        assertEquals(Route.Playlist("p11"), s.history.first(), "the oldest went")
+        assertEquals(Route.Playlist("p60"), s.route)
+        // All the way back and forward again: nothing is lost on the way.
+        assertTrue(nav.go(-(MAX_HISTORY - 1)))
+        s = nav.state.value
+        assertEquals(Route.Playlist("p11"), s.route)
+        assertEquals(MAX_HISTORY - 1, s.forward.size)
+        assertFalse(nav.back())
+        assertTrue(nav.go(MAX_HISTORY - 1))
+        assertEquals(Route.Playlist("p60"), nav.state.value.route)
+    }
+
+    @Test
+    fun forwardOnTheWideLayoutIsCaughtUpByTheNarrowOne() {
+        val nav = Navigator(Route.Songs)
+        nav.navigate(Route.Movies)
+        nav.back()
+        nav.forward()
+        nav.setNarrow(true)
+        assertEquals(screen(Route.Movies), nav.state.value.top)
+        // Going wide pushes the narrow screen: a new navigation, so forward goes.
+        nav.setNarrow(false)
+        nav.back()
+        assertTrue(nav.state.value.canGoForward)
+        nav.setNarrow(true)
+        // The Search tab on the narrow layout alone; going wide pushes its screen.
+        nav.selectTab(MobileTab.SEARCH)
+        nav.setNarrow(false)
+        val s = nav.state.value
+        assertEquals(listOf(Route.Songs, Route.Search()), s.history)
+        assertFalse(s.canGoForward)
+    }
+
+    @Test
+    fun aDeletedPlaylistLeavesTheForwardListToo() {
+        val nav = Navigator(Route.Songs)
+        nav.navigate(Route.Playlist("p1"))
+        nav.navigate(Route.Movies)
+        nav.navigate(Route.Playlist("p1"))
+        nav.navigate(Route.Liked)
+        nav.go(-3)
+        nav.forget(Route.Playlist("p1"), Route.Songs)
+        val s = nav.state.value
+        assertEquals(listOf(Route.Songs), s.history)
+        assertEquals(listOf(Route.Movies, Route.Liked), s.forward)
+    }
 }
