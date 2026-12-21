@@ -103,13 +103,30 @@ final class ItemToolsUITests: XCTestCase {
         field.typeText(text + "\n")
     }
 
+    /// The length in "Times are on the original file (m:ss.mmm long)." in seconds, or nil when the note doesn't say it so.
+    private func originalLength(_ note: String) -> Double? {
+        let prefix = "Times are on the original file (", suffix = " long)."
+        guard let open = note.range(of: prefix), let close = note.range(of: suffix, range: open.upperBound..<note.endIndex)
+        else { return nil }
+        let time = note[open.upperBound..<close.lowerBound]
+        let parts = time.split(separator: ":")
+        guard parts.count == 2, let minutes = Int(parts[0]), parts[1].count == 6,
+              parts[1].dropFirst(2).first == ".", let seconds = Double(parts[1]) else { return nil }
+        return Double(minutes) * 60 + seconds
+    }
+
     func testASongsTools() throws {
         try launch("TT_UITEST_SONG")
 
         // The audio trim: its note, a typed start, a typo's problem.
         let audio = "item.trim.audio"
         XCTAssertTrue(scrollTo(audio + ".note").exists, "the Trim section")
-        XCTAssertTrue(element(audio + ".note").label.contains("Times are on the original file (0:04.000 long)."))
+        // The fixture's tone is about 4 s; its exact length depends on the server's ffmpeg (4.010 s with ffmpeg 9), so
+        // the note's format is checked and its length only roughly.
+        let note = element(audio + ".note").label
+        let length = originalLength(note)
+        XCTAssertNotNil(length, "the note names the original's length as m:ss.mmm: \(note)")
+        if let length { XCTAssertTrue((3.5...4.5).contains(length), "the fixture song is about 4 s long: \(note)") }
         XCTAssertFalse(element("item.trim.video.note").exists, "a song has no video trim")
         let hintBefore = scrollTo(audio + ".hint").label
         let start = scrollTo(audio + ".start")
