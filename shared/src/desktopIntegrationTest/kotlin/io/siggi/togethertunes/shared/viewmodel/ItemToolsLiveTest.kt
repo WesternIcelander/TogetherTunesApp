@@ -1,10 +1,12 @@
 package io.siggi.togethertunes.shared.viewmodel
 
 import io.ktor.client.engine.okhttp.OkHttp
+import io.siggi.togethertunes.shared.ExtraApis
 import io.siggi.togethertunes.shared.api.ApiClient
 import io.siggi.togethertunes.shared.api.ApiException
 import io.siggi.togethertunes.shared.api.model.Playlist
 import io.siggi.togethertunes.shared.library.SessionItemApi
+import io.siggi.togethertunes.shared.library.SessionVideoSearchApi
 import io.siggi.togethertunes.shared.testserver.TestServer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,7 +38,7 @@ class ItemToolsLiveTest {
     private class Host : ItemHost {
         override val playlists: List<Playlist> = emptyList()
         override fun libraryChanged() = Unit
-        override val canImportLinks: Boolean get() = true
+        override fun hasPermission(permission: String): Boolean = true
     }
 
     @Test
@@ -50,7 +52,7 @@ class ItemToolsLiveTest {
             val urls = api.mediaUrls(id)
             assertTrue(urls.files.getValue("audio.m4a").contains("sig="), urls.toString())
 
-            val vm = ItemPageViewModel(id, api, scope, Host())
+            val vm = ItemPageViewModel(id, api, scope, Host(), extraApis = ExtraApis(videoSearch = SessionVideoSearchApi(client)))
             try {
                 vm.start()
                 withTimeout(30_000) { vm.state.first { it.load == ItemLoad.READY } }
@@ -76,10 +78,10 @@ class ItemToolsLiveTest {
                 val artwork = withTimeout(30_000) { tools.state.first { it.artwork?.error != null } }
                 assertTrue(artwork.artwork!!.error!!.isNotEmpty())
                 tools.findVideo()
-                val search = withTimeout(30_000) { tools.state.first { it.videoSearch?.error != null } }
+                val search = withTimeout(30_000) { tools.state.first { it.extras.videoSearch?.error != null } }
                 // the fixture has no video service: the server's refusal, shown as it comes
-                assertTrue(search.videoSearch!!.error!!.isNotEmpty())
-                assertTrue(search.videoSearch!!.candidates.isEmpty())
+                assertTrue(search.extras.videoSearch!!.error!!.isNotEmpty())
+                assertTrue(search.extras.videoSearch!!.candidates.isEmpty())
                 tools.closeVideoSearch()
             } finally {
                 vm.close()

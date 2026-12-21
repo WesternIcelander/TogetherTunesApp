@@ -4,13 +4,15 @@
 # server once (mvn -q package -DskipTests in ../, which downloads it); record.mjs itself rebuilds
 # when the compiled web modules are older than ../web/src. Arguments go to record.mjs (module names).
 # Used by ./gradlew :shared:recordWebTraces. Never edits anything in ../.
+# "../" is the server repository: TT_SERVER_ROOT, else ../, else from a git worktree the main checkout's
+# parent (tools/lib/server-root.sh); it is passed on to record.mjs as TT_SERVER_ROOT.
 set -eu
 
 APP_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
-SERVER_ROOT="$(cd "$APP_ROOT/.." && pwd -P)"
+. "$APP_ROOT/tools/lib/server-root.sh"
+tt_server_root "$APP_ROOT" || exit 1
+export TT_SERVER_ROOT="$SERVER_ROOT"
 NODE="$SERVER_ROOT/web/node/node"
-
-[ -f "$SERVER_ROOT/pom.xml" ] || { echo "webtraces: the TogetherTunes server isn't in $SERVER_ROOT" >&2; exit 1; }
 
 if [ -z "${JAVA_HOME:-}" ] && [ -x /usr/libexec/java_home ]; then
   JAVA_HOME="$(/usr/libexec/java_home -v 21 2>/dev/null || true)"

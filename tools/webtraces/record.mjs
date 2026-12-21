@@ -13,6 +13,9 @@
 // build output; nothing in ../ is ever edited. Each trace and index.json record the server commit
 // (git -C .. rev-parse --short=7 HEAD) and whether ../web/src had uncommitted changes.
 //
+// "../" is the server repository: TT_SERVER_ROOT when set, else the app repository's parent, else (from a
+// git worktree, e.g. .worktrees/<name>/) the parent of the main checkout (tools/lib/server-root.sh).
+//
 // Recording is deterministic (virtual clocks, seeded random numbers), so rerunning it on the same
 // server commit leaves the files unchanged.
 import { execFileSync } from "node:child_process";
@@ -24,13 +27,35 @@ import { formatTrace } from "./lib/trace.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const APP_ROOT = resolve(HERE, "../..");
-const SERVER_ROOT = resolve(APP_ROOT, "..");
+const SERVER_ROOT = serverRoot();
 const WEB_SRC = join(SERVER_ROOT, "web/src");
 const WEB_JS = join(SERVER_ROOT, "target/classes/web/js");
 const OUT_DIR = join(APP_ROOT, "shared/src/commonTest/resources/webtraces");
 
 /** The recorders, in the order they run. Later steps add `interactions`, `listsort`, `searchdrop`, …. */
 const MODULES = ["clocksync", "roomclient", "listensync", "listenplayer", "remote", "soundwindow"];
+
+/** The server repository, found like tools/lib/server-root.sh finds it. */
+function serverRoot() {
+  const isServer = (d) => existsSync(join(d, "pom.xml")) && existsSync(join(d, "web/src"))
+    && existsSync(join(d, "tools/testenv/fixture.mjs"));
+  if (process.env.TT_SERVER_ROOT) {
+    const d = resolve(process.env.TT_SERVER_ROOT);
+    if (!isServer(d)) fail("TT_SERVER_ROOT=" + process.env.TT_SERVER_ROOT + " isn't the TogetherTunes server repository");
+    return d;
+  }
+  const parent = resolve(APP_ROOT, "..");
+  if (isServer(parent)) return parent;
+  try {
+    const common = execFileSync("git", ["-C", APP_ROOT, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    const d = resolve(common, "../..");
+    if (isServer(d)) return d;
+  } catch {
+    // not a git checkout
+  }
+  fail("the TogetherTunes server repository isn't next to " + APP_ROOT + " (nor next to its main checkout); set TT_SERVER_ROOT");
+}
 
 function log(msg) {
   process.stderr.write("webtraces: " + msg + "\n");

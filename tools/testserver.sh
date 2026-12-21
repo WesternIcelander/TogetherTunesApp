@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Runs a throwaway TogetherTunes server for the apps' tests.
 #
-# It builds the server jar in ../ when it is missing or older than the server's sources, builds the
-# server's test fixture (../tools/testenv/fixture.mjs: users alice and bob, a room, playlists, likes,
-# media of every type) when it is missing or out of date, copies the fixture's data dir and manifest
-# into a fresh temp dir, and starts the server there on a free port. It never reads or writes
-# ../config.json or ../data/ (the server gets its own config file with --config), and it never runs
-# the server on ../.testenv/ itself.
+# It builds the server jar in the server repository (../, see TT_SERVER_ROOT below) when it is missing
+# or older than the server's sources, builds the server's test fixture (tools/testenv/fixture.mjs there:
+# users alice and bob, a room, playlists, likes, media of every type) when it is missing or out of date,
+# copies the fixture's data dir and manifest into a fresh temp dir, and starts the server there on a free
+# port. It never reads or writes the server's config.json or data/ (the server gets its own config file
+# with --config), and it never runs the server on its .testenv/ itself.
 #
 # Usage: tools/testserver.sh [options] [-- command [args...]]
 #
@@ -16,7 +16,7 @@
 #   Either way the server is stopped and the temp dir removed when the script ends, also when the
 #   process that started the script goes away (e.g. a Gradle daemon that was killed).
 #
-#   --build            always rebuild the server jar (mvn package -DskipTests in ../)
+#   --build            always rebuild the server jar (mvn package -DskipTests in the server repository)
 #   --no-build         never build the jar (fails when it is missing)
 #   --rebuild-fixture  rebuild the server's test fixture even when it is up to date
 #   --port N           listen on port N instead of a free one
@@ -28,15 +28,18 @@
 #   --keep             keep the temp dir (server.log, config.json, the data copy) afterwards
 #   -h, --help         this text
 #
+# The server repository: TT_SERVER_ROOT when set, else ../ (this repository's parent), else, from a git
+# worktree of this repository (e.g. .worktrees/<name>/), the parent of the main checkout (found with
+# git rev-parse --git-common-dir). Worktrees of one main checkout share that server, its jar and its
+# fixture (the fixture builder locks; jar builds are serialised with a lock in /tmp).
+#
 # Needs JDK 21 (JAVA_HOME, else /usr/libexec/java_home -v 21 on macOS, else java on the PATH), Maven
 # for building the jar, ffmpeg for building the fixture, and curl. Node is the one the server's
-# build downloads (../web/node/node), else node on the PATH.
+# build downloads (web/node/node in the server repository), else node on the PATH.
 set -u
 
 APP_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
-SERVER_ROOT="$(cd "$APP_ROOT/.." && pwd -P)"
-JAR="$SERVER_ROOT/target/TogetherTunes-1.0-SNAPSHOT.jar"
-FIXTURE="$SERVER_ROOT/.testenv"
+. "$APP_ROOT/tools/lib/server-root.sh"
 
 log() { echo "testserver: $*" >&2; }
 die() { log "$*"; exit 1; }
@@ -65,8 +68,9 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-[ -f "$SERVER_ROOT/pom.xml" ] && [ -f "$SERVER_ROOT/tools/testenv/fixture.mjs" ] \
-  || die "the TogetherTunes server isn't in $SERVER_ROOT"
+tt_server_root "$APP_ROOT" || exit 1
+JAR="$SERVER_ROOT/target/TogetherTunes-1.0-SNAPSHOT.jar"
+FIXTURE="$SERVER_ROOT/.testenv"
 case "$info_file" in ''|/*) ;; *) info_file="$PWD/$info_file" ;; esac
 
 # --- JDK 21 ------------------------------------------------------------------------------------
@@ -82,9 +86,31 @@ jar_stale() {
   [ -n "$(find "$SERVER_ROOT/pom.xml" "$SERVER_ROOT/src/main" "$SERVER_ROOT/web/src" \
     -type f -newer "$JAR" -print -quit 2>/dev/null)" ]
 }
+# Runs from several checkouts (worktrees) of this repository share the server's target/: one build at a
+# time, under a lock dir in /tmp (not $TMPDIR, which callers may set per run; named after the server's path).
+# A lock whose owner is gone is stale.
+JAR_LOCK="/tmp/tt-testserver-jar-$(printf '%s' "$SERVER_ROOT" | cksum | cut -d' ' -f1).lock"
+jar_lock() {
+  local waited=0 owner
+  until mkdir "$JAR_LOCK" 2>/dev/null; do
+    owner="$(cat "$JAR_LOCK/pid" 2>/dev/null)"
+    if [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null; then rm -rf "$JAR_LOCK"; continue; fi
+    [ "$waited" = 0 ] && log "waiting for another run's server build (${owner:-?})…"
+    waited=$((waited + 1))
+    [ "$waited" -le 1800 ] || die "the server build lock $JAR_LOCK was held for 15 minutes"
+    sleep 0.5
+  done
+  echo $$ > "$JAR_LOCK/pid"
+}
+jar_unlock() { rm -rf "$JAR_LOCK"; }
 if [ "$build" = always ] || { [ "$build" = auto ] && jar_stale; }; then
-  log "building the server jar (mvn package -DskipTests in $SERVER_ROOT)…"
-  (cd "$SERVER_ROOT" && mvn -q package -DskipTests) >&2 || die "mvn package -DskipTests failed"
+  jar_lock
+  # Another run may have built it while this one waited.
+  if [ "$build" = always ] || jar_stale; then
+    log "building the server jar (mvn package -DskipTests in $SERVER_ROOT)…"
+    (cd "$SERVER_ROOT" && mvn -q package -DskipTests) >&2 || { jar_unlock; die "mvn package -DskipTests failed"; }
+  fi
+  jar_unlock
 fi
 [ -f "$JAR" ] || die "no server jar at $JAR (run without --no-build)"
 

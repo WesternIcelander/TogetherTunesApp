@@ -22,7 +22,8 @@
 #                               build (TT_STORE_BUILD=YES), in its own DerivedData; without --only-testing it runs
 #                               StoreBuildUITests (the other tests expect the link features)
 #   --serial                    run the devices one after the other instead of in parallel
-#   --no-build                  reuse the last build-for-testing (in the DerivedData below)
+#   --no-build                  reuse the last build-for-testing (in this checkout's DerivedData: under
+#                               $TMPDIR/tt-ios-uitests/, or tt-ios-uitests-<worktree>-<hash>/ from a git worktree)
 #   --out DIR                   where logs, result bundles and attachments go (default: a new dir
 #                               under build/ios-uitests/ in the repository, git-ignored; inside the
 #                               project so agents can read the results without a permission prompt)
@@ -32,12 +33,16 @@
 # iPad runs the UI tests (TogetherTunesUITests-iOS). Simulators the script boots are shut down at the
 # end, and then their PosterBoard (wallpaper) store is deleted; the test servers are stopped on exit,
 # also on failure or Ctrl-C. The exit status is 0 only when every device passed.
+#
+# Runs from two checkouts (git worktrees) at once are fine as long as they use different simulators
+# (--iphone / --ipad): each checkout has its own DerivedData and output dir, each device its own test
+# server on a free port. The server repository is found as tools/testserver.sh finds it (TT_SERVER_ROOT).
 set -u
 
 APP_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 SELF="$APP_ROOT/tools/ios-uitests.sh"
 
-usage() { sed -n '/^# Usage:/,/^# every device passed/s/^# \{0,1\}//p' "$SELF"; }
+usage() { sed -n '/^# Usage:/,/^# server on a free port/s/^# \{0,1\}//p' "$SELF"; }
 log() { echo "ios-uitests: $*" >&2; }
 die() { log "$*"; exit 1; }
 
@@ -111,6 +116,12 @@ done
 case "$device" in iphone|ipad|both) ;; *) usage >&2; exit 2 ;; esac
 
 base="${TMPDIR:-/tmp}"; base="${base%/}/tt-ios-uitests"
+# A git worktree of this repository (e.g. .worktrees/<name>/) gets its own DerivedData, so runs from two
+# checkouts at once don't build into (or test from) the same one; the main checkout keeps the plain name.
+if [ "$(git -C "$APP_ROOT" rev-parse --path-format=absolute --git-dir 2>/dev/null)" \
+    != "$(git -C "$APP_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" ]; then
+  base="$base-$(basename "$APP_ROOT" | tr -c 'A-Za-z0-9_.\n-' '_')-$(printf '%s' "$APP_ROOT" | cksum | cut -d' ' -f1)"
+fi
 dd="$base/DerivedData"
 # The store build (--store): its own DerivedData, so the full build stays usable with --no-build.
 store_settings=()

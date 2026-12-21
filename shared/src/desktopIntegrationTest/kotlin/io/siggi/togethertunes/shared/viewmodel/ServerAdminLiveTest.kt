@@ -2,6 +2,7 @@ package io.siggi.togethertunes.shared.viewmodel
 
 import io.ktor.client.engine.okhttp.OkHttp
 import io.siggi.togethertunes.shared.admin.SessionServerAdminApi
+import io.siggi.togethertunes.shared.admin.SessionServiceAdminApi
 import io.siggi.togethertunes.shared.api.ApiClient
 import io.siggi.togethertunes.shared.api.ApiException
 import io.siggi.togethertunes.shared.jobs.JobListState
@@ -32,7 +33,7 @@ class ServerAdminLiveTest {
             ServerAdminRules.storageLine(api.storage())
             val enc = api.encoding("1080p30", null)
             assertTrue(enc.current.isNotEmpty() && enc.encoding.startsWith("1080p30"))
-            ServerAdminRules.serviceStatusText(api.serviceStatus())
+            ServiceBoxRules.serviceStatusText(SessionServiceAdminApi(client).serviceStatus())
             val fonts = api.fonts()
             assertTrue(fonts.fonts.isNotEmpty())
             ServerAdminRules.cardFontChoices(fonts)
