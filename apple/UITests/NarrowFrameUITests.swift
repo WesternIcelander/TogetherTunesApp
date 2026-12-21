@@ -134,12 +134,25 @@ final class NarrowFrameUITests: XCTestCase {
         shot("ios16-pushed-again")
     }
 
+    /// Only the screen's own bar shows, right below the status bar: no UIKit bar ("‹ Back") above it, and at most the
+    /// screen's own back button (`narrow.back`).
+    private func assertNoUIKitBar(_ bar: XCUIElement, _ context: String, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(bar.waitForExistence(timeout: 5), context, file: file, line: line)
+        let back = app.buttons.matching(NSPredicate(format: "label == 'Back'"))
+        XCTAssertEqual(back.count, 0, "no UIKit back button (\(context))", file: file, line: line)
+        XCTAssertLessThanOrEqual(app.buttons.matching(identifier: "narrow.back").count, 1, context, file: file, line: line)
+        // The status bar is at most 62 pt tall on the iPhones; a UIKit bar would push the screen's bar 44 pt lower.
+        XCTAssertLessThan(bar.frame.minY, 70, "the screen's bar is at the top (\(context)): \(bar.frame)", file: file, line: line)
+    }
+
     /// iOS 15's stack (`LegacyNavStack`, forced on this newer system with `-legacyNavStack`; the real check is on
     /// iOS 15 itself): the shared stack's pushes and pops animate (the stack's debug value: its screens, animated or
     /// not), the back button goes one screen back, the edge swipe goes back in the shared stack, and the Room tab's
     /// sub-tabs and the search field work as before.
+    /// `-legacyNavStackUnhide` makes the screens try to show the UIKit bar as iOS 15's hosting controllers do: it must
+    /// stay hidden.
     func testLegacyStackSlidesAndSwipesBack() {
-        launch(["-legacyNavStack"])
+        launch(["-legacyNavStack", "-legacyNavStackUnhide"])
         XCTAssertTrue(element("narrow.leave").waitForExistence(timeout: 30))
         shot("legacy-this-room")
 
@@ -149,6 +162,7 @@ final class NarrowFrameUITests: XCTestCase {
         XCTAssertTrue(stack.waitForExistence(timeout: 5), "the iOS 15 stack is used")
         let songsBar = app.navigationBars["All My Songs"]
         XCTAssertTrue(songsBar.waitForExistence(timeout: 5))
+        assertNoUIKitBar(songsBar, "start")
         shot("legacy-songs")
 
         // The back button: one screen back, animated.
@@ -161,22 +175,26 @@ final class NarrowFrameUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Library"].exists)
         XCTAssertEqual(stack.value as? String, "1 animated")
         XCTAssertFalse(element("narrow.back").exists)
+        assertNoUIKitBar(app.navigationBars["Library"], "after the back button")
 
         // A row pushes, animated.
         songs.tap()
         XCTAssertTrue(songsBar.waitForExistence(timeout: 5))
         XCTAssertEqual(stack.value as? String, "2 animated")
+        assertNoUIKitBar(songsBar, "after a push")
 
         // The edge swipe goes back (the shared stack follows: the Library pane, with no back button).
         edgeSwipeBack()
         XCTAssertTrue(songs.waitForExistence(timeout: 5))
         XCTAssertTrue(app.navigationBars["Library"].exists)
         XCTAssertFalse(element("narrow.back").exists)
+        assertNoUIKitBar(app.navigationBars["Library"], "after the edge swipe")
         shot("legacy-swiped-back")
         // The shared stack went back: the row pushes All My Songs again.
         songs.tap()
         XCTAssertTrue(songsBar.waitForExistence(timeout: 5))
         XCTAssertEqual(stack.value as? String, "2 animated")
+        assertNoUIKitBar(songsBar, "after the second push")
 
         // The Room tab: This Room, then the Rooms sub-tab.
         app.tabBars.buttons["Room"].tap()
@@ -188,6 +206,11 @@ final class NarrowFrameUITests: XCTestCase {
         // Search: the field in the screen's own bar.
         app.tabBars.buttons["Search"].tap()
         XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == 'Back'")).count, 0, "no UIKit back button (Search)")
         shot("legacy-search")
+
+        // Back to Library (a tab switch): still only the screen's own bar.
+        app.tabBars.buttons["Library"].tap()
+        assertNoUIKitBar(songsBar, "after tab switches")
     }
 }
